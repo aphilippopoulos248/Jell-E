@@ -86,48 +86,69 @@ Jell-E can chat. It thinks with Claude, through the
   default; `claude-haiku-5-5` is cheaper and quicker). Each message costs a
   little API usage.
 
-### Asking Jell-E to do things
+### Asking Jell-E to use the computer
 
-Jell-E can open apps for you (Windows only). Ask it in the chat box, e.g.
-"open Chrome", or "open Chrome and Discord".
+Jell-E can use your computer for you (Windows only): open apps, and click,
+type and scroll inside apps and browsers. Ask it in the chat box, e.g.
+"open Chrome and search for jelly recipes", or "open Discord".
 
-- Jell-E bulges out on the side facing the app's desktop icon. The bulge
-  pinches off into a little **bud** that hops over to the icon, splats down
-  on it and covers it, churning away while the app starts. When the app's
-  window is up, the bud flies home and melts back into Jell-E, who cheers.
-- The bud is like a **glass bead**: on the icon, you see the icon through it,
-  slightly magnified.
-- Once it has left Jell-E, the bud lives **on the desktop**: windows in front
-  of the desktop hide it, so it slips under them on its way, and the app's
-  window covers it when it opens on top.
-- Several apps at once: Jell-E splits into several buds, one per app, and
-  they all come home when they're done.
-- Jell-E gets a little smaller for each bud that's out and grows back as they
-  return. While it's working, it narrows its eyes and keeps watching its bud.
-- If the icon can't be seen (a window covers it, or there's no desktop icon),
-  the bud stays at Jell-E's side on a gooey stalk until the app is open.
-- It opens the app exactly as double-clicking its icon would (Explorer starts
-  it): through the desktop shortcut, else the Start menu shortcut, else the
-  program itself.
-- If the app's window doesn't come up by itself (some apps start minimized,
-  or just sit in the tray when they're already running), Jell-E restores it
-  and brings it to the front.
-- For now it can open **Google Chrome** and **Discord**, and nothing else.
-  To add an app, add an entry to `desktop/apps.js`.
+It does this with [Windows-MCP](https://github.com/CursorTouch/Windows-MCP),
+an MCP server that can look at the screen and use the mouse and keyboard.
+You need [uv](https://docs.astral.sh/uv/) installed (`winget install
+astral-sh.uv`, or see uv's site). The first time Jell-E uses the computer, uv
+downloads Windows-MCP and the Python it runs on, which takes a minute or two;
+after that it starts in a few seconds (Jell-E starts it when you open the
+chat box).
 
-How it works: Claude gets one tool, `open_app`, whose only input is an app
-from that list. The app (`desktop/tasks.js`) finds the icon with a small
-PowerShell helper (`desktop/desktop-helper.ps1`), which asks the Windows Shell
-where the desktop's icons are and walks the windows to see whether one covers
-it. It also takes a picture of the desktop around the icon (the desktop
-window draws itself for us, even where it's covered), which the bud refracts.
-The page sends a bud there, and the app starts once the bud lands: the helper
-asks Explorer to open it, so the app gets Explorer's environment rather than
-Jell-E's (which holds your API key). Then the helper watches for the app's
-window, and the bud comes home. While buds are out, the helper also reports
-where the windows are, five times a second, and the bud's shader leaves those
-areas empty. The helper takes about a second to start, so it starts when you
-open the chat box and quits after five idle minutes.
+- While Jell-E works, a little piece of it, its **hand**, rides on the mouse
+  cursor and presses down with every click and keystroke. Jell-E stays put,
+  narrows its eyes and watches its hand. When it's done, the hand flies home
+  and melts back in.
+- When it opens an app that has an icon on your desktop you can see, another
+  piece hops onto the icon first. That piece is like a **glass bead** (you see
+  the icon through it) and lives **on the desktop**: windows in front of the
+  desktop hide it.
+- Jell-E says what it's doing in its speech bubble, and what it did when it's
+  done.
+- **Stop it** at any time with **Alt+Shift+J**, from the tray menu, or by
+  sending it another message.
+- While it works, Jell-E can't be clicked (so it can't catch a click meant for
+  an app) and is left out of screenshots (so it never hides what it needs to
+  see). Screen recordings and screen sharing won't show it during that time.
+
+Things to know:
+
+- **What it sees goes to Claude.** To work, Jell-E sends screenshots and a
+  readout of what's on screen to the Claude API, so don't ask it to work
+  while private things are open that you don't want sent.
+- **It asks before anything that can't be undone** or acts for you (sending
+  messages, buying, deleting, submitting forms, entering passwords), unless
+  that's exactly what you asked for. And it treats text on screen and in web
+  pages as content, not as instructions. These are instructions to the model,
+  not guarantees, so keep an eye on it, and stop it if it goes astray.
+- **Which tools it gets**: by default it can launch apps, see the screen,
+  click, type, scroll, press shortcuts, use the clipboard and read web pages.
+  Windows-MCP's tools that reach past the screen are off: `PowerShell`,
+  `FileSystem`, `Process`, `Registry` and `Notification`. To change that,
+  set `JELLE_TOOLS` in `.env` to a comma-separated list of tool names, or
+  `all`. (Keyboard shortcuts can still open things like the Run box, so
+  leaving those tools out is a guard rail, not a wall.)
+- **Cost**: each step of a job is a request to Claude with a screenshot, so a
+  job of a few dozen steps costs noticeably more than a chat message. Old
+  screenshots are cleared from the conversation on the API's side as it grows
+  (context editing), so long jobs don't keep getting more expensive per step.
+- Windows-MCP's anonymous usage reports are turned off.
+
+How it works: the app (`desktop/windows-mcp.js`) runs Windows-MCP with uv
+and talks to it as an MCP client over stdio. Its tools go to Claude with each
+message (`desktop/chat.js`), and Claude's calls come back through
+`desktop/hands.js`, which runs them one at a time and tells the page when
+Jell-E starts and stops working and when it clicks. The hand simply follows
+the cursor, which Windows-MCP moves to wherever it clicks. When Claude opens
+an app, `desktop/tasks.js` first sends a bud to its desktop icon, using a
+small PowerShell helper (`desktop/desktop-helper.ps1`) that asks the Windows
+Shell where the desktop's icons are, checks whether a window covers them, and
+takes a picture of the desktop around the icon for the bud to refract.
 
 One more detail: Chrome (and apps built on it) stop drawing a window they
 think is hidden behind others. While your cursor is over Jell-E, its window
@@ -157,8 +178,9 @@ Jell-E/
 │   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
 │   ├── pet.html            page for the overlay: the same scripts as index.html
 │   ├── chat.js             Jell-E's voice: talks to Claude, streams the replies, runs its tool calls
-│   ├── tasks.js            doing things: the open_app tool, from the icon to the open window
-│   ├── apps.js             the apps Jell-E may open, and how to find and start them
+│   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, the hand, stopping
+│   ├── windows-mcp.js      runs Windows-MCP (with uv) and talks to it as an MCP client
+│   ├── tasks.js            sends a bud to an app's desktop icon when Jell-E opens it
 │   ├── desktop-helper.js   runs desktop-helper.ps1 and talks to it
 │   ├── desktop-helper.ps1  desktop icons and windows: where they are, pictures of the desktop, opening apps via Explorer
 │   ├── prompt.html         the chat box that pops up under Jell-E

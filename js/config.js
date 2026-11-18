@@ -130,6 +130,7 @@
     // (js/sim/buds.js). In the pet's world units (see `pet` above).
     buds: {
       radius: 0.042,          // a bud's size while it travels
+      handRadius: 0.026,      // the bud riding on the cursor while Jell-E uses the computer (a fingertip)
       coverScale: 0.74,       // on the icon it spreads out to this × the icon's width (as a radius), covering it all...
       coverMin: 0.03,         // ...within these limits
       coverMax: 0.1,

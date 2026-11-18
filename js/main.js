@@ -114,7 +114,9 @@
     const dx = pointer.x - lead.x;
     const dy = pointer.y - lead.y;
     const d = Math.hypot(dx, dy);
-    if (d > p.leash && !chatting) { // (stays put under the chat box)
+    // (It stays put under the chat box, and while it uses the computer: then
+    // the cursor is its hand's to move.)
+    if (d > p.leash && !chatting && !working) {
       lead.x += (dx / d) * (d - p.leash);
       lead.y += (dy / d) * (d - p.leash);
     }
@@ -148,9 +150,10 @@
 
   // The pet's window lets clicks through to whatever is underneath, except
   // while the cursor is over Jell-E, so you can click it to make it cheer.
+  // (Never while it's using the computer: it would catch clicks meant for an app.)
   let clickable = false;
   function updateClickable() {
-    const over = creature.contains(pointer.x, pointer.y, -cfg.pet.hitMargin);
+    const over = !working && creature.contains(pointer.x, pointer.y, -cfg.pet.hitMargin);
     if (over !== clickable) {
       clickable = over;
       desktop.setClickable(over);
@@ -165,6 +168,7 @@
   const CHAT_GAP = 4; // CSS px between Jell-E and the chat box's window (which has padding of its own)
   const speech = pet ? new J.Speech(document.getElementById('speech')) : null;
   let chatting = false;
+  let working = false; // using the computer (see "doing things" below)
   let lastTalkWobble = 0;
   const sil = [0, 0, 0, 0];
 
@@ -233,6 +237,20 @@
       else if (task.type === 'done') buds.finish(task.id, task.ok);
     });
     desktop.onCovers((covers) => buds.setCovers(covers.map(rectToWorld)));
+
+    // Using the computer (desktop/hands.js): a bud rides on the cursor as its
+    // hand and taps with every click and keystroke, and Jell-E stays put.
+    desktop.onAgent((state) => {
+      if (state.active === true) {
+        working = true;
+        buds.startHand(creature);
+        creature.poke(0.3);
+      } else if (state.active === false) {
+        working = false;
+        buds.endHand();
+      }
+      if (state.act) buds.tap();
+    });
     buds.onArrive = (bud) => desktop.taskArrived(bud.id); // (now the app starts)
     buds.onMelt = () => creature.poke(0.35);
     buds.onHome = (bud) => {
@@ -312,7 +330,7 @@
     const [tx, ty] = pet ? petTarget(time) : target(time);
     creature.update(dt, tx, ty);
     if (buds) {
-      buds.update(dt, creature);
+      buds.update(dt, creature, pointer); // (the hand rides on the cursor)
       creature.sizeTarget = buds.bodySize(); // (a little smaller for each bud that's out)
     }
     droplets.update(dt, creature);

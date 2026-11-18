@@ -13,10 +13,17 @@
  * the bud stays at Jell-E's side instead, held out on a gooey stalk, until
  * the job is done.
  *
- * Once it has left Jell-E, a bud lives on the desktop: windows in front of
- * the desktop hide it (setCovers), so it slips under them on its way. On the
- * icon it's like a glass bead: you see the icon through it, from a picture of
- * the desktop the app takes (target.backdrop; `see` says how much shows).
+ * Once it has left Jell-E, a bud on its way to an icon lives on the desktop:
+ * windows in front of the desktop hide it (setCovers), so it slips under them
+ * on its way. On the icon it's like a glass bead: you see the icon through
+ * it, from a picture of the desktop the app takes (target.backdrop; `see`
+ * says how much shows).
+ *
+ * While Jell-E uses the computer (desktop/hands.js), one bud is its hand
+ * (startHand): it rides on the cursor, which the computer-using tools move
+ * around, taps with every click and keystroke (tap), and goes home when the
+ * job is done (endHand). It works in apps, in front of their windows.
+ *   Phases: grow -> hand -> return -> melt.
  *
  * Phases: grow (bulging out) -> fly -> work (on the icon) -> return -> melt,
  *         or  grow -> hold (at Jell-E's side) -> melt.
@@ -61,6 +68,9 @@
       // The windows in front of the desktop (vec4s: min x, min y, max x, max y).
       this.hideData = new Float32Array(J.shaders.MAX_HIDE * 4);
       this.hideCount = 0;
+      this.hand = null;            // the bud riding on the cursor, while Jell-E uses the computer
+      this.pointer = { x: 0, y: 0 }; // where the cursor is (world units)
+      this.handCount = 0;
       // Called with the bud: it has landed (start the app) / it starts melting
       // back in / it's home and gone.
       this.onArrive = null;
@@ -83,12 +93,40 @@
      */
     start(id, target, cr) {
       if (this.list.some((b) => b.id === id)) return;
-      const c = this.cfg;
       // Buds that stay close sit at Jell-E's right, further round for each one.
-      const close = this.list.filter((b) => !b.target).length;
-      const a = 0.3 - 0.85 * close;
+      const close = this.list.filter((b) => !b.target && !b.hand).length;
+      this._make(id, target, cr, 0.3 - 0.85 * close);
+    }
+
+    /** Jell-E starts using the computer: a bud grows out toward the cursor and rides on it. */
+    startHand(cr) {
+      const h = this.hand;
+      if (h && h.phase !== 'return' && h.phase !== 'melt') return;
+      this.hand = this._make(`hand-${++this.handCount}`, null, cr, 0);
+      this.hand.hand = true;
+    }
+
+    /** Jell-E is done using the computer: its hand comes home. */
+    endHand() {
+      if (this.hand) this.hand.done = true;
+      this.hand = null;
+    }
+
+    /** The hand just clicked, typed or scrolled: it presses down. */
+    tap() {
+      if (!this.hand) return;
+      this.hand.press = 1;
+      this.hand.spreadVel += 4;
+    }
+
+    _make(id, target, cr, angle) {
+      const c = this.cfg;
+      const a = angle;
       const b = {
         id,
+        hand: false,          // the bud riding on the cursor (startHand)
+        onDesktop: !!target,  // lives on the desktop: hidden behind windows (setCovers)
+        press: 0,             // the hand pressing down (tap), 1 -> 0
         target: target && {
           x: target.x,
           y: target.y,
@@ -134,6 +172,7 @@
         pack: (out) => this._shape(b, out, 0),
       };
       this.list.push(b);
+      return b;
     }
 
     /** The task is over: bring the bud home. */
@@ -149,18 +188,25 @@
       return this.list.length > 0;
     }
 
-    update(dt, cr) {
+    /** `pointer` is where the cursor is (world units): the hand rides on it. */
+    update(dt, cr, pointer = null) {
       if (dt <= 0) return;
       const c = this.cfg;
+      if (pointer) {
+        this.pointer.x = pointer.x;
+        this.pointer.y = pointer.y;
+      }
       for (const b of this.list) {
         b.t += dt;
         b.age += dt;
+        b.press *= Math.exp(-7 * dt);
         const px = b.x;
         const py = b.y;
 
         switch (b.phase) {
           case 'grow': {
-            if (b.target) this._aim(b, cr);
+            if (b.target) this._aim(b, cr, b.target.x, b.target.y);
+            else if (b.hand) this._aim(b, cr, this.pointer.x, this.pointer.y);
             // From inside Jell-E out to just past its edge, where the goo still holds it.
             const e = smooth(clamp(b.t / c.growTime, 0, 1));
             const R = edge(cr, b.dirX, b.dirY);
@@ -169,9 +215,27 @@
             b.y = cr.cy + b.dirY * out;
             b.r = c.radius * (0.4 + 0.6 * e);
             if (b.t >= c.growTime) {
-              if (b.target) this._fly(b, b.target.x, b.target.y, 'fly');
-              else this._enter(b, 'hold');
-              if (!b.target && this.onArrive) this.onArrive(b);
+              if (b.hand) {
+                this._enter(b, 'hand');
+              } else if (b.target) {
+                this._fly(b, b.target.x, b.target.y, 'fly');
+              } else {
+                this._enter(b, 'hold');
+                if (this.onArrive) this.onArrive(b);
+              }
+            }
+            break;
+          }
+
+          case 'hand': {
+            // Rides on the cursor (springing after it), pressing down when it taps.
+            const k = 1 - Math.exp(-14 * dt);
+            b.x += (this.pointer.x - b.x) * k;
+            b.y += (this.pointer.y - b.y) * k;
+            b.r = c.handRadius * (1 - 0.3 * b.press);
+            if (b.done) {
+              b.lift = b.r;
+              this._fly(b, cr.cx, cr.cy, 'return');
             }
             break;
           }
@@ -307,10 +371,12 @@
 
     // ---- internals ---------------------------------------------------------
 
-    _aim(b, cr) {
-      const dx = b.target.x - cr.cx;
-      const dy = b.target.y - cr.cy;
-      const d = Math.hypot(dx, dy) || 1;
+    /** Points the bud's way out of Jell-E toward (tx, ty). */
+    _aim(b, cr, tx, ty) {
+      const dx = tx - cr.cx;
+      const dy = ty - cr.cy;
+      const d = Math.hypot(dx, dy);
+      if (d < 1e-4) return;
       b.dirX = dx / d;
       b.dirY = dy / d;
     }
@@ -352,7 +418,8 @@
       switch (b.phase) {
         case 'fly': return lerp(goo, own, smooth(clamp(b.t / b.dur / 0.45, 0, 1)));
         case 'return': return lerp(own, goo, smooth(clamp((b.t / b.dur - 0.55) / 0.45, 0, 1)));
-        case 'work': return own;
+        case 'work':
+        case 'hand': return own;
         default: return goo;
       }
     }
@@ -360,7 +427,7 @@
     /** Writes the bud's spheres into `out` from slot `k` on; returns the next free slot. */
     _shape(b, out, k) {
       if (b.r < 0.002) return k;
-      const working = b.phase === 'work' || b.phase === 'hold';
+      const working = b.phase === 'work' || b.phase === 'hold' || b.phase === 'hand';
       const blend = Math.max(this._goo(b), 1e-4);
       const pulse = working ? 1 + 0.045 * Math.sin(b.age * 6.5) : 1;
       const rc = b.r * pulse;

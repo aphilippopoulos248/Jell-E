@@ -19,8 +19,11 @@
  * the keyboard). What you type goes to Claude (desktop/chat.js) and Jell-E's
  * answer streams into a speech bubble on the pet's page.
  *
- * Doing things: ask Jell-E to open an app and a piece of it goes and does it
- * (desktop/tasks.js, and js/sim/buds.js on the page).
+ * Doing things: Jell-E can use the computer for you, in any app or browser,
+ * through Windows-MCP (desktop/hands.js, desktop/windows-mcp.js). A piece of
+ * it rides on the cursor while it works, and hops onto an app's desktop icon
+ * when it opens one (desktop/tasks.js, and js/sim/buds.js on the page).
+ * Alt+Shift+J (or the tray menu) stops it.
  *
  * Turning it on and off: `--jelle=on` (the default), `--jelle=off` or
  * `--jelle=toggle` (what the `jelle` command, desktop/cli.js, passes). Only one
@@ -34,6 +37,7 @@ const path = require('path');
 const { trayIcon } = require('./icon');
 
 const CHAT_HOTKEY = 'Alt+J';                 // opens the chat box from anywhere
+const STOP_HOTKEY = 'Alt+Shift+J';           // stops whatever Jell-E is doing
 const CHAT_BOX = { width: 380, height: 68 }; // the chat box's window, in screen pixels
 
 let win = null;
@@ -41,7 +45,7 @@ let promptWin = null; // the chat box
 let tray = null;
 let chat = null;
 let helper = null; // Jell-E's eyes on the desktop (desktop/desktop-helper.js)
-let tasks = null;  // things Jell-E does for you (desktop/tasks.js)
+let hands = null;  // Jell-E using the computer (desktop/hands.js)
 let displayId = null;
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
@@ -79,18 +83,29 @@ function start() {
   const { Chat } = require('./chat');
   const { DesktopHelper } = require('./desktop-helper');
   const { Tasks } = require('./tasks');
+  const { WindowsMcp } = require('./windows-mcp');
+  const { Hands } = require('./hands');
   helper = new DesktopHelper();
-  tasks = new Tasks(helper, win);
+  hands = new Hands(new WindowsMcp(), new Tasks(helper, win), () => [win, promptWin]);
   chat = new Chat((event) => win.webContents.send('jelle:speech', event), {
-    tools: tasks.tools,
-    runTool: (name, input) => tasks.run(name, input),
+    tools: () => hands.tools(),
+    runTool: (name, input, signal) => hands.run(name, input, signal),
+    problem: () => hands.problem,
+    onTurnEnd: () => {
+      hands.end();
+      updateTrayMenu();
+    },
   });
   if (!globalShortcut.register(CHAT_HOTKEY, toggleChat)) {
     console.warn(`Jell-E: ${CHAT_HOTKEY} is taken by another app. Right-click Jell-E or use the tray icon to talk.`);
   }
+  if (!globalShortcut.register(STOP_HOTKEY, stopWorking)) {
+    console.warn(`Jell-E: ${STOP_HOTKEY} is taken by another app. Use the tray icon to stop Jell-E.`);
+  }
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
     helper.stop();
+    hands.mcp.stop();
   });
 
   // resolution, scaling or taskbar changed, or a monitor came or went
@@ -196,7 +211,8 @@ ipcMain.on('jelle:cursor', (event) => {
 });
 
 ipcMain.on('jelle:clickable', (_event, on) => {
-  win.setIgnoreMouseEvents(!on);
+  // (never while it's using the computer: it would catch clicks meant for an app)
+  win.setIgnoreMouseEvents(!on || !!(hands && hands.working));
 });
 
 ipcMain.on('jelle:fatal', (_event, message) => {
@@ -217,7 +233,9 @@ function openChat() {
     return;
   }
   show();
-  helper.warm(); // (you may be about to ask for something; it takes a moment to start)
+  // (you may be about to ask for something, and these take a moment to start)
+  helper.warm();
+  hands.warm();
   // The page holds Jell-E still (making room below it if needed) and answers
   // with where the box goes: 'jelle:chat-anchor'.
   win.webContents.send('jelle:chat', { open: true, room: CHAT_BOX.height });
@@ -244,11 +262,19 @@ ipcMain.on('jelle:chat-anchor', (_event, at) => {
 
 ipcMain.on('jelle:open-chat', openChat);   // right-click on Jell-E
 ipcMain.on('jelle:close-chat', closeChat); // Esc in the chat box
-ipcMain.on('jelle:say', (_event, text) => chat.say(text));
+ipcMain.on('jelle:say', (_event, text) => {
+  chat.say(text);
+  updateTrayMenu(); // (it may be about to work: "Stop" in the menu)
+});
 
-// ---- doing things (desktop/tasks.js) ---------------------------------------
+// ---- doing things (desktop/hands.js) ---------------------------------------
 
-ipcMain.on('jelle:task-arrived', (_event, id) => tasks.arrived(id)); // a bud has landed
+ipcMain.on('jelle:task-arrived', (_event, id) => hands.tasks.arrived(id)); // a bud has landed
+
+/** Alt+Shift+J or the tray menu: stop whatever Jell-E is doing. */
+function stopWorking() {
+  chat.stop();
+}
 
 // ---- tray icon -------------------------------------------------------------
 
@@ -262,6 +288,7 @@ function createTray() {
 function updateTrayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Talk to Jell-E', accelerator: CHAT_HOTKEY, registerAccelerator: false, click: openChat },
+    { label: 'Stop what Jell-E is doing', accelerator: STOP_HOTKEY, registerAccelerator: false, click: stopWorking, enabled: !!(chat && chat.turn) },
     { label: win.isVisible() ? 'Hide Jell-E' : 'Show Jell-E', click: toggle },
     { type: 'separator' },
     { label: 'Quit Jell-E', click: () => app.quit() },

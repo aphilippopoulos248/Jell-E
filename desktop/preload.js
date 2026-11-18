@@ -53,4 +53,12 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
    * ([{ x, y, w, h }] in CSS pixels): buds away from Jell-E hide behind them.
    */
   onCovers: (listener) => ipcRenderer.on('jelle:covers', (_event, covers) => listener(covers)),
+
+  /**
+   * Jell-E using the computer (desktop/hands.js): { active: true } it starts
+   * (a bud rides on the cursor, Jell-E stays put and can't be clicked),
+   * { act: tool } it just clicked / typed / scrolled (the bud taps),
+   * { active: false } it's done.
+   */
+  onAgent: (listener) => ipcRenderer.on('jelle:agent', (_event, state) => listener(state)),
 });

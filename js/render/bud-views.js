@@ -58,10 +58,11 @@
           v.renderer.resetSwirl();
           v.canvas.style.display = '';
         }
-        // It's on the desktop: hidden behind windows, and the desktop shows through it.
+        // On its way to an icon it's on the desktop: hidden behind windows,
+        // and the desktop shows through it. (The hand works in front of them.)
         const extra = this.extra;
         extra.hide = buds.hideData;
-        extra.hideCount = buds.hideCount;
+        extra.hideCount = bud.onDesktop ? buds.hideCount : 0;
         extra.backdrop = bud.target && bud.target.backdrop;
         extra.see = bud.see;
         v.renderer.render(time, bud.scene, bud.scene, null, extra);

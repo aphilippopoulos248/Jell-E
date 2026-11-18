@@ -6,7 +6,9 @@
   Everything is in physical screen pixels (the app converts them).
 
     {"id":1,"op":"icon","names":["Google Chrome"],"ignorePid":123}
-        Finds a desktop icon by its label (first name that matches wins):
+        Finds a desktop icon by its label: the same name (ignoring case) is
+        best, then a label starting with it, then a label with it as a word
+        ("chrome" finds "Google Chrome"); earlier names before later ones:
         {"id":1,"icon":{"name","path","x","y","size","visible"}} or "icon":null.
         x, y = the centre of the icon's picture and size = its width.
         path = the file behind it (e.g. the .lnk). visible = the desktop shows
@@ -234,6 +236,31 @@ public static class JelleDesktop {
     return (int)Math.Round(size * dpi / 96.0);
   }
 
+  /** How well a label matches the names (lower is better), or -1 if it doesn't. */
+  static int Rank(string label, string[] names) {
+    if (string.IsNullOrEmpty(label)) return -1;
+    for (int i = 0; i < names.Length; i++) {
+      string n = (names[i] ?? "").Trim();
+      if (n.Length == 0) continue;
+      if (string.Equals(label, n, StringComparison.OrdinalIgnoreCase)) return i * 3;
+      if (label.StartsWith(n + " ", StringComparison.OrdinalIgnoreCase)) return i * 3 + 1;
+      string padded = " " + label.ToLowerInvariant() + " ";
+      if (padded.Contains(" " + n.ToLowerInvariant() + " ")) return i * 3 + 2;
+    }
+    return -1;
+  }
+
+  /**
+   * Between two labels that match equally well: is `a` the app's own icon
+   * rather than `b`? Labels like "Alex - Chrome" or "Downloads - Shortcut"
+   * are usually profile shortcuts or copies; otherwise the shorter one wins.
+   */
+  static bool Plainer(string a, string b) {
+    bool aDash = a.Contains(" - "), bDash = b.Contains(" - ");
+    if (aDash != bDash) return bDash;
+    return a.Length < b.Length;
+  }
+
   public static JelleIcon FindIcon(string[] names, uint ignorePid) {
     IntPtr list = DesktopList();
     if (list == IntPtr.Zero) return null;
@@ -249,8 +276,8 @@ public static class JelleDesktop {
       IntPtr pidl;
       if (view.Item(i, out pidl) != 0 || pidl == IntPtr.Zero) continue;
       string label = NameOf(pidl, SIGDN_NORMALDISPLAY);
-      int rank = Array.FindIndex(names, n => string.Equals(n, label, StringComparison.OrdinalIgnoreCase));
-      if (rank >= 0 && rank < bestRank) {
+      int rank = Rank(label, names);
+      if (rank >= 0 && (rank < bestRank || (rank == bestRank && Plainer(label, best.name)))) {
         if (bestPidl != IntPtr.Zero) Marshal.FreeCoTaskMem(bestPidl);
         bestRank = rank;
         bestPidl = pidl;
