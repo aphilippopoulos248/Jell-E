@@ -24,7 +24,7 @@
 
   J.shaders.MAX_BODY = 32;
   J.shaders.MAX_LOBES = 8;
-  J.shaders.MAX_DROPS = 16;
+  J.shaders.MAX_DROPS = 24; // droplets, plus the desktop pet's buds that are near it (js/sim/buds.js)
 
   J.shaders.jelly = /* glsl */ `#version 300 es
 precision highp float;
@@ -34,7 +34,7 @@ out vec4 fragColor;
 
 #define MAX_BODY 32
 #define MAX_LOBES 8
-#define MAX_DROPS 16
+#define MAX_DROPS 24
 #define TAU 6.28318530718
 
 uniform vec2      uResolution;
@@ -54,10 +54,16 @@ uniform int       uDropCount;
 uniform vec4      uBounds;             // xy = min, zw = max (world units)
 uniform float     uZTop;               // highest the surface can reach
 
+// A desktop pet's bud sitting on the desktop (js/sim/buds.js) shows the real
+// desktop through itself, from a picture of it the app takes.
+uniform sampler2D uBackdrop;
+uniform vec4      uBackdropMap;        // world position -> backdrop uv: uv = p * xy + zw
+uniform vec2      uBackdropMix;        // x = how much of it shows (0 = none: refract the swirl), y = its mip bias
+${J.shaders.hidden}
 // the face (values come from js/sim/face.js)
 uniform vec4      uFace;               // xy = centre, z = size of one face unit, w = tilt
 uniform vec4      uFaceLook;           // xy = look direction, z = eyes open (0 = ^ ^), w = blink
-uniform vec4      uFaceMood;           // x = mouth open (0 = ω), y = joy marks, z = blush
+uniform vec4      uFaceMood;           // x = mouth open (0 = ω), y = joy marks, z = blush, w = squint (concentrating)
 
 const vec2 KEY_DIR = vec2(-0.6, 0.8);          // toward the key light, screen space
 const vec2 SHADOW_OFFSET = vec2(0.016, -0.03);
@@ -239,7 +245,8 @@ vec4 faceInk(vec2 p, float px) {
 
     // open eye: a tall dark oval whose pupil glances where it looks
     vec2 ep = e - look * vec2(0.035, 0.025);
-    float dOpen = sdEllipse(ep, vec2(0.085, mix(0.018, 0.12, open)));
+    // (squinting, the eyes narrow to flat ovals: concentrating)
+    float dOpen = sdEllipse(ep, vec2(0.085, mix(0.018, 0.12, open) * (1.0 - 0.5 * uFaceMood.w)));
     float aOpen = smoothstep(0.0, 0.35, eyeOpen) * smoothstep(aa, -aa, dOpen);
     layer(acc, INK, 0.97 * aOpen);
 
@@ -314,14 +321,28 @@ vec3 shadeJelly(vec2 p, vec3 n, float h, float d0, vec4 ink) {
   refr.g = textureLod(uBackground, bgUv(p + bend * 1.00), lod).g;
   refr.b = textureLod(uBackground, bgUv(p + bend * 1.12), lod).b;
 
+  // ---- a pet's bud on the desktop: the real desktop seen through it, like
+  // through a glass bead (gently magnified), and the jelly a bit clearer
+  float see = uBackdropMix.x;
+  if (see > 0.0) {
+    vec2 lens = bend * 0.55;
+    float dlod = max(uBackdropMix.y + thick * 3.0, 0.0); // (a little softer where it's thick)
+    vec3 desk;
+    desk.r = textureLod(uBackdrop, (p + lens * 0.92) * uBackdropMap.xy + uBackdropMap.zw, dlod).r;
+    desk.g = textureLod(uBackdrop, (p + lens * 1.00) * uBackdropMap.xy + uBackdropMap.zw, dlod).g;
+    desk.b = textureLod(uBackdrop, (p + lens * 1.08) * uBackdropMap.xy + uBackdropMap.zw, dlod).b;
+    refr = mix(refr, desk, see);
+  }
+  float clear = 0.7 * see;
+
   // ---- inside the jelly: absorption + milky scattering
-  vec3 absorb = exp(-thick * vec3(4.0, 1.6, 0.5));
-  vec3 body = refr * absorb * 1.6;
-  float scatter = 1.0 - exp(-thick * 8.0);
+  vec3 absorb = exp(-thick * mix(vec3(4.0, 1.6, 0.5), vec3(1.4, 0.6, 0.2), clear));
+  vec3 body = refr * absorb * mix(1.6, 1.05, clear);
+  float scatter = (1.0 - exp(-thick * 8.0)) * (1.0 - 0.8 * clear);
   body += vec3(0.16, 0.46, 1.0) * scatter * (0.1 + 0.9 * away * away);
 
   // light trapped near the edges (fake subsurface glow), strongest away from the light
-  body += vec3(0.12, 0.52, 1.0) * pow(edge, 2.0) * (0.35 + 2.0 * away);
+  body += vec3(0.12, 0.52, 1.0) * pow(edge, 2.0) * (0.35 + 2.0 * away) * (1.0 - 0.4 * clear);
 
   // bright caustic line hugging the lower edge on the inside
   float band = exp(-pow((inside - 0.012) / 0.0065, 2.0));
@@ -362,8 +383,9 @@ void main() {
   // What's behind the creature: the wallpaper, or (as a desktop pet) nothing.
   vec4 bg = pet ? vec4(0.0) : vec4(textureLod(uBackground, vUv, 0.0).rgb, 1.0);
 
-  // Nothing of the creature can reach pixels outside its bounding box.
-  if (p.x < uBounds.x || p.y < uBounds.y || p.x > uBounds.z || p.y > uBounds.w) {
+  // Nothing of the creature can reach pixels outside its bounding box, nor
+  // (a pet's bud on the desktop) pixels behind a window.
+  if (p.x < uBounds.x || p.y < uBounds.y || p.x > uBounds.z || p.y > uBounds.w || hidden(p)) {
     fragColor = bg;
     return;
   }

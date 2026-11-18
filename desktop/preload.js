@@ -33,4 +33,24 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
 
   /** What Jell-E says, bit by bit: { type: 'thinking' | 'text' | 'done' | 'error', text }. */
   onSpeech: (listener) => ipcRenderer.on('jelle:speech', (_event, event) => listener(event)),
+
+  // ---- doing things (desktop/tasks.js) ----
+
+  /**
+   * A task starts ({ type: 'start', id, target }: send a bud to `target`, the
+   * app's icon as { x, y, size } in CSS pixels, with `backdrop`, a picture of
+   * the desktop around it, { url, x, y, w, h }; or keep it close when target
+   * is null. Answer with taskArrived once it's there) or is over
+   * ({ type: 'done', id, ok }: bring the bud home).
+   */
+  onTask: (listener) => ipcRenderer.on('jelle:task', (_event, task) => listener(task)),
+
+  /** A task's bud has landed: the app can be started. */
+  taskArrived: (id) => ipcRenderer.send('jelle:task-arrived', id),
+
+  /**
+   * Where the windows in front of the desktop are, while buds are out
+   * ([{ x, y, w, h }] in CSS pixels): buds away from Jell-E hide behind them.
+   */
+  onCovers: (listener) => ipcRenderer.on('jelle:covers', (_event, covers) => listener(covers)),
 });

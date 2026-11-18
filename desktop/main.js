@@ -19,6 +19,9 @@
  * the keyboard). What you type goes to Claude (desktop/chat.js) and Jell-E's
  * answer streams into a speech bubble on the pet's page.
  *
+ * Doing things: ask Jell-E to open an app and a piece of it goes and does it
+ * (desktop/tasks.js, and js/sim/buds.js on the page).
+ *
  * Turning it on and off: `--jelle=on` (the default), `--jelle=off` or
  * `--jelle=toggle` (what the `jelle` command, desktop/cli.js, passes). Only one
  * Jell-E runs at a time: launching another hands the command to the running
@@ -37,6 +40,8 @@ let win = null;
 let promptWin = null; // the chat box
 let tray = null;
 let chat = null;
+let helper = null; // Jell-E's eyes on the desktop (desktop/desktop-helper.js)
+let tasks = null;  // things Jell-E does for you (desktop/tasks.js)
 let displayId = null;
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
@@ -70,12 +75,23 @@ function start() {
   createPromptWindow();
   createTray();
 
-  const { Chat } = require('./chat'); // (loaded here: only the running Jell-E talks)
-  chat = new Chat((event) => win.webContents.send('jelle:speech', event));
+  // (loaded here: only the running Jell-E talks and does things)
+  const { Chat } = require('./chat');
+  const { DesktopHelper } = require('./desktop-helper');
+  const { Tasks } = require('./tasks');
+  helper = new DesktopHelper();
+  tasks = new Tasks(helper, win);
+  chat = new Chat((event) => win.webContents.send('jelle:speech', event), {
+    tools: tasks.tools,
+    runTool: (name, input) => tasks.run(name, input),
+  });
   if (!globalShortcut.register(CHAT_HOTKEY, toggleChat)) {
     console.warn(`Jell-E: ${CHAT_HOTKEY} is taken by another app. Right-click Jell-E or use the tray icon to talk.`);
   }
-  app.on('will-quit', () => globalShortcut.unregisterAll());
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+    helper.stop();
+  });
 
   // resolution, scaling or taskbar changed, or a monitor came or went
   screen.on('display-metrics-changed', () => fitToDisplay(cursorDisplay()));
@@ -90,6 +106,22 @@ function cursorDisplay() {
 function fitToDisplay(display) {
   displayId = display.id;
   win.setBounds(display.workArea);
+  notQuiteRectangular(display.workArea);
+}
+
+/**
+ * Chrome (and apps built on it) stop drawing a window they think is hidden
+ * behind other windows. While the cursor is over Jell-E, the pet's window
+ * takes clicks, so to them it looks like a solid window covering the whole
+ * screen: a window that opens then stays black until you move it. They
+ * ignore windows that aren't plain rectangles, so this one leaves out the
+ * single pixel in its bottom-right corner.
+ */
+function notQuiteRectangular({ width, height }) {
+  win.setShape([
+    { x: 0, y: 0, width, height: height - 1 },
+    { x: 0, y: height - 1, width: width - 1, height: 1 },
+  ]);
 }
 
 function createWindow() {
@@ -119,6 +151,7 @@ function createWindow() {
 
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setIgnoreMouseEvents(true);
+  notQuiteRectangular(display.workArea);
   win.loadFile(path.join(__dirname, 'pet.html'));
   win.once('ready-to-show', () => win.showInactive());
 }
@@ -184,6 +217,7 @@ function openChat() {
     return;
   }
   show();
+  helper.warm(); // (you may be about to ask for something; it takes a moment to start)
   // The page holds Jell-E still (making room below it if needed) and answers
   // with where the box goes: 'jelle:chat-anchor'.
   win.webContents.send('jelle:chat', { open: true, room: CHAT_BOX.height });
@@ -211,6 +245,10 @@ ipcMain.on('jelle:chat-anchor', (_event, at) => {
 ipcMain.on('jelle:open-chat', openChat);   // right-click on Jell-E
 ipcMain.on('jelle:close-chat', closeChat); // Esc in the chat box
 ipcMain.on('jelle:say', (_event, text) => chat.say(text));
+
+// ---- doing things (desktop/tasks.js) ---------------------------------------
+
+ipcMain.on('jelle:task-arrived', (_event, id) => tasks.arrived(id)); // a bud has landed
 
 // ---- tray icon -------------------------------------------------------------
 

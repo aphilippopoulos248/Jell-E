@@ -111,6 +111,17 @@ html.pet #scene {
   cursor: pointer;
 }
 
+/* A bud Jell-E has sent off to do a task gets a little canvas of its own, fitted
+   and moved the same way (js/render/bud-views.js). It never takes clicks. */
+html.pet .bud {
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: block;
+  will-change: transform;
+  pointer-events: none;
+}
+
 /* ---- desktop pet: Jell-E's speech bubble (js/ui/speech.js) ---------- */
 
 /* Opaque, so the tail (a rotated square) blends into the bubble seamlessly. */

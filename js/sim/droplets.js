@@ -182,12 +182,13 @@
     }
 
     /**
-     * Writes live drops into `out` as vec4s (x, y, radius, blend radius)
-     * and returns how many were written.
+     * Writes live drops into `out` as vec4s (x, y, radius, blend radius),
+     * from slot `start` on and stopping before slot `limit`, and returns the
+     * next free slot (with the defaults: how many were written).
      */
-    pack(out) {
-      let k = 0;
-      for (let i = 0; i < this.max; i++) {
+    pack(out, start = 0, limit = start + this.max) {
+      let k = start;
+      for (let i = 0; i < this.max && k < limit; i++) {
         if (!this.alive[i]) continue;
         const a = this.age[i] / this.life[i];
         const grow = Math.min(1, this.age[i] / 0.06);

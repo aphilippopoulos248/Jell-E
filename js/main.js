@@ -49,7 +49,21 @@
     face.cheer();
   };
 
-  window.addEventListener('resize', () => renderer.resize());
+  // Desktop pet: the pieces Jell-E splits off to do tasks (js/sim/buds.js),
+  // and the canvases for the ones that are away (js/render/bud-views.js).
+  const buds = pet ? new J.Buds(cfg.buds) : null;
+  const budViews = pet ? new J.BudViews(cfg, zoom, canvas) : null;
+  // Jell-E is drawn with its droplets and the buds that are near it; the buds
+  // get first pick of the slots (droplets are just for show).
+  const BUD_SLOTS = J.shaders.MAX_DROPS - 4;
+  const blobs = !pet ? droplets : {
+    pack: (out) => droplets.pack(out, buds.packNear(out, 0, BUD_SLOTS), J.shaders.MAX_DROPS),
+  };
+
+  window.addEventListener('resize', () => {
+    renderer.resize();
+    if (budViews) budViews.resize();
+  });
 
   let hudFaded = false;
   let last = performance.now();
@@ -128,6 +142,7 @@
     if (Math.abs(creature.stretch) > 0.05 || creature.jiggle > 0.05) return true;
     for (const L of creature.lobes) if (Math.hypot(L.vx, L.vy) > 0.05) return true;
     for (let i = 0; i < droplets.max; i++) if (droplets.alive[i]) return true;
+    if (buds.busy() || Math.abs(creature.size - creature.sizeTarget) > 1e-3) return true;
     return false;
   }
 
@@ -161,7 +176,10 @@
 
     desktop.onChat((state) => {
       chatting = !!state.open;
-      if (chatting) placeChat(state.room);
+      if (chatting) {
+        placeChat(state.room);
+        budViews.warm(); // (you might be about to ask for something)
+      }
     });
 
     desktop.onSpeech((event) => {
@@ -204,6 +222,55 @@
     return blobBox;
   }
 
+  // ---- doing things (desktop pet; see desktop/tasks.js) --------------------
+
+  // Asked to open an app, Jell-E splits off a bud that goes and sits on the
+  // app's desktop icon while it opens, then comes home (js/sim/buds.js).
+  // Away from Jell-E it lives on the desktop: it hides behind windows.
+  if (pet) {
+    desktop.onTask((task) => {
+      if (task.type === 'start') buds.start(task.id, task.target && iconToWorld(task.target), creature);
+      else if (task.type === 'done') buds.finish(task.id, task.ok);
+    });
+    desktop.onCovers((covers) => buds.setCovers(covers.map(rectToWorld)));
+    buds.onArrive = (bud) => desktop.taskArrived(bud.id); // (now the app starts)
+    buds.onMelt = () => creature.poke(0.35);
+    buds.onHome = (bud) => {
+      if (!bud.ok) return;
+      face.cheer();
+      creature.poke(0.4);
+    };
+  }
+
+  /**
+   * An icon's centre and width in CSS pixels -> world units, with its
+   * picture of the desktop around it (loaded as an image) if there is one.
+   */
+  function iconToWorld(icon) {
+    const k = window.innerHeight / zoom;
+    let backdrop = null;
+    if (icon.backdrop) {
+      const image = new Image();
+      image.src = icon.backdrop.url; // (a data: URL; the bud shows it once it has loaded)
+      const [x0, y0, x1, y1] = rectToWorld(icon.backdrop);
+      backdrop = { image, x0, y0, x1, y1 };
+    }
+    return {
+      x: (icon.x - window.innerWidth / 2) / k,
+      y: (window.innerHeight / 2 - icon.y) / k,
+      size: icon.size / k,
+      backdrop,
+    };
+  }
+
+  /** A rectangle { x, y, w, h } in CSS pixels -> [x0, y0, x1, y1] in world units. */
+  function rectToWorld(r) {
+    const k = window.innerHeight / zoom;
+    const mx = window.innerWidth / 2;
+    const my = window.innerHeight / 2;
+    return [(r.x - mx) / k, (my - r.y - r.h) / k, (r.x + r.w - mx) / k, (my - r.y) / k];
+  }
+
   // ---- main loop ----------------------------------------------------------
 
   // The pet runs all day, so it skips frames on high refresh rate screens,
@@ -244,16 +311,22 @@
 
     const [tx, ty] = pet ? petTarget(time) : target(time);
     creature.update(dt, tx, ty);
+    if (buds) {
+      buds.update(dt, creature);
+      creature.sizeTarget = buds.bodySize(); // (a little smaller for each bud that's out)
+    }
     droplets.update(dt, creature);
     // The face looks at the real cursor (not the sniff-wobbled target).
-    if (pointer.hasMoved) face.update(dt, creature, pointer.x, pointer.y);
-    else face.update(dt, creature, tx, ty);
+    const focus = buds ? buds.focus() : null;
+    if (pointer.hasMoved) face.update(dt, creature, pointer.x, pointer.y, focus);
+    else face.update(dt, creature, tx, ty, focus);
     if (pet) {
       updateClickable();
       lively = isLively();
       if (speech.update(now)) speech.place(blobOnScreen(), chatting);
     }
-    renderer.render(time, creature, droplets, face);
+    renderer.render(time, creature, blobs, face);
+    if (budViews) budViews.render(time, buds);
 
     requestAnimationFrame(frame);
   }

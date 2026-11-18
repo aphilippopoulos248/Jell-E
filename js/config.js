@@ -125,5 +125,22 @@
       maxFps: 60,             // no need to redraw at 120+ Hz: saves a lot of GPU
       restFps: 30,            // ...and even less while it's just sitting there wobbling gently
     },
+
+    // Desktop pet: the buds Jell-E splits off to do tasks, like opening an app
+    // (js/sim/buds.js). In the pet's world units (see `pet` above).
+    buds: {
+      radius: 0.042,          // a bud's size while it travels
+      coverScale: 0.74,       // on the icon it spreads out to this × the icon's width (as a radius), covering it all...
+      coverMin: 0.03,         // ...within these limits
+      coverMax: 0.1,
+      growTime: 0.4,          // seconds to bulge out of Jell-E before it pinches off
+      flyTime: [0.35, 0.8],   // seconds for a flight, short hops to across the screen
+      hop: 0.12,              // how high it arcs on the way
+      minWork: 0.7,           // it stays on the icon at least this long, so you see it
+      meltTime: 0.35,         // seconds to melt back into Jell-E
+      goo: 0.05,              // how far the stretchy strand between Jell-E and a bud reaches
+      shrink: 0.07,           // Jell-E gets this much smaller for each bud that's out...
+      minBody: 0.78,          // ...but never smaller than this
+    },
   };
 })(window.JellE = window.JellE || {});

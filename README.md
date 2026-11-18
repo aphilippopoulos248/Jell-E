@@ -85,7 +85,56 @@ Jell-E can chat. It thinks with Claude, through the
 - `JELLE_MODEL` in `.env` picks the Claude model (`claude-opus-5-5` by
   default; `claude-haiku-5-5` is cheaper and quicker). Each message costs a
   little API usage.
-- For now Jell-E can only talk; it can't do anything on your computer yet.
+
+### Asking Jell-E to do things
+
+Jell-E can open apps for you (Windows only). Ask it in the chat box, e.g.
+"open Chrome", or "open Chrome and Discord".
+
+- Jell-E bulges out on the side facing the app's desktop icon. The bulge
+  pinches off into a little **bud** that hops over to the icon, splats down
+  on it and covers it, churning away while the app starts. When the app's
+  window is up, the bud flies home and melts back into Jell-E, who cheers.
+- The bud is like a **glass bead**: on the icon, you see the icon through it,
+  slightly magnified.
+- Once it has left Jell-E, the bud lives **on the desktop**: windows in front
+  of the desktop hide it, so it slips under them on its way, and the app's
+  window covers it when it opens on top.
+- Several apps at once: Jell-E splits into several buds, one per app, and
+  they all come home when they're done.
+- Jell-E gets a little smaller for each bud that's out and grows back as they
+  return. While it's working, it narrows its eyes and keeps watching its bud.
+- If the icon can't be seen (a window covers it, or there's no desktop icon),
+  the bud stays at Jell-E's side on a gooey stalk until the app is open.
+- It opens the app exactly as double-clicking its icon would (Explorer starts
+  it): through the desktop shortcut, else the Start menu shortcut, else the
+  program itself.
+- If the app's window doesn't come up by itself (some apps start minimized,
+  or just sit in the tray when they're already running), Jell-E restores it
+  and brings it to the front.
+- For now it can open **Google Chrome** and **Discord**, and nothing else.
+  To add an app, add an entry to `desktop/apps.js`.
+
+How it works: Claude gets one tool, `open_app`, whose only input is an app
+from that list. The app (`desktop/tasks.js`) finds the icon with a small
+PowerShell helper (`desktop/desktop-helper.ps1`), which asks the Windows Shell
+where the desktop's icons are and walks the windows to see whether one covers
+it. It also takes a picture of the desktop around the icon (the desktop
+window draws itself for us, even where it's covered), which the bud refracts.
+The page sends a bud there, and the app starts once the bud lands: the helper
+asks Explorer to open it, so the app gets Explorer's environment rather than
+Jell-E's (which holds your API key). Then the helper watches for the app's
+window, and the bud comes home. While buds are out, the helper also reports
+where the windows are, five times a second, and the bud's shader leaves those
+areas empty. The helper takes about a second to start, so it starts when you
+open the chat box and quits after five idle minutes.
+
+One more detail: Chrome (and apps built on it) stop drawing a window they
+think is hidden behind others. While your cursor is over Jell-E, its window
+takes clicks, so it looked to them like a solid window covering the screen,
+and a Chrome window opening then stayed black. Its window now leaves out a
+single pixel in the corner, and they ignore windows that aren't plain
+rectangles.
 
 It's built to sit on your screen all day, so it's frugal: it draws on a small
 canvas that moves with it rather than on the whole screen, redraws at most
@@ -107,7 +156,11 @@ Jell-E/
 │   ├── cli.js              the `jelle` command (turns the pet on and off)
 │   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
 │   ├── pet.html            page for the overlay: the same scripts as index.html
-│   ├── chat.js             Jell-E's voice: talks to Claude, streams the replies
+│   ├── chat.js             Jell-E's voice: talks to Claude, streams the replies, runs its tool calls
+│   ├── tasks.js            doing things: the open_app tool, from the icon to the open window
+│   ├── apps.js             the apps Jell-E may open, and how to find and start them
+│   ├── desktop-helper.js   runs desktop-helper.ps1 and talks to it
+│   ├── desktop-helper.ps1  desktop icons and windows: where they are, pictures of the desktop, opening apps via Explorer
 │   ├── prompt.html         the chat box that pops up under Jell-E
 │   ├── prompt-preload.js   bridge between the chat box and the app (window.jelleChat)
 │   └── icon.js             draws the tray icon in code
@@ -120,9 +173,11 @@ Jell-E/
     ├── sim/
     │   ├── creature.js     soft-body physics of the blob (spring head, Verlet body, lobes)
     │   ├── face.js         where the face sits, where it looks, and its expressions
-    │   └── droplets.js     splash droplets (emit, cohesion, evaporation)
+    │   ├── droplets.js     splash droplets (emit, cohesion, evaporation)
+    │   └── buds.js         desktop pet: the pieces Jell-E splits off to do tasks
     ├── render/
-    │   └── renderer.js     render passes: background → jelly → bloom → screen
+    │   ├── renderer.js     render passes: background → jelly → bloom → screen
+    │   └── bud-views.js    desktop pet: a small canvas for each bud that's away from Jell-E
     ├── ui/
     │   └── speech.js       desktop pet: the speech bubble that follows Jell-E
     └── shaders/
@@ -221,6 +276,15 @@ each frame, even with nothing on it. On a laptop's integrated GPU, the small
 canvas plus the frame rate caps took the pet from about 75% GPU use to about
 6% while resting (around 25% while racing around with droplets flying).
 
+**Buds** (`js/sim/buds.js`, `js/render/bud-views.js`): a bud is a core sphere
+plus three lumps that churn around it, and trail behind it like a teardrop
+when it flies. Near Jell-E it's drawn as part of Jell-E's body, with the same
+smooth blend as the droplets, which gives the stretchy strand when it pinches
+off or melts back in. Once it's away, it moves to a small canvas of its own,
+drawn by a second renderer the same way. That way Jell-E's canvas never has
+to stretch across the screen to reach an icon. The swap happens within one
+frame, after the strand has snapped, so you can't see it.
+
 ## Tweaking
 
 Everything lives in `js/config.js`. Some fun ones:
@@ -248,3 +312,7 @@ Everything lives in `js/config.js`. Some fun ones:
 | `pet.opacity` | desktop pet: below 1 the desktop shows faintly through the jelly |
 | `pet.shadow` | desktop pet: how dark its shadow on the desktop is |
 | `pet.maxFps` / `pet.restFps` | desktop pet: frame rate caps while moving / resting (lower = less GPU) |
+| `buds.radius` / `buds.coverScale` | desktop pet: a bud's size on the way / how much of an icon it covers |
+| `buds.flyTime` / `buds.hop` | desktop pet: how long a bud's flight takes / how high it arcs |
+| `buds.minWork` | desktop pet: the least time a bud sits on an icon, so you see it |
+| `buds.shrink` | desktop pet: how much smaller Jell-E gets for each bud that's out |

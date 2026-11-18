@@ -75,7 +75,9 @@ uniform float uBloomStrength;
 uniform float uExposure;
 uniform float uTime;
 uniform float uPet;        // 1 = desktop pet: keep the alpha so the desktop shows around Jell-E
-
+uniform vec2  uResolution; // (for world positions: a pet's bud also hides its glow behind windows)
+uniform vec3  uView;       // xy = world position of the canvas centre, z = world units per pixel
+${J.shaders.hidden}
 // Khronos PBR Neutral tone mapper: keeps hues, rolls highlights off to white.
 vec3 toneMap(vec3 color) {
   const float startCompression = 0.8 - 0.04;
@@ -111,6 +113,10 @@ void main() {
   float dither = (hash12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) / 255.0;
 
   if (uPet > 0.5) {
+    if (hidden((gl_FragCoord.xy - 0.5 * uResolution) * uView.z + uView.xy)) {
+      fragColor = vec4(0.0);
+      return;
+    }
     // Laid over the desktop. Light with no coverage of its own (the glow,
     // bloom) still needs some alpha to show up, so every pixel is at least
     // as opaque as it is bright.

@@ -35,12 +35,18 @@
     /**
      * options.pet:  draw only the creature on a transparent canvas (desktop pet)
      * options.zoom: world units per window height (the pet draws Jell-E smaller)
+     * options.patch: pet: size (world units) of the patch of swirl it refracts
+     *
+     * render() draws a creature with its droplets and face. A desktop pet's
+     * bud (js/sim/buds.js) is drawn the same way, as a creature with no body,
+     * just droplets, and no face (bud.scene; see js/render/bud-views.js).
      */
-    constructor(canvas, cfg, { pet = false, zoom = 1 } = {}) {
+    constructor(canvas, cfg, { pet = false, zoom = 1, patch = PET_PATCH } = {}) {
       this.canvas = canvas;
       this.cfg = cfg;
       this.pet = pet;
       this.zoom = zoom;
+      this.patch = patch;
       this.swirl = null;       // pet: where the swirl inside the jelly is centred
       this.lastTime = 0;
       this.view = { x: 0, y: 0 }; // world position of the canvas centre (moves with the pet)
@@ -50,6 +56,8 @@
       this.cssW = 0;           // pet: the canvas's size in CSS pixels
       this.cssH = 0;
       this.shrinkTimer = 0;    // pet: how long the canvas has been bigger than it needs to be
+      this.backdropTex = null; // pet bud: a picture of the desktop under it (see _backdrop)...
+      this.backdropImage = null; // ...made from this image
 
       const gl = canvas.getContext('webgl2', {
         alpha: pet,
@@ -87,6 +95,11 @@
     setScale(scale) {
       this.scale = scale;
       this.resize();
+    }
+
+    /** Pet: the next frame centres the swirl on the creature at once (it's somewhere new). */
+    resetSwirl() {
+      this.swirl = null;
     }
 
     /** Half-float buffers give smooth gradients and real HDR highlights. */
@@ -150,7 +163,7 @@
       const fmt = this.formats.hdr;
       // The pet only needs the bit of background right around the creature,
       // and only ever sees it blurred through the jelly: half resolution is plenty.
-      const patch = Math.min(1024, Math.max(64, Math.round((PET_PATCH * this.pxPerWorld) / 2)));
+      const patch = Math.min(1024, Math.max(64, Math.round((this.patch * this.pxPerWorld) / 2)));
       const bg = this.pet
         ? createTarget(gl, patch, patch, fmt, { mipmaps: true })
         : createTarget(gl, this.width, this.height, fmt, { mipmaps: true });
@@ -319,6 +332,7 @@
         const x = drops[i * 4], y = drops[i * 4 + 1], r = drops[i * 4 + 2];
         minX = Math.min(minX, x - r); maxX = Math.max(maxX, x + r);
         minY = Math.min(minY, y - r); maxY = Math.max(maxY, y + r);
+        maxR = Math.max(maxR, r); // (a bud on its own is all droplets)
       }
 
       // the joy marks pop out past the blob's upper right
@@ -369,7 +383,7 @@
       // The frosted blur picks a mip level by texel size. Shift it so the blur
       // is as wide, relative to Jell-E, as in the browser version on this
       // screen (whose texels are 1 / screen height world units).
-      const s = PET_PATCH;
+      const s = this.patch;
       const texel = s / this.targets.bg.height;
       const browserTexel = 1 / (this.pxPerWorld * this.zoom);
       return {
@@ -379,7 +393,45 @@
       };
     }
 
-    render(time, creature, droplets, face) {
+    /**
+     * Pet bud: the texture for a picture of the desktop under it
+     * ({ image, x0, y0, x1, y1 }: where it is, in world units) and how to
+     * look it up, or null while the picture is still loading.
+     */
+    _backdrop(b) {
+      if (!b || !b.image || !b.image.complete || !b.image.naturalWidth) return null;
+      const gl = this.gl;
+      if (this.backdropImage !== b.image) {
+        if (!this.backdropTex) this.backdropTex = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, this.backdropTex);
+        // (sRGB, so it's sampled as linear light like everything else)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, b.image);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.activeTexture(gl.TEXTURE0);
+        this.backdropImage = b.image;
+      }
+      const w = b.x1 - b.x0;
+      const h = b.y1 - b.y0;
+      const texel = w / b.image.naturalWidth; // world units per pixel of the picture
+      return {
+        tex: this.backdropTex,
+        map: [1 / w, -1 / h, -b.x0 / w, b.y1 / h], // (the picture's top row is v = 0)
+        lodBias: Math.log2(1 / this.pxPerWorld / texel),
+      };
+    }
+
+    /**
+     * `extra` (pet bud, see js/render/bud-views.js): { hide, hideCount } the
+     * windows in front of the desktop to hide behind (vec4s: min, max, in
+     * world units), { backdrop, see } a picture of the desktop under it and
+     * how much of it shows through the bud (0..1).
+     */
+    render(time, creature, droplets, face, extra = null) {
       const gl = this.gl;
       const rc = this.cfg.render;
       const P = this.programs;
@@ -387,6 +439,7 @@
       const dt = Math.min(Math.max(time - this.lastTime, 0), 0.1);
       this.lastTime = time;
       gl.disable(gl.BLEND);
+      const hideCount = (extra && extra.hideCount) || 0;
 
       const pack = this._packCreature(creature, droplets, face);
       if (this.pet) this._fitCanvas(pack.bounds, dt); // (may make new targets)
@@ -425,10 +478,22 @@
       if (face) {
         gl.uniform4f(U.uFace, face.x, face.y, face.scale, face.tilt);
         gl.uniform4f(U.uFaceLook, face.lookX, face.lookY, face.eyeOpen, face.blink);
-        gl.uniform4f(U.uFaceMood, face.mouthOpen, face.joy, face.blush, face.excite);
+        gl.uniform4f(U.uFaceMood, face.mouthOpen, face.joy, face.blush, face.squint);
       } else {
         gl.uniform4f(U.uFace, 1e3, 1e3, 1, 0); // no face: park it far away
         gl.uniform4f(U.uFaceMood, 0, 0, 0, 0);
+      }
+      if (hideCount) gl.uniform4fv(U.uHide, extra.hide);
+      gl.uniform1i(U.uHideCount, hideCount);
+      const backdrop = extra && extra.see > 0 ? this._backdrop(extra.backdrop) : null;
+      if (backdrop) {
+        this._bindTexture(1, backdrop.tex);
+        gl.uniform1i(U.uBackdrop, 1);
+        gl.uniform4fv(U.uBackdropMap, backdrop.map);
+        gl.uniform2f(U.uBackdropMix, extra.see, backdrop.lodBias);
+      } else {
+        gl.uniform1i(U.uBackdrop, 0); // (unused; just not an empty texture unit)
+        gl.uniform2f(U.uBackdropMix, 0, 0);
       }
       this._bindTexture(0, bg.tex);
       this._draw(scene, P.jelly);
@@ -474,6 +539,10 @@
       gl.uniform1f(C.uniforms.uExposure, rc.exposure);
       gl.uniform1f(C.uniforms.uTime, time);
       gl.uniform1f(C.uniforms.uPet, this.pet ? 1 : 0);
+      gl.uniform2f(C.uniforms.uResolution, this.width, this.height);
+      gl.uniform3f(C.uniforms.uView, this.view.x, this.view.y, 1 / this.pxPerWorld);
+      if (hideCount) gl.uniform4fv(C.uniforms.uHide, extra.hide);
+      gl.uniform1i(C.uniforms.uHideCount, hideCount);
       this._bindTexture(0, scene.tex);
       this._bindTexture(1, bloom.length ? bloom[0].tex : scene.tex);
       this._draw(null, C);

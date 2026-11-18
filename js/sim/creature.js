@@ -66,6 +66,8 @@
       this.stretch = 0;        // 0 = relaxed, 1 = fully stretched, < 0 = squashed
       this.stretchVel = 0;
       this.jiggle = 0;
+      this.size = 1;           // 1 = whole; smaller while pieces of it are out (js/sim/buds.js)...
+      this.sizeTarget = 1;     // ...and this is what it's heading for
       this.time = 0;
       this.accumulator = 0;
       this.rest = cfg.restLength / (n - 1);
@@ -406,8 +408,11 @@
       const n = this.count;
       const time = this.time;
 
+      // Pieces of it going out or coming back: it shrinks or grows to match.
+      this.size += (this.sizeTarget - this.size) * (1 - Math.exp(-7 * dt));
+
       // Volume preservation: stretched out it gets thinner, squashed it gets fatter.
-      const volume = clamp(1 / Math.sqrt(1 + c.stretchThinning * this.stretch), 0.7, 1.2);
+      const volume = this.size * clamp(1 / Math.sqrt(1 + c.stretchThinning * this.stretch), 0.7, 1.2);
 
       for (let i = 0; i < n; i++) {
         const t = i / (n - 1);

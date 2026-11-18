@@ -7,6 +7,9 @@
  *   idle a while opens its eyes and peeks around, then goes back to ^ω^
  *   moving       eyes wide open (blinking), mouth open — "wheee!"
  *   click        a big cheer: eyes squeezed happy, mouth wide open, joy marks pop
+ *   busy         (desktop pet, a piece of it is out doing a task: js/sim/buds.js)
+ *                eyes narrowed, concentrating, watching the piece; no giggles
+ *                or peeking. It cheers when the piece comes home.
  *
  * Looking
  *   The face looks the way the blob is travelling: it slides that way and the
@@ -26,7 +29,9 @@
   class Face {
     constructor(cfg, creatureCfg) {
       this.cfg = cfg;
-      this.scale = cfg.scale * creatureCfg.thickness; // world units per "face unit" (one blob radius)
+      this.baseScale = cfg.scale * creatureCfg.thickness;
+      this.scale = this.baseScale; // world units per "face unit" (one blob radius; it shrinks with the blob)
+      this.squint = 0;         // 0..1, narrowed eyes while busy
 
       this.x = 0;              // face centre (world units), springs after the blob
       this.y = 0;
@@ -71,9 +76,12 @@
       this.joyVel += 6;
     }
 
-    update(dt, cr, pointerX, pointerY) {
+    /** `focus` (desktop pet): a piece of the blob that's out doing a task, { x, y }, or null. */
+    update(dt, cr, pointerX, pointerY, focus = null) {
       const c = this.cfg;
       this.time += dt;
+      this.scale = this.baseScale * cr.size;
+      const busy = !!focus;
 
       // ---- where is the blob and how fast is it going?
       const n = cr.count;
@@ -108,7 +116,7 @@
       if (this.giggleT >= 0) {
         this.giggleT += dt;
         if (this.giggleT > 0.75) this.giggleT = -1;
-      } else if (idle && this.cheerT === 0 && this.peekT < 0) {
+      } else if (idle && !busy && this.cheerT === 0 && this.peekT < 0) {
         this.nextGiggle -= dt;
         if (this.nextGiggle <= 0) {
           this.giggleT = 0;
@@ -120,8 +128,8 @@
 
       if (this.peekT >= 0) {
         this.peekT += dt;
-        if (this.peekT > this.peekDur || !idle) this.peekT = -1;
-      } else if (idle && this.idleTime > 2.5 && this.giggleT < 0 && this.cheerT === 0) {
+        if (this.peekT > this.peekDur || !idle || busy) this.peekT = -1;
+      } else if (idle && !busy && this.idleTime > 2.5 && this.giggleT < 0 && this.cheerT === 0) {
         this.nextPeek -= dt;
         if (this.nextPeek <= 0) {
           const a = rand(0, Math.PI * 2);
@@ -163,6 +171,16 @@
           ty = (dy / dist) * 0.6 * k;
         }
       }
+      // Busy: it keeps an eye on the piece of itself that's doing the work.
+      if (busy && !moving) {
+        const dx = focus.x - cx;
+        const dy = focus.y - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1e-3) {
+          tx = (dx / dist) * 0.9;
+          ty = (dy / dist) * 0.7;
+        }
+      }
       if (this.peekT >= 0) {
         tx = this.peekX;
         ty = this.peekY;
@@ -178,6 +196,7 @@
       let eye, mouth, joy;
       if (this.cheerT > 0) { eye = 0; mouth = 1; joy = 1; }
       else if (moving) { eye = 1; mouth = 0.25 + 0.6 * this.excite; joy = 0; }
+      else if (busy) { eye = 1; mouth = 0; joy = 0; } // (squinting, below)
       else if (this.peekT >= 0) { eye = 1; mouth = 0; joy = 0; }
       else { eye = 0; mouth = 0; joy = idle ? 1 : 0; }
       if (giggling) {
@@ -186,6 +205,7 @@
       }
 
       this.eyeOpen = approach(this.eyeOpen, eye, 12, dt);
+      this.squint = approach(this.squint, busy && !moving && this.cheerT === 0 ? 1 : 0, 8, dt);
       this.mouthOpen = approach(this.mouthOpen, mouth, giggling ? 30 : 10, dt);
       this.blush = approach(this.blush, this.cheerT > 0 || giggling ? 1 : 0.7, 6, dt);
 
