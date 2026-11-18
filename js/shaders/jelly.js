@@ -1,0 +1,387 @@
+/*
+ * The jelly creature.
+ *
+ * The body is a (near) signed distance field: a chain of spheres along the
+ * spine, merged with a normalised exponential soft-min. Because every sphere
+ * overlaps many neighbours, the result is a perfectly smooth, continuously
+ * curved surface — important, because mirror-like highlights expose every
+ * kink. The droplets are blended in with a polynomial smooth-min so they stay
+ * connected by gooey strands.
+ *
+ * The camera looks straight down the z axis and the shape is symmetric around
+ * z = 0, so a pixel is inside the creature exactly when the SDF at z = 0 is
+ * negative. We then bisect for the surface height, take the normal, and shade:
+ * refraction of the wallpaper, absorption + scattering inside the jelly,
+ * reflections of a few soft-box lights, rim glow and a little iridescence.
+ */
+(function (J) {
+  'use strict';
+  J.shaders = J.shaders || {};
+
+  J.shaders.MAX_BODY = 32;
+  J.shaders.MAX_LOBES = 8;
+  J.shaders.MAX_DROPS = 16;
+
+  J.shaders.jelly = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+#define MAX_BODY 32
+#define MAX_LOBES 8
+#define MAX_DROPS 16
+#define TAU 6.28318530718
+
+uniform vec2      uResolution;
+uniform float     uTime;
+uniform sampler2D uBackground;
+uniform vec4      uBody[MAX_BODY];     // xy = position, z = radius, w = log weight
+uniform int       uBodyCount;
+uniform float     uBodyK;              // softness of the body blend
+uniform vec4      uLobes[MAX_LOBES];   // xy = position, z = radius, w = blend
+uniform int       uLobeCount;
+uniform vec4      uDrops[MAX_DROPS];   // xy = position, z = radius, w = blend
+uniform int       uDropCount;
+uniform vec4      uBounds;             // xy = min, zw = max (world units)
+uniform float     uZTop;               // highest the surface can reach
+
+// the face (values come from js/sim/face.js)
+uniform vec4      uFace;               // xy = centre, z = size of one face unit, w = tilt
+uniform vec4      uFaceLook;           // xy = look direction, z = eyes open (0 = ^ ^), w = blink
+uniform vec4      uFaceMood;           // x = mouth open (0 = ω), y = joy marks, z = blush
+
+const vec2 KEY_DIR = vec2(-0.6, 0.8);          // toward the key light, screen space
+const vec2 SHADOW_OFFSET = vec2(0.016, -0.03);
+
+const vec3 INK      = vec3(0.012, 0.010, 0.085);  // dark indigo lines
+const vec3 MOUTH    = vec3(0.060, 0.006, 0.050);  // inside of the open mouth
+const vec3 TONGUE   = vec3(0.850, 0.170, 0.300);
+const vec3 BLUSH    = vec3(1.000, 0.220, 0.520);
+const vec3 JOY      = vec3(0.300, 0.720, 1.000);  // the glowing joy marks
+
+// ---------------------------------------------------------------- SDF ----
+
+float smin(float a, float b, float k) {
+  float h = max(k - abs(a - b), 0.0) / k;
+  return min(a, b) - h * h * k * 0.25;
+}
+
+// Soft union of all body spheres: -k * log(sum(w * exp(-d / k))).
+// The weights (computed in renderer.js from the sphere spacing) cancel the
+// swelling a plain soft-min would add, so the radii stay true to the profile.
+float bodySdf(vec3 p) {
+  float sum = 0.0;
+  for (int i = 0; i < MAX_BODY; i++) {
+    if (i >= uBodyCount) break;
+    vec4 b = uBody[i];
+    float d = length(p - vec3(b.xy, 0.0)) - b.z;
+    sum += exp(b.w - d / uBodyK);
+  }
+  return -uBodyK * log(max(sum, 1e-30));
+}
+
+float map(vec3 p) {
+  p.z *= 1.08; // a touch flatter than round, like jelly resting on glass
+
+  float d = bodySdf(p);
+
+  // lobes: soft bulges that make the outline lumpy and liquid
+  for (int i = 0; i < MAX_LOBES; i++) {
+    if (i >= uLobeCount) break;
+    vec4 L = uLobes[i];
+    d = smin(d, length(p - vec3(L.xy, 0.0)) - L.z, L.w);
+  }
+
+  for (int i = 0; i < MAX_DROPS; i++) {
+    if (i >= uDropCount) break;
+    vec4 D = uDrops[i];
+    d = smin(d, length(p - vec3(D.xy, 0.0)) - D.z, D.w);
+  }
+
+  // slow, soft undulation of the surface so it never looks frozen
+  d += 0.0012 * sin(p.x * 23.0 + uTime * 1.3) * sin(p.y * 19.0 - uTime * 1.1) * cos(p.z * 17.0 + uTime * 1.7);
+  return d;
+}
+
+// Height of the top surface above the pixel (inside is below it).
+float surfaceHeight(vec2 p) {
+  float lo = 0.0;
+  float hi = uZTop;
+  for (int i = 0; i < 15; i++) {
+    float mid = 0.5 * (lo + hi);
+    if (map(vec3(p, mid)) < 0.0) lo = mid; else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+vec3 calcNormal(vec3 p) {
+  const vec2 k = vec2(1.0, -1.0);
+  const float e = 0.0015;
+  return normalize(k.xyy * map(p + k.xyy * e) +
+                   k.yyx * map(p + k.yyx * e) +
+                   k.yxy * map(p + k.yxy * e) +
+                   k.xxx * map(p + k.xxx * e));
+}
+
+// ----------------------------------------------------------- lighting ----
+
+// Elliptical soft-box light floating above the scene. R is the reflected ray.
+float softbox(vec3 R, vec2 center, vec2 halfSize, float angle, float soft) {
+  if (R.z <= 0.02) return 0.0;
+  vec2 q = R.xy / R.z - center;
+  float c = cos(angle), s = sin(angle);
+  q = mat2(c, -s, s, c) * q;
+  float e = length(q / halfSize) - 1.0;
+  return 1.0 - smoothstep(-soft, soft, e);
+}
+
+// outward: direction the surface faces in screen space (normalised n.xy).
+vec3 environment(vec3 R, vec2 outward) {
+  // dim dome: deep blue around, brighter blue overhead
+  vec3 env = mix(vec3(0.004, 0.02, 0.12), vec3(0.05, 0.16, 0.6), smoothstep(-0.2, 1.0, R.z * 0.6 + R.y * 0.4));
+
+  // key light (upper left): a rounded glossy oval on the blob's shoulder
+  env += vec3(1.0, 1.0, 1.04) * 50.0 * softbox(R, vec2(-0.95, 1.05), vec2(0.36, 0.2), 0.8, 0.14);
+  // its little companion, lower on the left side
+  env += vec3(1.0, 1.0, 1.04) * 40.0 * softbox(R, vec2(-1.35, 0.55), vec2(0.14, 0.09), 1.2, 0.2);
+  // smaller window light (upper right): secondary highlights
+  env += vec3(0.9, 0.95, 1.0) * 40.0 * softbox(R, vec2(0.55, 0.95), vec2(0.2, 0.1), -0.5, 0.15);
+  // tiny hard light: sparkle dots
+  env += vec3(1.0) * 50.0 * softbox(R, vec2(-0.05, 1.25), vec2(0.06, 0.05), 0.0, 0.2);
+  // cool fill from the lower right
+  env += vec3(0.25, 0.6, 1.0) * 12.0 * softbox(R, vec2(1.0, -0.75), vec2(0.6, 0.16), -0.6, 0.3);
+
+  // horizon: what the silhouette reflects. (The side is taken from the
+  // surface normal, not from R.xy: right at the silhouette R.xy shrinks to 0
+  // and its direction flickers, which showed up as a dashed edge.)
+  float side = dot(outward, KEY_DIR);
+  float horizon = smoothstep(0.5, 0.0, R.z);
+  env += mix(vec3(0.12, 0.35, 1.0), vec3(0.9, 0.95, 1.0), smoothstep(0.2, 1.0, side))
+       * horizon * (0.6 + 2.2 * smoothstep(0.1, 1.0, side));
+  return env;
+}
+
+// ---------------------------------------------------------------- face ----
+// Everything here is in "face units": 1.0 = one blob radius, origin at the
+// face centre, +y up.
+
+mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+
+// Arc of a circle (radius ra, thickness rb) around +y, half-opening 'ha'
+// radians: a ∩ shape. By Inigo Quilez.
+float sdArc(vec2 p, float ha, float ra, float rb) {
+  vec2 sc = vec2(sin(ha), cos(ha));
+  p.x = abs(p.x);
+  return ((sc.y * p.x > sc.x * p.y) ? length(p - sc * ra) : abs(length(p) - ra)) - rb;
+}
+
+// Cheap ellipse distance (good enough for small shapes). By Inigo Quilez.
+float sdEllipse(vec2 p, vec2 r) {
+  float k0 = length(p / r);
+  float k1 = length(p / (r * r));
+  return k0 * (k0 - 1.0) / max(k1, 1e-5);
+}
+
+float sdSegment(vec2 p, vec2 a, vec2 b, float r) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h) - r;
+}
+
+vec2 toFace(vec2 p) {
+  return rot2(-uFace.w) * (p - uFace.xy) / uFace.z;
+}
+
+// Premultiplied "over" compositing of one layer onto acc.
+void layer(inout vec4 acc, vec3 col, float a) {
+  acc = vec4(col * a + acc.rgb * (1.0 - a), a + acc.a * (1.0 - a));
+}
+
+// The face printed in the jelly: returns premultiplied colour + coverage.
+vec4 faceInk(vec2 p, float px) {
+  vec2 q = toFace(p);
+  float aa = px / uFace.z;                   // one pixel in face units
+  vec2 look = uFaceLook.xy;
+  float eyeOpen = uFaceLook.z;
+  float open = eyeOpen * (1.0 - uFaceLook.w);
+  float mouthOpen = uFaceMood.x;
+  vec4 acc = vec4(0.0);
+
+  // features slide a little further than the face: reads as the head turning
+  vec2 feat = look * vec2(0.13, 0.08);
+
+  // ---- blush
+  for (int i = 0; i < 2; i++) {
+    float s = i == 0 ? -1.0 : 1.0;
+    vec2 b = (q - vec2(s * 0.56, -0.07) - feat * 0.9) / vec2(0.15, 0.085);
+    layer(acc, BLUSH, 0.4 * uFaceMood.z * exp(-dot(b, b) * 1.6));
+  }
+
+  // ---- eyes
+  float spread = 0.36 * (1.0 - 0.15 * abs(look.x));
+  for (int i = 0; i < 2; i++) {
+    float s = i == 0 ? -1.0 : 1.0;
+    float grow = 1.0 + 0.12 * s * look.x;    // the eye on the side it looks toward is nearer
+    vec2 e = (q - vec2(s * spread, 0.12) - feat) / grow;
+
+    // happy closed eye: ∩
+    float dHappy = sdArc(e + vec2(0.0, 0.07), 1.1, 0.13, 0.034);
+    layer(acc, INK, 0.95 * (1.0 - eyeOpen) * smoothstep(aa, -aa, dHappy));
+
+    // open eye: a tall dark oval whose pupil glances where it looks
+    vec2 ep = e - look * vec2(0.035, 0.025);
+    float dOpen = sdEllipse(ep, vec2(0.085, mix(0.018, 0.12, open)));
+    float aOpen = smoothstep(0.0, 0.35, eyeOpen) * smoothstep(aa, -aa, dOpen);
+    layer(acc, INK, 0.97 * aOpen);
+
+    // sparkles in the open eye
+    float sp = min(length(ep - vec2(-0.028, 0.045) * open) - 0.03 * open,
+                   length(ep - vec2(0.032, -0.042) * open) - 0.014 * open);
+    layer(acc, vec3(1.6), aOpen * smoothstep(0.25, 0.6, open) * smoothstep(aa, -aa, sp));
+  }
+
+  // ---- mouth
+  vec2 m = q - vec2(0.0, -0.06) - feat * 0.8;
+  m.y -= 0.012 * sin(uTime * 3.0);
+
+  // ω: two little ∪ arcs side by side
+  vec2 mw = vec2(abs(m.x) - 0.072, -(m.y - 0.035));
+  float dW = sdArc(mw, 1.45, 0.072, 0.03);
+  layer(acc, INK, 0.95 * (1.0 - smoothstep(0.08, 0.4, mouthOpen)) * smoothstep(aa, -aa, dW));
+
+  // open mouth: a happy bowl that grows with mouthOpen, with a tongue
+  float mh = 0.2 * mouthOpen + 1e-3;
+  float mwid = 0.1 + 0.06 * mouthOpen;
+  vec2 mo = m - vec2(0.0, 0.035);
+  float dBowl = max(sdEllipse(mo, vec2(mwid, mh)), mo.y);
+  float aBowl = smoothstep(0.04, 0.2, mouthOpen) * smoothstep(aa, -aa, dBowl - 0.012);
+  layer(acc, INK, 0.97 * aBowl);                           // outline
+  float aIn = smoothstep(0.04, 0.2, mouthOpen) * smoothstep(aa, -aa, dBowl + 0.012);
+  layer(acc, MOUTH, aIn);
+  float dTongue = max(sdEllipse(mo - vec2(0.0, -mh * 0.95), vec2(mwid * 0.62, mh * 0.55)), dBowl + 0.012);
+  layer(acc, TONGUE, aIn * smoothstep(aa, -aa, dTongue));
+
+  return acc;
+}
+
+// The three glowing "joy" marks popping out at the blob's upper right.
+vec4 joyMarks(vec2 p, float px) {
+  float joy = uFaceMood.y;
+  if (joy < 0.01) return vec4(0.0);
+  vec2 q = toFace(p) - vec2(0.45, 0.32);
+  float aa = px / uFace.z;
+  float k = min(joy, 1.0);
+  float d = 1e3;
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    float ang = radians(80.0 - 30.0 * fi) + 0.08 * sin(uTime * 7.0 + fi * 2.1);
+    vec2 dir = vec2(cos(ang), sin(ang));
+    float start = 0.5 + 0.15 * joy;
+    float len = (fi == 1.0 ? 0.3 : 0.24) * joy;
+    d = min(d, sdSegment(q, dir * start, dir * (start + len), 0.05 * k));
+  }
+  float a = k * smoothstep(aa, -aa, d);
+  return vec4(JOY * 2.2 * a, a);
+}
+
+vec3 shadeJelly(vec2 uv, vec3 n, float h, float d0, vec4 ink) {
+  float ndv   = clamp(n.z, 0.0, 1.0);
+  float edge  = 1.0 - ndv;
+  float thick = 2.0 * h;                    // distance light travels through
+  float inside = max(-d0, 0.0);             // how far in from the silhouette
+  // 1 on the slope facing the light, 0 on the far slope, 0.5 on the top ridge.
+  // (n.xy is deliberately not normalised: on the ridge it is ~0 and its
+  //  direction flips, which would show up as a hard seam.)
+  float lit   = clamp(dot(n.xy, KEY_DIR) * 0.5 + 0.5, 0.0, 1.0);
+  float away  = 1.0 - lit;
+
+  // ---- refraction of the wallpaper, with dispersion and a frosted blur
+  vec2 toUv = vec2(uResolution.y / uResolution.x, 1.0);
+  vec2 bend = -n.xy * (0.01 + thick * 0.5);
+  float lod = 1.0 + thick * 18.0;
+  vec3 refr;
+  refr.r = textureLod(uBackground, uv + bend * 0.88 * toUv, lod).r;
+  refr.g = textureLod(uBackground, uv + bend * 1.00 * toUv, lod).g;
+  refr.b = textureLod(uBackground, uv + bend * 1.12 * toUv, lod).b;
+
+  // ---- inside the jelly: absorption + milky scattering
+  vec3 absorb = exp(-thick * vec3(4.0, 1.6, 0.5));
+  vec3 body = refr * absorb * 1.6;
+  float scatter = 1.0 - exp(-thick * 8.0);
+  body += vec3(0.16, 0.46, 1.0) * scatter * (0.1 + 0.9 * away * away);
+
+  // light trapped near the edges (fake subsurface glow), strongest away from the light
+  body += vec3(0.12, 0.52, 1.0) * pow(edge, 2.0) * (0.35 + 2.0 * away);
+
+  // bright caustic line hugging the lower edge on the inside
+  float band = exp(-pow((inside - 0.012) / 0.0065, 2.0));
+  body += vec3(0.35, 0.85, 1.0) * band * smoothstep(0.3, 0.95, away) * 2.2;
+
+  // soft light pooling on the far side of the volume (light focused by the jelly)
+  float pool = smoothstep(0.0, 0.05, inside) * smoothstep(0.55, 1.0, away) * (1.0 - smoothstep(0.03, 0.09, inside));
+  body += vec3(0.2, 0.6, 1.0) * pool * 0.5;
+
+  // ---- reflections
+  vec3 R = reflect(vec3(0.0, 0.0, -1.0), n);
+  float F = 0.03 + 0.97 * pow(edge, 5.0);
+  vec3 env = environment(R, n.xy / max(length(n.xy), 1e-4));
+
+  // thin-film iridescence along the light-facing rim
+  vec3 irid = 0.5 + 0.5 * cos(TAU * (edge * 1.4 + vec3(0.0, 0.33, 0.67) + 0.12));
+  env *= mix(vec3(1.0), 0.35 + 1.3 * irid, 0.5 * smoothstep(0.3, 0.9, edge) * lit);
+
+  vec3 col = body * (1.0 - F) + env * F;
+
+  // pin-point glints
+  vec3 H = normalize(normalize(vec3(KEY_DIR * 0.9, 1.0)) + vec3(0.0, 0.0, 1.0));
+  col += vec3(4.0) * pow(max(dot(n, H), 0.0), 1200.0);
+
+  // ---- the face sits on top of the gloss, with just a faint sheen over it,
+  // so a highlight can never wash out an eye
+  col = col * (1.0 - ink.a) + ink.rgb + env * F * ink.a * 0.12;
+  return col;
+}
+
+// --------------------------------------------------------------- main ----
+
+void main() {
+  vec2 uv = vUv;
+  vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
+  float px = 1.0 / uResolution.y;
+
+  vec3 bg = textureLod(uBackground, uv, 0.0).rgb;
+
+  // Nothing of the creature can reach pixels outside its bounding box.
+  if (p.x < uBounds.x || p.y < uBounds.y || p.x > uBounds.z || p.y > uBounds.w) {
+    fragColor = vec4(bg, 1.0);
+    return;
+  }
+
+  float d0 = map(vec3(p, 0.0));
+  vec4 joy = joyMarks(p, px);
+
+  // ---- the wallpaper around the creature: soft shadow + cyan glow
+  float ds = map(vec3(p - SHADOW_OFFSET, 0.0));
+  vec3 outside = bg * (1.0 - 0.5 * smoothstep(0.045, -0.03, ds));
+  outside += vec3(0.04, 0.22, 1.0) * 0.22 * exp(-max(d0, 0.0) * 38.0);
+
+  if (d0 > 1.5 * px) {
+    fragColor = vec4(outside * (1.0 - joy.a) + joy.rgb, 1.0);
+    return;
+  }
+
+  // ---- the jelly
+  float h = d0 < 0.0 ? surfaceHeight(p) : 0.0;
+  vec3 n = calcNormal(vec3(p, h));
+  // The face is seen through the curved surface, so it bulges a little
+  // with the jelly like a lens.
+  vec4 ink = faceInk(p - n.xy * h * 0.3, px);
+  vec3 col = shadeJelly(uv, n, h, d0, ink);
+
+  float cover = smoothstep(px, -px, d0);   // anti-aliased silhouette
+  col = mix(outside, col, cover);
+  fragColor = vec4(col * (1.0 - joy.a) + joy.rgb, 1.0);
+}
+`;
+})(window.JellE = window.JellE || {});

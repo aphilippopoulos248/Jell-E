@@ -1,0 +1,114 @@
+/*
+ * Jell-E — every tunable number lives here.
+ *
+ * World units: 1.0 = the height of the browser window, (0, 0) = its centre,
+ * +y points up. That keeps the creature the same size on every screen.
+ */
+(function (J) {
+  'use strict';
+
+  J.config = {
+    render: {
+      pixelRatioCap: 1.5,     // render at most this many pixels per CSS pixel
+      minScale: 0.5,          // adaptive quality never drops below this resolution scale
+      targetFps: 50,          // lower the resolution if we can't hold this
+      exposure: 1.0,
+      bloomStrength: 0.6,
+      bloomThreshold: 0.9,
+      bloomKnee: 0.6,
+      bloomLevels: 6,
+    },
+
+    creature: {
+      segments: 7,            // spine nodes (max 16, see js/shaders/jelly.js)
+      thickness: 0.11,        // radius of the core body
+      softness: 0.012,        // how melty the core's surface blend is
+
+      // Core radius from front (t = 0) to back (t = 1), as a fraction of
+      // `thickness`. Narrow front, fat rear: a teardrop when it moves.
+      profile: [
+        [0.00, 0.62], // front / head
+        [0.35, 0.90],
+        [0.65, 1.00], // middle
+        [1.00, 0.90], // back
+      ],
+
+      // Lobes: soft sub-blobs stuck to the core that make the outline lumpy
+      // and slosh around when it moves. Each one is attached at a point along
+      // the body (t: 0 = front, 1 = back), pushed out sideways by `side` and
+      // forward/back by `along` (both in core radii), with radius `size`
+      // (fraction of `thickness`). Max 8, see js/shaders/jelly.js.
+      lobes: [
+        { t: 0.10, side:  0.62, along:  0.20, size: 0.60 },
+        { t: 0.35, side: -0.78, along:  0.05, size: 0.66 },
+        { t: 0.60, side:  0.80, along: -0.05, size: 0.70 },
+        { t: 0.85, side: -0.66, along: -0.15, size: 0.72 },
+        { t: 1.00, side:  0.20, along: -0.62, size: 0.68 },
+      ],
+      lobeStiffness: 85,      // spring pulling each lobe to its spot...
+      lobeDamping: 4.0,       // ...low damping = more slosh and jiggle
+      lobeBlend: 0.075,       // how gooey the join between lobe and body is
+      lobeWander: 0.35,       // how much the lobes drift around on their own
+      lobeTuck: 0.7,          // moving fast pulls the lobes in (smooth teardrop)
+      lobeMaxLag: 0.8,        // how far (core radii) a lobe can fall behind
+
+      // Stretching: at rest the spine is short (a lumpy round blob); moving
+      // fast it grows by up to `stretchLength`, so the blob elongates.
+      restLength: 0.05,
+      stretchLength: 0.12,
+      stretchSpeed: 1.4,      // head speed (screen heights / s) for full stretch
+      stretchStiffness: 70,   // the stretch is a bouncy spring...
+      stretchDamping: 7,      // ...lower damping = more jelly bounce when stopping
+      stretchThinning: 0.6,   // how much thinner it gets when stretched
+
+      // The front aims ahead of the cursor by its distance from the blob's
+      // visual centre, so at rest the blob sits centred on the cursor but
+      // when you move, the front leads the way. This is how quickly that
+      // offset follows the blob's slowly changing shape (per second).
+      centerFollow: 6,
+
+      // Turning: the blob slowly turns to face the way it travels.
+      turnRate: 2.6,          // max turning speed (radians / s), so it never spins
+      turnGain: 6,            // how quickly it starts turning as speed picks up
+      turnMinSpeed: 0.04,     // below this speed (screen heights / s) it doesn't turn at all
+      headStiffness: 260,     // how hard the head is pulled toward the cursor
+      headDamping: 24,        // lower = more overshoot / wobble
+      maxHeadSpeed: 4.0,
+      bodyDamping: 0.92,      // velocity kept per 1/60 s (inertia of the body)
+      stiffness: 0.6,         // how quickly stretched segments snap back
+      maxStretch: 1.6,
+      bend: 0.15,             // how strongly the body smooths out its curves
+      iterations: 3,
+      breathe: 0.03,          // idle swelling that travels through the body
+    },
+
+    face: {
+      scale: 1.25,            // face size relative to the blob
+      offsetY: 0.28,          // sits a bit above the centre (blob radii) so the cursor doesn't cover it
+      lookSpeed: 0.3,         // travel speed (screen heights / s) for a full look that way
+      lookShift: 0.22,        // how far the face slides toward where it looks (blob radii)
+      exciteSpeed: 0.9,       // speed (screen heights / s) for full "wheee"
+      blinkDuration: 0.16,    // seconds
+    },
+
+    droplets: {
+      max: 16,                // max 16, see js/shaders/jelly.js
+      emitSpeed: 0.3,         // tail speed at which it starts to splash
+      emitRate: 16,           // drops per second per unit of extra speed
+      maxRate: 16,
+      sizeMin: 0.004,
+      sizeMax: 0.016,
+      lifeMin: 1.3,
+      lifeMax: 2.6,
+      drag: 1.9,
+      gravity: 0.05,
+      cohesion: 1.8,          // pull back toward the body when close
+      cohesionRange: 0.05,
+      splashCount: 10,        // drops thrown on click
+    },
+
+    autopilot: {
+      speed: 0.7,             // wander speed before the first mouse move
+    },
+  };
+})(window.JellE = window.JellE || {});

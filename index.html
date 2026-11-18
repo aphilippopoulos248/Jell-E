@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jell-E</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="scene" aria-label="A glossy jelly blob that follows your cursor"></canvas>
+
+  <div id="hud" class="hud">
+    <span class="hud__title">Jell-E</span>
+    <span class="hud__hint">move your cursor &middot; click to splash</span>
+  </div>
+
+  <div id="fallback" class="fallback" hidden>
+    <p class="fallback__title">Jell-E needs WebGL 2</p>
+    <p id="fallback-detail" class="fallback__detail"></p>
+  </div>
+
+  <!-- Classic scripts (not modules) so the page also works when opened straight from disk. -->
+  <script src="js/config.js"></script>
+
+  <script src="js/core/gl.js"></script>
+  <script src="js/core/pointer.js"></script>
+
+  <script src="js/sim/creature.js"></script>
+  <script src="js/sim/droplets.js"></script>
+  <script src="js/sim/face.js"></script>
+
+  <script src="js/shaders/fullscreen.js"></script>
+  <script src="js/shaders/background.js"></script>
+  <script src="js/shaders/jelly.js"></script>
+  <script src="js/shaders/post.js"></script>
+
+  <script src="js/render/renderer.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

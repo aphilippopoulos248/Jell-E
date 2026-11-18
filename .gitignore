@@ -1,0 +1,10 @@
+# Logs / tool output (not part of the project)
+target/
+*.log
+
+# OS and editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

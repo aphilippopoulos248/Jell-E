@@ -1,0 +1,142 @@
+# Jell-E
+
+A glossy, glass-like jelly blob with a cute face that lives in your browser and
+follows your mouse.
+
+- It's a lumpy, **liquid blob** whose outline slowly keeps changing shape, even at rest.
+- At rest it sits **centred on your cursor**. When you move, its front leads the
+  way and it **streams into a stretched teardrop** (more the faster you go). When
+  it stops, its lumps slosh forward and jiggle before settling.
+- It has a **face** that's alive:
+  - resting: happy `^ω^` eyes and cat mouth, blush, glowing joy marks, little giggles
+  - moving: eyes wide open (with blinking) and a big open "wheee!" mouth
+  - idle for a while: opens its eyes and peeks around
+  - always: the face looks the way the blob is travelling, and leans into turns
+- It turns smoothly to face its direction of travel, but never spins: small
+  wiggles don't rotate it at all and a full turn-around takes about a second.
+- Moving fast flings **droplets** off its back. They stay attached by gooey
+  strands, pinch off, and either get pulled back in or evaporate.
+- **Click** (or tap) for a happy cheer: it splashes, jiggles and grins.
+- Until you first move the mouse, it wanders around by itself.
+
+## Running it
+
+Just open `index.html` in a modern browser (Chrome, Edge or Firefox).
+No build step and no server needed. It needs **WebGL 2**, which every current
+desktop browser has.
+
+## Project layout
+
+```
+Jell-E/
+├── index.html              page shell, loads the scripts in order
+├── README.md
+├── css/
+│   └── style.css           full-screen canvas, corner caption, fallback message
+└── js/
+    ├── config.js           ★ every tunable number (size, stretch, face, bloom…)
+    ├── main.js             entry point: wires input → simulation → renderer, runs the loop
+    ├── core/
+    │   ├── gl.js           WebGL 2 helpers (shader programs, render targets)
+    │   └── pointer.js      mouse / touch position in world units
+    ├── sim/
+    │   ├── creature.js     soft-body physics of the blob (spring head, Verlet body, lobes)
+    │   ├── face.js         where the face sits, where it looks, and its expressions
+    │   └── droplets.js     splash droplets (emit, cohesion, evaporation)
+    ├── render/
+    │   └── renderer.js     render passes: background → jelly → bloom → screen
+    └── shaders/
+        ├── fullscreen.js   shared vertex shader
+        ├── background.js   procedural swirl of blue silk sheets
+        ├── jelly.js        the blob: signed distance field, glass shading, the face
+        └── post.js         bloom and final tone mapping
+```
+
+The scripts are plain (non-module) scripts sharing one `window.JellE` namespace,
+so the page also works when opened straight from disk (`file://`).
+
+## How it's made
+
+**Physics** (`js/sim/creature.js`): the blob's core is a short chain of 7
+nodes. The front node is pulled to the cursor by a damped spring. The rest
+follow using Verlet integration with soft distance constraints and Laplacian
+smoothing, which only ever removes curvature, so the body can't whip or fold.
+The chain's length is a bouncy spring driven by the head's speed, so the blob
+stretches when it moves and squashes when it stops. Radii shrink as it
+stretches to keep the volume believable.
+
+The blob also keeps a **heading**: the direction it faces. It turns toward
+the smoothed direction of travel, but only once it's really moving, and never
+faster than `turnRate`. The lobes are laid out in this heading frame rather than
+along the spine. The spine is so short at rest that the tiniest mouse movement
+could flip it round, and the lobes used to spin with it.
+
+Around the core sit a few **lobes**: separate little masses on underdamped
+springs, anchored along the body. Because they have inertia they trail behind,
+slide around in turns and slosh when the blob stops, which makes it move like
+liquid. Their anchors and sizes also drift slowly, so the outline is always
+lumpy and changing. At speed they tuck in toward the axis, so a moving blob
+reads as a smooth teardrop rather than a cloud.
+
+**Centring**: each frame the blob's silhouette is sampled on a small grid to
+find its centre of area. The head aims ahead of the cursor by exactly the
+distance that puts the *resting* shape's centre on the cursor. It deliberately
+uses the rest length and where the lobes want to be, not where they are, so
+stretching and sloshing can't push the target ahead and cause overshoot.
+
+**Face** (`js/sim/face.js` and `faceInk()` in `js/shaders/jelly.js`): the
+face springs along with the blob's centre (moving toward the head as it
+stretches) and looks the way the blob is travelling. It slides that way and
+shifts its features a bit further, which reads as the head turning. A check
+against the silhouette keeps the eyes and mouth from ever sliding off the
+edge. The nearer eye also
+grows slightly. A small state machine picks the expression (rest, moving,
+peek, giggle, cheer) and eases between them: eyes morph between `^` arcs and
+open sparkly ovals, the mouth between `ω` and an open smile with a tongue, and
+the joy marks pop in on a bouncy spring. Everything is drawn as 2D distance
+fields, slightly lensed by the curved surface, on top of the glossy
+reflections with just a faint sheen over it, so a highlight never hides an eye.
+
+**Shape** (`js/shaders/jelly.js`): each core node, plus a spline midpoint
+between neighbours, becomes a sphere. The spheres are merged with a normalised
+exponential soft-min, which gives one perfectly smooth surface (mirror-like
+highlights show every kink, so this matters). Lobes and droplets are blended in
+with a polynomial smooth-min, which gives the gooey joins and stretchy strands.
+
+**Rendering**: the camera looks straight down at a shape that's symmetric
+around its middle plane. A pixel is on the blob exactly when the distance
+field at depth 0 is negative, so each pixel needs one test plus a short
+bisection for the surface height, with no general ray marching. The shading
+then layers:
+refraction of the wallpaper (with colour dispersion and a frosted blur from
+mipmaps), Beer–Lambert absorption, milky scattering, a caustic line inside the
+lower edge, the face, Fresnel reflections of soft-box lights, a horizon rim,
+thin-film iridescence, an outer glow and a soft drop shadow. HDR bloom and a
+neutral tone mapper finish it off.
+
+**Performance**: only pixels inside the blob's bounding box run the jelly
+shader. If the frame rate drops below `render.targetFps`, the resolution is
+lowered automatically (down to `render.minScale`).
+
+## Tweaking
+
+Everything lives in `js/config.js`. Some fun ones:
+
+| Setting | What it does |
+| --- | --- |
+| `creature.thickness` | size of the blob |
+| `creature.lobes` | the lumps: where they sit and how big they are (add/remove for a different silhouette) |
+| `creature.lobeWander` | how much the outline morphs on its own (0 = static shape) |
+| `creature.lobeDamping` | lower = more sloshing when it stops |
+| `creature.lobeBlend` | how gooey the lumps merge into the body |
+| `creature.stretchLength` | how much it elongates when moving |
+| `creature.stretchDamping` | lower = more bounce when it stops |
+| `creature.headStiffness` / `headDamping` | how snappily it follows the cursor |
+| `face.scale` | size of the face |
+| `face.offsetY` | how high the face sits (keeps it clear of the cursor) |
+| `creature.turnRate` | how fast the blob may turn round (lower = calmer) |
+| `face.lookShift` / `face.lookSpeed` | how far / how readily the face turns toward its direction of travel |
+| `face.exciteSpeed` | how fast you must move for the open-mouthed "wheee!" face |
+| `droplets.emitRate`, `droplets.max` | how splashy it is |
+| `render.bloomStrength` | glow intensity |
+| `render.pixelRatioCap` | max render resolution (lower = faster) |

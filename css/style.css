@@ -1,0 +1,95 @@
+:root {
+  --ink: #02040f;
+  --hud-text: rgba(214, 228, 255, 0.82);
+  --hud-dim: rgba(170, 196, 255, 0.55);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ink);
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  touch-action: none; /* let touch drags steer the blob instead of scrolling */
+}
+
+/* ---- little caption in the corner ---------------------------------- */
+
+.hud {
+  position: fixed;
+  left: 28px;
+  bottom: 24px;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--hud-text);
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 1.6s ease;
+}
+
+.hud__title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.hud__hint {
+  font-size: 13px;
+  color: var(--hud-dim);
+  letter-spacing: 0.02em;
+}
+
+.hud.is-faded {
+  opacity: 0;
+}
+
+.hud[hidden] {
+  display: none;
+}
+
+/* ---- shown only when WebGL 2 is unavailable ------------------------- */
+
+.fallback {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: var(--hud-text);
+  background: radial-gradient(circle at 60% 45%, #0b2a8a 0%, #04103a 45%, var(--ink) 100%);
+}
+
+.fallback[hidden] {
+  display: none;
+}
+
+.fallback__title {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.fallback__detail {
+  font-size: 13px;
+  color: var(--hud-dim);
+  white-space: pre-wrap;
+  max-width: 640px;
+}

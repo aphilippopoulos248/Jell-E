@@ -1,0 +1,242 @@
+/*
+ * The blob's face: where it sits, where it looks and what expression it has.
+ * (It is drawn by js/shaders/jelly.js from the values computed here.)
+ *
+ * Expressions
+ *   resting      ^ω^  happy closed eyes, cat mouth, joy marks; giggles now and then
+ *   idle a while opens its eyes and peeks around, then goes back to ^ω^
+ *   moving       eyes wide open (blinking), mouth open — "wheee!"
+ *   click        a big cheer: eyes squeezed happy, mouth wide open, joy marks pop
+ *
+ * Looking
+ *   The face looks the way the blob is travelling: it slides that way and the
+ *   features shift a little further, which reads as the head turning. Open
+ *   eyes also aim their pupils that way, and the face leans into the motion.
+ *   It turns quickly toward a new direction and drifts back slowly after a stop.
+ */
+(function (J) {
+  'use strict';
+
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const rand = (a, b) => a + Math.random() * (b - a);
+  // Frame-rate independent exponential approach.
+  const approach = (v, target, rate, dt) => v + (target - v) * (1 - Math.exp(-rate * dt));
+
+  class Face {
+    constructor(cfg, creatureCfg) {
+      this.cfg = cfg;
+      this.scale = cfg.scale * creatureCfg.thickness; // world units per "face unit" (one blob radius)
+
+      this.x = 0;              // face centre (world units), springs after the blob
+      this.y = 0;
+      this.vx = 0;
+      this.vy = 0;
+      this.ready = false;
+
+      this.lookX = 0;          // -1..1, where the face is looking
+      this.lookY = 0;
+      this.tilt = 0;           // radians, leaning into the motion
+
+      this.eyeOpen = 0;        // 0 = happy ^ ^ arcs, 1 = open eyes
+      this.blink = 0;          // 0 = open, 1 = shut
+      this.mouthOpen = 0;      // 0 = ω, 1 = wide open
+      this.joy = 0;            // joy marks (springy, may overshoot)
+      this.joyVel = 0;
+      this.blush = 0.7;
+      this.excite = 0;
+      this.bounce = 0;         // little hop of the features
+      this.bounceVel = 0;
+
+      this.time = 0;
+      this.idleTime = 0;
+      this.lastPX = null;
+      this.lastPY = null;
+      this.cheerT = 0;
+      this.blinkT = -1;
+      this.nextBlink = rand(1.5, 3.5);
+      this.giggleT = -1;
+      this.nextGiggle = rand(2.5, 5);
+      this.peekT = -1;
+      this.peekDur = 0;
+      this.nextPeek = rand(4, 8);
+      this.peekX = 0;
+      this.peekY = 0;
+    }
+
+    /** Click: a big happy cheer. */
+    cheer() {
+      this.cheerT = 0.9;
+      this.bounceVel += 2.2;
+      this.joyVel += 6;
+    }
+
+    update(dt, cr, pointerX, pointerY) {
+      const c = this.cfg;
+      this.time += dt;
+
+      // ---- where is the blob and how fast is it going?
+      const n = cr.count;
+      let vx = 0, vy = 0;
+      for (let i = 0; i < n; i++) {
+        vx += cr.vx[i];
+        vy += cr.vy[i];
+      }
+      vx /= n;
+      vy /= n;
+      const cx = cr.cx;   // visual centre, see Creature#_updateCenter
+      const cy = cr.cy;
+      const speed = Math.hypot(vx, vy);
+
+      // ---- is the user doing anything?
+      if (this.lastPX === null || Math.hypot(pointerX - this.lastPX, pointerY - this.lastPY) > 1e-4) {
+        this.idleTime = 0;
+      } else {
+        this.idleTime += dt;
+      }
+      this.lastPX = pointerX;
+      this.lastPY = pointerY;
+
+      const ex = clamp(speed / c.exciteSpeed, 0, 1);
+      this.excite = approach(this.excite, ex, ex > this.excite ? 8 : 2.5, dt);
+      const moving = this.excite > 0.25;
+      const idle = !moving && this.idleTime > 1.2;
+
+      // ---- little scripted moments
+      this.cheerT = Math.max(0, this.cheerT - dt);
+
+      if (this.giggleT >= 0) {
+        this.giggleT += dt;
+        if (this.giggleT > 0.75) this.giggleT = -1;
+      } else if (idle && this.cheerT === 0 && this.peekT < 0) {
+        this.nextGiggle -= dt;
+        if (this.nextGiggle <= 0) {
+          this.giggleT = 0;
+          this.nextGiggle = rand(4, 8);
+          this.bounceVel += 1.4;
+          this.joyVel += 4;
+        }
+      }
+
+      if (this.peekT >= 0) {
+        this.peekT += dt;
+        if (this.peekT > this.peekDur || !idle) this.peekT = -1;
+      } else if (idle && this.idleTime > 2.5 && this.giggleT < 0 && this.cheerT === 0) {
+        this.nextPeek -= dt;
+        if (this.nextPeek <= 0) {
+          const a = rand(0, Math.PI * 2);
+          this.peekT = 0;
+          this.peekDur = rand(1.2, 2.2);
+          this.peekX = Math.cos(a) * 0.8;
+          this.peekY = Math.sin(a) * 0.5;
+          this.nextPeek = rand(5, 9);
+        }
+      }
+
+      // ---- where to look: the way the blob is travelling
+      const travel = Math.hypot(cr.svx, cr.svy);   // smoothed body velocity
+      let tx = 0, ty = 0;
+      if (travel > 1e-4) {
+        // sqrt so even slow, gentle moves turn the face noticeably
+        const m = Math.sqrt(clamp(travel / c.lookSpeed, 0, 1));
+        tx = (cr.svx / travel) * m;
+        ty = (cr.svy / travel) * m;
+        // A slow drift backwards (the little bounce when it settles after a
+        // stop) shouldn't make it suddenly look over its shoulder. Only
+        // applies while it's still clearly looking the old way.
+        const lookMag = Math.hypot(this.lookX, this.lookY);
+        if (travel < c.lookSpeed * 0.6 && lookMag > 0.25 && tx * this.lookX + ty * this.lookY < 0) {
+          tx = 0;
+          ty = 0;
+        }
+      }
+      if (this.peekT >= 0) {
+        tx = this.peekX;
+        ty = this.peekY;
+      }
+      // turn toward a new direction quickly, drift back to the front slowly
+      const turning = Math.hypot(tx, ty) > Math.hypot(this.lookX, this.lookY);
+      const lookRate = turning ? 10 : 2.5;
+      this.lookX = approach(this.lookX, tx, lookRate, dt);
+      this.lookY = approach(this.lookY, ty, lookRate, dt);
+
+      // ---- expression
+      const giggling = this.giggleT >= 0;
+      let eye, mouth, joy;
+      if (this.cheerT > 0) { eye = 0; mouth = 1; joy = 1; }
+      else if (moving) { eye = 1; mouth = 0.25 + 0.6 * this.excite; joy = 0; }
+      else if (this.peekT >= 0) { eye = 1; mouth = 0; joy = 0; }
+      else { eye = 0; mouth = 0; joy = idle ? 1 : 0; }
+      if (giggling) {
+        mouth = 0.5 * Math.abs(Math.sin(this.giggleT * Math.PI * 4)); // "he-he-he"
+        joy = 1;
+      }
+
+      this.eyeOpen = approach(this.eyeOpen, eye, 12, dt);
+      this.mouthOpen = approach(this.mouthOpen, mouth, giggling ? 30 : 10, dt);
+      this.blush = approach(this.blush, this.cheerT > 0 || giggling ? 1 : 0.7, 6, dt);
+
+      // joy marks pop in on a bouncy spring
+      this.joyVel += ((joy - this.joy) * 160 - this.joyVel * 12) * dt;
+      this.joy = clamp(this.joy + this.joyVel * dt, 0, 1.4);
+
+      // blinking (sometimes a double blink)
+      if (this.blinkT >= 0) {
+        this.blinkT += dt;
+        if (this.blinkT > c.blinkDuration) this.blinkT = -1;
+      } else {
+        this.nextBlink -= dt;
+        if (this.nextBlink <= 0) {
+          this.blinkT = 0;
+          this.nextBlink = Math.random() < 0.2 ? 0.25 : rand(2, 4.5);
+        }
+      }
+      this.blink = this.blinkT >= 0 ? Math.sin((Math.PI * this.blinkT) / c.blinkDuration) : 0;
+
+      // springy hop of the features
+      this.bounceVel += (-this.bounce * 120 - this.bounceVel * 9) * dt;
+      this.bounce += this.bounceVel * dt;
+
+      // ---- face position: rides on the blob, slides toward where it looks
+      // and, when the blob stretches out, moves up toward the leading head.
+      const s = this.scale;
+      const toHead = 0.25 * clamp(cr.stretch, 0, 1);
+      let gx = cx + (cr.x[0] - cx) * toHead + this.lookX * c.lookShift * s;
+      let gy = cy + (cr.y[0] - cy) * toHead +
+        (this.lookY * c.lookShift + c.offsetY + 0.05 * this.bounce + 0.02 * Math.sin(this.time * 2.2)) * s;
+
+      // Keep the whole face on the blob: if an eye or the mouth would end up
+      // past the edge (e.g. a thin, stretched blob mid-turn), slide the face
+      // back toward the middle until they fit.
+      const eyeX = (0.36 + 0.13 * Math.abs(this.lookX)) * s;
+      const eyeY = (0.12 + 0.08 * this.lookY) * s;
+      const mouthY = (-0.1 + 0.08 * this.lookY) * s;
+      const shiftX = 0.13 * this.lookX * s;
+      const margin = 0.12 * s;
+      for (let i = 0; i < 8; i++) {
+        if (cr.contains(gx + shiftX - eyeX, gy + eyeY, margin) &&
+            cr.contains(gx + shiftX + eyeX, gy + eyeY, margin) &&
+            cr.contains(gx + shiftX, gy + mouthY, margin)) break;
+        gx = cx + (gx - cx) * 0.75;
+        gy = cy + (gy - cy) * 0.75;
+      }
+      if (!this.ready) {
+        this.x = gx;
+        this.y = gy;
+        this.vx = vx;
+        this.vy = vy;
+        this.ready = true;
+      }
+      // Springy, but damped relative to the blob's own velocity, so the face
+      // wobbles on the jelly without being left behind when it moves fast.
+      this.vx += ((gx - this.x) * 220 - (this.vx - vx) * 18) * dt;
+      this.vy += ((gy - this.y) * 220 - (this.vy - vy) * 18) * dt;
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+
+      // lean into the motion
+      this.tilt = approach(this.tilt, clamp(-cr.svx * 0.22, -0.3, 0.3), 6, dt);
+    }
+  }
+
+  J.Face = Face;
+})(window.JellE = window.JellE || {});
