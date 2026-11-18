@@ -4,6 +4,9 @@
   "description": "A glossy jelly blob that follows your cursor, in the browser or as a desktop pet.",
   "private": true,
   "main": "desktop/main.js",
+  "bin": {
+    "jelle": "desktop/cli.js"
+  },
   "scripts": {
     "start": "electron ."
   },

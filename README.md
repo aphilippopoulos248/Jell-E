@@ -35,8 +35,20 @@ around the same code (tested on Windows 11). You need [Node.js](https://nodejs.o
 
 ```
 npm install     # once, downloads Electron
-npm start
+npm link        # once, adds the `jelle` command
 ```
+
+Then, from any terminal:
+
+```
+jelle           # turn Jell-E on, or off if it's already on
+jelle on
+jelle off
+```
+
+`jelle` returns straight away and Jell-E keeps running without a terminal.
+"Off" quits it completely. (`npm start` also starts it, attached to the
+terminal, which is handy for seeing its logs while working on it.)
 
 - It's half the size of the browser version and keeps a little distance:
   it stays put while your cursor is nearby (and watches it), and trails
@@ -64,6 +76,7 @@ Jell-E/
 │   └── style.css           full-screen canvas, corner caption, fallback message
 ├── desktop/                the desktop pet (Electron)
 │   ├── main.js             the overlay window, cursor feed, click-through, tray icon
+│   ├── cli.js              the `jelle` command (turns the pet on and off)
 │   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
 │   ├── pet.html            page for the overlay: the same scripts as index.html
 │   └── icon.js             draws the tray icon in code

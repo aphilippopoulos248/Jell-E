@@ -1,5 +1,6 @@
 /*
- * Jell-E as a desktop pet (the Electron main process). Start it with `npm start`.
+ * Jell-E as a desktop pet (the Electron main process). Start it with `jelle`
+ * (see desktop/cli.js) or `npm start`.
  *
  * Jell-E lives in a transparent, always-on-top window that covers the screen
  * (minus the taskbar). The window lets every click through to whatever is
@@ -12,6 +13,11 @@
  * cursor moves to another monitor, the window follows it there.
  *
  * A tray icon lets you hide Jell-E or quit.
+ *
+ * Turning it on and off: `--jelle=on` (the default), `--jelle=off` or
+ * `--jelle=toggle` (what the `jelle` command, desktop/cli.js, passes). Only one
+ * Jell-E runs at a time: launching another hands the command to the running
+ * one and exits. The outcome is printed as one line, which the command shows.
  */
 'use strict';
 
@@ -23,10 +29,27 @@ let win = null;
 let tray = null;
 let displayId = null;
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit(); // Jell-E is already running
+const arg = process.argv.find((a) => a.startsWith('--jelle='));
+const command = arg ? arg.slice('--jelle='.length) : 'on';
+// Says what happened, for the `jelle` command. It stops listening once it has
+// the answer, so a later write could fail: that's fine, never an error box.
+process.stdout.on('error', () => {});
+const report = (message) => process.stdout.write(message + '\n');
+
+if (!app.requestSingleInstanceLock({ command })) {
+  // Already running: that one does what was asked (see 'second-instance').
+  report(command === 'on' ? 'Jell-E is on.' : 'Jell-E is off.');
+  app.quit();
+} else if (command === 'off') {
+  report('Jell-E is already off.');
+  app.quit();
 } else {
-  app.on('second-instance', show);
+  app.on('second-instance', (_event, _argv, _cwd, data) => {
+    const asked = (data && data.command) || 'on';
+    if (asked === 'on') show();
+    else app.quit(); // off, or toggle while it's on
+  });
+  report('Jell-E is on.');
   app.whenReady().then(start);
 }
 
