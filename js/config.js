@@ -110,5 +110,20 @@
     autopilot: {
       speed: 0.7,             // wander speed before the first mouse move
     },
+
+    // The desktop pet (`npm start`, see desktop/main.js). There, one world
+    // unit is `scale` screen heights, so every number above still works,
+    // just smaller.
+    pet: {
+      scale: 0.5,             // size compared with the browser version in a full-screen window
+      leash: 0.3,             // it stays put until the cursor is this far away, then trails behind it
+      edgeMargin: 0.2,        // keeps the blob this far inside the screen edges
+      opacity: 1.0,           // below 1 the desktop shows faintly through the jelly
+      shadow: 0.35,           // darkness of its drop shadow on the desktop
+      swirlLag: 1.5,          // how quickly the swirl inside the jelly catches up when it moves
+      hitMargin: 0.01,        // the clickable area reaches this far past the blob's edge
+      maxFps: 60,             // no need to redraw at 120+ Hz: saves a lot of GPU
+      restFps: 30,            // ...and even less while it's just sitting there wobbling gently
+    },
   };
 })(window.JellE = window.JellE || {});

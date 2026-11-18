@@ -5,6 +5,10 @@
  * missing, so the back layer shows through the gaps, and the front sheets cast
  * soft shadows onto the back ones. Rendered into its own texture so the jelly
  * can refract it. All colours are linear (gamma is applied in the last pass).
+ *
+ * In the browser the texture covers the whole window. The desktop pet has no
+ * wallpaper to show, so there it only covers a patch around Jell-E: just
+ * what the jelly refracts.
  */
 (function (J) {
   'use strict';
@@ -18,6 +22,7 @@ out vec4 fragColor;
 
 uniform vec2  uResolution;
 uniform float uTime;
+uniform vec4  uView;   // what the texture covers: xy = its centre relative to the swirl's, zw = its size
 
 #define TAU 6.28318530718
 
@@ -85,9 +90,8 @@ vec4 swirl(vec2 p, Swirl S, float px, out float r) {
 }
 
 void main() {
-  float aspect = uResolution.x / uResolution.y;
-  vec2 p = (vUv - 0.5) * vec2(aspect, 1.0);
-  float px = 1.0 / uResolution.y;
+  vec2 p = (vUv - 0.5) * uView.zw + uView.xy;
+  float px = uView.w / uResolution.y;
 
   Swirl back  = Swirl(vec2(0.28, 0.05), 3.0,  7.5, -0.035, 1.25, 0.0, 1.0);
   Swirl front = Swirl(vec2(0.10, -0.02), 3.0, -6.0,  0.030, 1.45, 5.0, 0.6);

@@ -1,0 +1,13 @@
+{
+  "name": "jell-e",
+  "version": "1.0.0",
+  "description": "A glossy jelly blob that follows your cursor, in the browser or as a desktop pet.",
+  "private": true,
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.3.4"
+  }
+}

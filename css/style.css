@@ -93,3 +93,20 @@ body {
   white-space: pre-wrap;
   max-width: 640px;
 }
+
+/* ---- desktop pet (desktop/pet.html): a see-through overlay ---------- */
+
+html.pet,
+html.pet body {
+  background: transparent;
+}
+
+/* A small square that js/render/renderer.js sizes and moves around with
+   Jell-E. The window only takes clicks while the cursor is over Jell-E. */
+html.pet #scene {
+  inset: auto;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  cursor: pointer;
+}

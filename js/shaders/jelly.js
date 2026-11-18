@@ -13,6 +13,10 @@
  * negative. We then bisect for the surface height, take the normal, and shade:
  * refraction of the wallpaper, absorption + scattering inside the jelly,
  * reflections of a few soft-box lights, rim glow and a little iridescence.
+ *
+ * Output is premultiplied colour + alpha. In the browser it is always opaque
+ * (the wallpaper is drawn around the creature). As a desktop pet everything
+ * around the creature is transparent apart from its glow and drop shadow.
  */
 (function (J) {
   'use strict';
@@ -35,7 +39,11 @@ out vec4 fragColor;
 
 uniform vec2      uResolution;
 uniform float     uTime;
+uniform vec3      uView;               // xy = world position of the canvas centre, z = world units per pixel
 uniform sampler2D uBackground;
+uniform vec4      uBgMap;              // world position -> background uv: uv = p * xy + zw
+uniform float     uLodBias;            // matches the blur to the background texture's resolution
+uniform vec4      uPet;                // x = 1 for the desktop pet, y = opacity, z = shadow strength
 uniform vec4      uBody[MAX_BODY];     // xy = position, z = radius, w = log weight
 uniform int       uBodyCount;
 uniform float     uBodyK;              // softness of the body blend
@@ -285,7 +293,9 @@ vec4 joyMarks(vec2 p, float px) {
   return vec4(JOY * 2.2 * a, a);
 }
 
-vec3 shadeJelly(vec2 uv, vec3 n, float h, float d0, vec4 ink) {
+vec2 bgUv(vec2 p) { return p * uBgMap.xy + uBgMap.zw; }
+
+vec3 shadeJelly(vec2 p, vec3 n, float h, float d0, vec4 ink) {
   float ndv   = clamp(n.z, 0.0, 1.0);
   float edge  = 1.0 - ndv;
   float thick = 2.0 * h;                    // distance light travels through
@@ -297,13 +307,12 @@ vec3 shadeJelly(vec2 uv, vec3 n, float h, float d0, vec4 ink) {
   float away  = 1.0 - lit;
 
   // ---- refraction of the wallpaper, with dispersion and a frosted blur
-  vec2 toUv = vec2(uResolution.y / uResolution.x, 1.0);
   vec2 bend = -n.xy * (0.01 + thick * 0.5);
-  float lod = 1.0 + thick * 18.0;
+  float lod = max(1.0 + thick * 18.0 + uLodBias, 0.0);
   vec3 refr;
-  refr.r = textureLod(uBackground, uv + bend * 0.88 * toUv, lod).r;
-  refr.g = textureLod(uBackground, uv + bend * 1.00 * toUv, lod).g;
-  refr.b = textureLod(uBackground, uv + bend * 1.12 * toUv, lod).b;
+  refr.r = textureLod(uBackground, bgUv(p + bend * 0.88), lod).r;
+  refr.g = textureLod(uBackground, bgUv(p + bend * 1.00), lod).g;
+  refr.b = textureLod(uBackground, bgUv(p + bend * 1.12), lod).b;
 
   // ---- inside the jelly: absorption + milky scattering
   vec3 absorb = exp(-thick * vec3(4.0, 1.6, 0.5));
@@ -346,28 +355,32 @@ vec3 shadeJelly(vec2 uv, vec3 n, float h, float d0, vec4 ink) {
 // --------------------------------------------------------------- main ----
 
 void main() {
-  vec2 uv = vUv;
-  vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
-  float px = 1.0 / uResolution.y;
+  vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) * uView.z + uView.xy;
+  float px = uView.z;
+  bool pet = uPet.x > 0.5;
 
-  vec3 bg = textureLod(uBackground, uv, 0.0).rgb;
+  // What's behind the creature: the wallpaper, or (as a desktop pet) nothing.
+  vec4 bg = pet ? vec4(0.0) : vec4(textureLod(uBackground, vUv, 0.0).rgb, 1.0);
 
   // Nothing of the creature can reach pixels outside its bounding box.
   if (p.x < uBounds.x || p.y < uBounds.y || p.x > uBounds.z || p.y > uBounds.w) {
-    fragColor = vec4(bg, 1.0);
+    fragColor = bg;
     return;
   }
 
   float d0 = map(vec3(p, 0.0));
   vec4 joy = joyMarks(p, px);
 
-  // ---- the wallpaper around the creature: soft shadow + cyan glow
+  // ---- around the creature: soft shadow + cyan glow
   float ds = map(vec3(p - SHADOW_OFFSET, 0.0));
-  vec3 outside = bg * (1.0 - 0.5 * smoothstep(0.045, -0.03, ds));
-  outside += vec3(0.04, 0.22, 1.0) * 0.22 * exp(-max(d0, 0.0) * 38.0);
+  float shadow = smoothstep(0.045, -0.03, ds);
+  vec3 glow = vec3(0.04, 0.22, 1.0) * 0.22 * exp(-max(d0, 0.0) * 38.0);
+  vec4 outside = pet
+    ? vec4(glow, uPet.z * shadow)                      // see-through shadow, glow is light on top
+    : vec4(bg.rgb * (1.0 - 0.5 * shadow) + glow, 1.0);
 
   if (d0 > 1.5 * px) {
-    fragColor = vec4(outside * (1.0 - joy.a) + joy.rgb, 1.0);
+    fragColor = joy + outside * (1.0 - joy.a);
     return;
   }
 
@@ -377,11 +390,12 @@ void main() {
   // The face is seen through the curved surface, so it bulges a little
   // with the jelly like a lens.
   vec4 ink = faceInk(p - n.xy * h * 0.3, px);
-  vec3 col = shadeJelly(uv, n, h, d0, ink);
+  vec3 col = shadeJelly(p, n, h, d0, ink);
+  float opacity = pet ? uPet.y : 1.0;
 
   float cover = smoothstep(px, -px, d0);   // anti-aliased silhouette
-  col = mix(outside, col, cover);
-  fragColor = vec4(col * (1.0 - joy.a) + joy.rgb, 1.0);
+  vec4 jelly = mix(outside, vec4(col, 1.0) * opacity, cover);
+  fragColor = joy + jelly * (1.0 - joy.a);
 }
 `;
 })(window.JellE = window.JellE || {});

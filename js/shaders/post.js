@@ -74,6 +74,7 @@ uniform sampler2D uBloom;
 uniform float uBloomStrength;
 uniform float uExposure;
 uniform float uTime;
+uniform float uPet;        // 1 = desktop pet: keep the alpha so the desktop shows around Jell-E
 
 // Khronos PBR Neutral tone mapper: keeps hues, rolls highlights off to white.
 vec3 toneMap(vec3 color) {
@@ -103,17 +104,25 @@ float hash12(vec2 p) {
 }
 
 void main() {
-  vec3 col = texture(uScene, vUv).rgb;
-  col += texture(uBloom, vUv).rgb * uBloomStrength;
+  vec4 scene = texture(uScene, vUv);       // premultiplied
+  vec3 col = scene.rgb + texture(uBloom, vUv).rgb * uBloomStrength;
   col = toneMap(col * uExposure);
+  // dithering hides banding in the dark blue gradients
+  float dither = (hash12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) / 255.0;
+
+  if (uPet > 0.5) {
+    // Laid over the desktop. Light with no coverage of its own (the glow,
+    // bloom) still needs some alpha to show up, so every pixel is at least
+    // as opaque as it is bright.
+    float a = clamp(max(scene.a, max(col.r, max(col.g, col.b))), 0.0, 1.0);
+    vec3 c = toSrgb(min(col / max(a, 1e-5), 1.0)) * a;
+    fragColor = vec4(clamp(c + dither * a, 0.0, a), a);
+    return;
+  }
 
   vec2 q = (vUv - 0.5) * vec2(1.0, 0.9);
   col *= 1.0 - 0.55 * dot(q, q);         // gentle vignette
-
-  col = toSrgb(col);
-  // dithering hides banding in the dark blue gradients
-  col += (hash12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) / 255.0;
-  fragColor = vec4(col, 1.0);
+  fragColor = vec4(toSrgb(col) + dither, 1.0);
 }
 `;
 })(window.JellE = window.JellE || {});

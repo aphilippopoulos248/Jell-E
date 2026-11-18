@@ -1,7 +1,8 @@
 # Jell-E
 
 A glossy, glass-like jelly blob with a cute face that lives in your browser and
-follows your mouse.
+follows your mouse. It can also live on your desktop as a little pet that
+floats over your other windows.
 
 - It's a lumpy, **liquid blob** whose outline slowly keeps changing shape, even at rest.
 - At rest it sits **centred on your cursor**. When you move, its front leads the
@@ -25,14 +26,46 @@ Just open `index.html` in a modern browser (Chrome, Edge or Firefox).
 No build step and no server needed. It needs **WebGL 2**, which every current
 desktop browser has.
 
+## Desktop pet
+
+Jell-E can also float over your desktop and your other windows, following
+your cursor around. It's a small [Electron](https://www.electronjs.org/) app
+around the same code (tested on Windows 11). You need [Node.js](https://nodejs.org/).
+
+```
+npm install     # once, downloads Electron
+npm start
+```
+
+- It's half the size of the browser version and keeps a little distance:
+  it stays put while your cursor is nearby (and watches it), and trails
+  behind it when you move further away. So it never covers what you're
+  pointing at.
+- Clicks go straight through to whatever is underneath, except right on
+  Jell-E: **click it** for a cheer. It never takes the keyboard focus.
+- It follows your cursor onto other monitors.
+- Its **tray icon** (a little blue blob by the clock; it may be hidden under
+  the `^`) lets you hide it or quit. Left-click the icon to hide or show it.
+
+It's built to sit on your screen all day, so it's frugal: it draws on a small
+canvas that moves with it rather than on the whole screen, redraws at most
+60 times a second (30 while it's just resting), and only renders the patch of
+swirly background it refracts.
+
 ## Project layout
 
 ```
 Jell-E/
 ├── index.html              page shell, loads the scripts in order
 ├── README.md
+├── package.json            for the desktop pet (`npm start`)
 ├── css/
 │   └── style.css           full-screen canvas, corner caption, fallback message
+├── desktop/                the desktop pet (Electron)
+│   ├── main.js             the overlay window, cursor feed, click-through, tray icon
+│   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
+│   ├── pet.html            page for the overlay: the same scripts as index.html
+│   └── icon.js             draws the tray icon in code
 └── js/
     ├── config.js           ★ every tunable number (size, stretch, face, bloom…)
     ├── main.js             entry point: wires input → simulation → renderer, runs the loop
@@ -54,6 +87,8 @@ Jell-E/
 
 The scripts are plain (non-module) scripts sharing one `window.JellE` namespace,
 so the page also works when opened straight from disk (`file://`).
+The desktop pet runs the very same scripts; `js/main.js` notices the app's
+`window.jelleDesktop` bridge and switches to pet mode.
 
 ## How it's made
 
@@ -118,6 +153,23 @@ neutral tone mapper finish it off.
 shader. If the frame rate drops below `render.targetFps`, the resolution is
 lowered automatically (down to `render.minScale`).
 
+**Desktop pet** (`desktop/` and the `pet` parts of the code): the app opens a
+transparent, always-on-top window over the screen that ignores the mouse. The
+window can't see the cursor, so every frame the page asks the app where it is.
+When the cursor is over Jell-E the page tells the app to stop ignoring the
+mouse, so that one click lands on Jell-E. The renderer then works in world
+units scaled by `pet.scale` and draws with transparency: premultiplied colour
+plus alpha all the way through, with the glow and bloom given just enough
+alpha to show up as light over whatever is underneath. There's no wallpaper
+to refract, so Jell-E refracts a small patch of the swirl that travels along
+with it, lagging a little when it moves.
+
+The canvas itself is only a square around Jell-E that moves with it (snapped
+to whole pixels). A transparent canvas covering the whole screen costs a lot
+of GPU time just to composite each frame, even with nothing on it. On a
+laptop's integrated GPU, the small canvas plus the frame rate caps took the
+pet from about 75% GPU use to about 12% while resting.
+
 ## Tweaking
 
 Everything lives in `js/config.js`. Some fun ones:
@@ -140,3 +192,8 @@ Everything lives in `js/config.js`. Some fun ones:
 | `droplets.emitRate`, `droplets.max` | how splashy it is |
 | `render.bloomStrength` | glow intensity |
 | `render.pixelRatioCap` | max render resolution (lower = faster) |
+| `pet.scale` | desktop pet: its size compared with the browser version |
+| `pet.leash` | desktop pet: how far the cursor can get before it follows (it rests this far away) |
+| `pet.opacity` | desktop pet: below 1 the desktop shows faintly through the jelly |
+| `pet.shadow` | desktop pet: how dark its shadow on the desktop is |
+| `pet.maxFps` / `pet.restFps` | desktop pet: frame rate caps while moving / resting (lower = less GPU) |

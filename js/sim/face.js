@@ -13,6 +13,7 @@
  *   features shift a little further, which reads as the head turning. Open
  *   eyes also aim their pupils that way, and the face leans into the motion.
  *   It turns quickly toward a new direction and drifts back slowly after a stop.
+ *   At rest with the cursor a little way off (the desktop pet), it watches the cursor.
  */
 (function (J) {
   'use strict';
@@ -147,6 +148,19 @@
         if (travel < c.lookSpeed * 0.6 && lookMag > 0.25 && tx * this.lookX + ty * this.lookY < 0) {
           tx = 0;
           ty = 0;
+        }
+      }
+      // At rest with the cursor off the blob (the desktop pet keeps its
+      // distance), it watches the cursor. In the browser the cursor sits on
+      // the blob, so this never kicks in there.
+      if (!moving) {
+        const dx = pointerX - cx;
+        const dy = pointerY - cy;
+        const dist = Math.hypot(dx, dy);
+        const k = clamp((dist - 1.4 * this.scale) / this.scale, 0, 1);
+        if (k > 0) {
+          tx = (dx / dist) * 0.8 * k;
+          ty = (dy / dist) * 0.6 * k;
         }
       }
       if (this.peekT >= 0) {
