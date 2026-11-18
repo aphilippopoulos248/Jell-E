@@ -8,8 +8,9 @@
  * As a desktop pet (options.pet) the canvas is transparent: only the creature,
  * its glow and its shadow are drawn. There's no wallpaper to refract, so the
  * jelly refracts a patch of the swirl that travels along with it instead.
- * The canvas is also just a small square that moves around with the creature:
- * a transparent canvas covering the whole screen costs a lot of GPU time to
+ * The canvas is also just a small rectangle that moves around with the
+ * creature, sized to fit everything it draws (droplets included): a
+ * transparent canvas covering the whole screen costs a lot of GPU time to
  * composite every frame, even with nothing drawn on it.
  */
 (function (J) {
@@ -18,11 +19,17 @@
   const { createProgram, createTarget, destroyTarget, createFullscreenTriangle } = J.gl;
   const S = J.shaders;
 
-  // Desktop pet sizes, in world units. Both are centred on the creature and
-  // must hold all of it, even stretched out (plus its glow, shadow and joy marks).
-  const PET_VIEW = 1.2;        // the canvas
-  const PET_PATCH = 1.2;       // the patch of swirl it refracts
-  const PET_SWIRL_DRIFT = 0.3; // how far the swirl may lag behind the creature
+  // Desktop pet
+  const PET_PATCH = 1.2;       // size (world units) of the patch of swirl it refracts, centred on the body
+  const PET_SWIRL_DRIFT = 0.3; // how far (world units) the swirl may lag behind the creature
+  // Extra blur (mip levels) on the swirl the pet refracts. Its silk sheets have
+  // crisp edges: in the browser you see them in the background too, but seen
+  // only through the jelly they look like a seam, with rainbow fringes from
+  // the dispersion. Blurred, they're just soft shading inside the jelly.
+  const PET_SWIRL_BLUR = 3;
+  const PET_BLOOM_ROOM = 0.08; // room (world units) past the creature's bounds for its bloom to fade out
+  const PET_STEP = 64;         // the canvas size goes up and down in steps of this many CSS pixels...
+  const PET_SHRINK_DELAY = 0.6; // ...and only shrinks once it has been too big for this long (seconds)
 
   class Renderer {
     /**
@@ -38,8 +45,11 @@
       this.lastTime = 0;
       this.view = { x: 0, y: 0 }; // world position of the canvas centre (moves with the pet)
       this.pxPerWorld = 1;     // canvas pixels per world unit
+      this.dpr = 1;            // canvas pixels per CSS pixel
       this.cssPerWorld = 1;    // pet: CSS pixels per world unit
-      this.cssSide = 0;        // pet: the canvas's size in CSS pixels
+      this.cssW = 0;           // pet: the canvas's size in CSS pixels
+      this.cssH = 0;
+      this.shrinkTimer = 0;    // pet: how long the canvas has been bigger than it needs to be
 
       const gl = canvas.getContext('webgl2', {
         alpha: pet,
@@ -93,32 +103,40 @@
 
     resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, this.cfg.render.pixelRatioCap) * this.scale;
-      let w, h;
+      this.dpr = dpr;
       if (this.pet) {
-        // A square that follows the creature around (see _placeCanvas). Its
-        // CSS size is a multiple of 4 so it covers whole screen pixels.
+        // The canvas is fitted around the creature every frame (_fitCanvas);
+        // here only the scale changes, so remake the targets at the new one.
         this.cssPerWorld = window.innerHeight / this.zoom;
-        this.cssSide = Math.max(4, Math.ceil((PET_VIEW * this.cssPerWorld) / 4) * 4);
-        this.canvas.style.width = this.cssSide + 'px';
-        this.canvas.style.height = this.cssSide + 'px';
-        w = h = Math.max(1, Math.round(this.cssSide * dpr));
-        this.pxPerWorld = (this.cssPerWorld * w) / this.cssSide;
-      } else {
-        // Size from the canvas's real layout box (it's 100vw x 100vh in CSS),
-        // so pixels line up with what's on screen and with pointer.js.
-        const cssW = this.canvas.clientWidth || window.innerWidth;
-        const cssH = this.canvas.clientHeight || window.innerHeight;
-        w = Math.max(1, Math.round(cssW * dpr));
-        h = Math.max(1, Math.round(cssH * dpr));
-        this.pxPerWorld = h / this.zoom;
+        this.pxPerWorld = this.cssPerWorld * dpr;
+        this._setCssSize(this.cssW || 8 * PET_STEP, this.cssH || 8 * PET_STEP, true);
+        return;
       }
-      if (w === this.width && h === this.height) return;
+      // Size from the canvas's real layout box (it's 100vw x 100vh in CSS),
+      // so pixels line up with what's on screen and with pointer.js.
+      const cssW = this.canvas.clientWidth || window.innerWidth;
+      const cssH = this.canvas.clientHeight || window.innerHeight;
+      this.pxPerWorld = Math.max(1, Math.round(cssH * dpr)) / this.zoom;
+      this._setSize(Math.max(1, Math.round(cssW * dpr)), Math.max(1, Math.round(cssH * dpr)));
+    }
 
+    /** Sets the canvas's drawing buffer size and makes render targets to match. */
+    _setSize(w, h, force = false) {
+      if (!force && w === this.width && h === this.height) return;
       this.width = w;
       this.height = h;
       this.canvas.width = w;
       this.canvas.height = h;
       this._createTargets();
+    }
+
+    /** Pet: sets the canvas's on-screen size (CSS pixels). */
+    _setCssSize(cssW, cssH, force = false) {
+      this.cssW = cssW;
+      this.cssH = cssH;
+      this.canvas.style.width = cssW + 'px';
+      this.canvas.style.height = cssH + 'px';
+      this._setSize(Math.max(1, Math.round(cssW * this.dpr)), Math.max(1, Math.round(cssH * this.dpr)), force);
     }
 
     _createTargets() {
@@ -159,18 +177,57 @@
     }
 
     /**
-     * Pet: centre the canvas on the creature. Its position is snapped to whole
-     * screen pixels, so the picture is never resampled.
+     * Pet: fit the canvas around everything the creature draws this frame
+     * (its bounds already include the droplets, joy marks, glow and shadow;
+     * add a little room for the bloom) and move it there.
+     *
+     * Resizing means new buffers, so the size goes up and down in steps with
+     * some headroom: it grows at once when something would be cut off, but
+     * only shrinks after it's been too big for a moment. The position is
+     * snapped to whole screen pixels, so the picture is never resampled.
      */
-    _placeCanvas(creature) {
+    _fitCanvas(bounds, dt) {
+      const k = this.cssPerWorld;
+      const midX = window.innerWidth / 2;
+      const midY = window.innerHeight / 2;
+      // What needs drawing, in CSS pixels (y down). Droplets flung off the
+      // screen don't need to be drawn, so it stops at the window's edges.
+      const x0 = Math.max(midX + (bounds[0] - PET_BLOOM_ROOM) * k, 0);
+      const x1 = Math.min(midX + (bounds[2] + PET_BLOOM_ROOM) * k, window.innerWidth);
+      const y0 = Math.max(midY - (bounds[3] + PET_BLOOM_ROOM) * k, 0);
+      const y1 = Math.min(midY - (bounds[1] - PET_BLOOM_ROOM) * k, window.innerHeight);
+      const needW = Math.max(x1 - x0, 0);
+      const needH = Math.max(y1 - y0, 0);
+
+      // Grow as soon as anything would be cut off; shrink only once there are
+      // more than two steps to spare (so its breathing and wobbling can't make
+      // it flip back and forth). Either way, leave half a step or more to spare.
+      const fit = (need) => Math.ceil((need + PET_STEP / 2) / PET_STEP) * PET_STEP;
+      let w = this.cssW;
+      let h = this.cssH;
+      if (needW > w || needH > h) {
+        w = Math.max(w, fit(needW));
+        h = Math.max(h, fit(needH));
+        this.shrinkTimer = 0;
+      } else if (needW < w - 2 * PET_STEP || needH < h - 2 * PET_STEP) {
+        this.shrinkTimer += dt;
+        if (this.shrinkTimer > PET_SHRINK_DELAY) {
+          w = Math.min(w, fit(needW));
+          h = Math.min(h, fit(needH));
+          this.shrinkTimer = 0;
+        }
+      } else {
+        this.shrinkTimer = 0;
+      }
+      if (w !== this.cssW || h !== this.cssH) this._setCssSize(w, h);
+
       const ratio = window.devicePixelRatio || 1;
       const snap = (v) => Math.round(v * ratio) / ratio;
-      const half = this.cssSide / 2;
-      const left = snap(window.innerWidth / 2 + creature.cx * this.cssPerWorld - half);
-      const top = snap(window.innerHeight / 2 - creature.cy * this.cssPerWorld - half);
+      const left = snap((x0 + x1) / 2 - w / 2);
+      const top = snap((y0 + y1) / 2 - h / 2);
       this.canvas.style.transform = `translate(${left}px, ${top}px)`;
-      this.view.x = (left + half - window.innerWidth / 2) / this.cssPerWorld;
-      this.view.y = (window.innerHeight / 2 - top - half) / this.cssPerWorld;
+      this.view.x = (left + w / 2 - midX) / k;
+      this.view.y = (midY - top - h / 2) / k;
     }
 
     _bindTexture(unit, tex) {
@@ -286,7 +343,7 @@
      * Which part of the swirl the background texture covers, and how the
      * jelly finds a world position in it.
      */
-    _backgroundView(time, creature) {
+    _backgroundView(dt, creature) {
       if (!this.pet) {
         // the whole window, swirl centred on screen
         const aspect = this.width / this.height;
@@ -297,7 +354,6 @@
       // when the creature moves, so the refraction slides like it's moving
       // through something, and settles again when it stops.
       const cx = creature.cx, cy = creature.cy;
-      const dt = Math.min(Math.max(time - this.lastTime, 0), 0.1);
       if (!this.swirl) this.swirl = { x: cx, y: cy };
       const k = 1 - Math.exp(-this.cfg.pet.swirlLag * dt);
       let sx = this.swirl.x + (cx - this.swirl.x) * k;
@@ -319,24 +375,25 @@
       return {
         view: [cx - sx, cy - sy, s, s],
         map: [1 / s, 1 / s, 0.5 - cx / s, 0.5 - cy / s],
-        lodBias: Math.log2(browserTexel / texel),
+        lodBias: Math.log2(browserTexel / texel) + PET_SWIRL_BLUR,
       };
     }
 
     render(time, creature, droplets, face) {
       const gl = this.gl;
-      const { bg, scene, bloom } = this.targets;
       const rc = this.cfg.render;
       const P = this.programs;
       const petCfg = this.cfg.pet;
+      const dt = Math.min(Math.max(time - this.lastTime, 0), 0.1);
+      this.lastTime = time;
       gl.disable(gl.BLEND);
 
-      if (this.pet) this._placeCanvas(creature);
       const pack = this._packCreature(creature, droplets, face);
+      if (this.pet) this._fitCanvas(pack.bounds, dt); // (may make new targets)
+      const { bg, scene, bloom } = this.targets;
 
       // 1 ---- background
-      const bgView = this._backgroundView(time, creature);
-      this.lastTime = time;
+      const bgView = this._backgroundView(dt, creature);
       gl.useProgram(P.background.program);
       gl.uniform2f(P.background.uniforms.uResolution, bg.width, bg.height);
       gl.uniform1f(P.background.uniforms.uTime, time);

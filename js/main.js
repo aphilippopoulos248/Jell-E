@@ -39,7 +39,7 @@
   const face = new J.Face(cfg.face, cfg.creature);
   const pointer = new J.Pointer(canvas);
   pointer.zoom = zoom;
-  // The pet's canvas is a small square that moves around; world coordinates
+  // The pet's canvas is a small rectangle that moves around; world coordinates
   // are measured against the whole window instead.
   if (pet) pointer.box = document.documentElement;
 
@@ -56,21 +56,20 @@
   let time = 0;
 
   // Adaptive quality: if frames take too long, render at a lower resolution.
+  // Not for the pet: its canvas is small except for a moment while droplets
+  // fly far, and the lower resolution would stick long after that.
   let perfFrames = 0;
   let perfTime = 0;
-  let perfBudget = 0;
   function watchPerformance(rawDt) {
+    if (pet) return;
     if (rawDt > 0.25) return; // tab was hidden or paused, ignore
-    // The pet skips frames on purpose, so it's judged against its own frame rate cap.
-    perfBudget += pet ? 1.25 / (lively ? cfg.pet.maxFps : cfg.pet.restFps) : 1 / cfg.render.targetFps;
     perfFrames++;
     perfTime += rawDt;
     if (perfFrames < 90) return;
-    const tooSlow = perfTime > perfBudget;
+    const avg = perfTime / perfFrames;
     perfFrames = 0;
     perfTime = 0;
-    perfBudget = 0;
-    if (tooSlow && renderer.scale > cfg.render.minScale) {
+    if (avg > 1 / cfg.render.targetFps && renderer.scale > cfg.render.minScale) {
       renderer.setScale(Math.max(cfg.render.minScale, renderer.scale - 0.15));
     }
   }

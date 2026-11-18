@@ -16,7 +16,8 @@ floats over your other windows.
 - It turns smoothly to face its direction of travel, but never spins: small
   wiggles don't rotate it at all and a full turn-around takes about a second.
 - Moving fast flings **droplets** off its back. They stay attached by gooey
-  strands, pinch off, and either get pulled back in or evaporate.
+  strands, pinch off, and either get pulled back in or evaporate. Either way they
+  shrink away to nothing rather than just vanishing.
 - **Click** (or tap) for a happy cheer: it splashes, jiggles and grins.
 - Until you first move the mouse, it wanders around by itself.
 
@@ -162,13 +163,17 @@ units scaled by `pet.scale` and draws with transparency: premultiplied colour
 plus alpha all the way through, with the glow and bloom given just enough
 alpha to show up as light over whatever is underneath. There's no wallpaper
 to refract, so Jell-E refracts a small patch of the swirl that travels along
-with it, lagging a little when it moves.
+with it, lagging a little when it moves. That patch is blurred more than in
+the browser: the swirl's crisp sheet edges, seen only through the jelly,
+looked like a seam with rainbow fringes.
 
-The canvas itself is only a square around Jell-E that moves with it (snapped
-to whole pixels). A transparent canvas covering the whole screen costs a lot
-of GPU time just to composite each frame, even with nothing on it. On a
-laptop's integrated GPU, the small canvas plus the frame rate caps took the
-pet from about 75% GPU use to about 12% while resting.
+The canvas itself is only a rectangle fitted around Jell-E and its droplets,
+which moves with it (snapped to whole pixels). It grows at once when droplets
+fly further and shrinks back a moment after they're gone. A transparent
+canvas covering the whole screen costs a lot of GPU time just to composite
+each frame, even with nothing on it. On a laptop's integrated GPU, the small
+canvas plus the frame rate caps took the pet from about 75% GPU use to about
+6% while resting (around 25% while racing around with droplets flying).
 
 ## Tweaking
 

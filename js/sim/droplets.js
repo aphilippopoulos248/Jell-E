@@ -6,9 +6,14 @@
  * that has just left stays attached by a stretchy strand that pinches off as
  * it flies away. Droplets that stay close are pulled back and re-absorbed;
  * the rest drift, slow down and evaporate.
+ *
+ * A droplet never just vanishes: one that's re-absorbed, or that has to make
+ * room for a new one, first shrinks away to nothing (SHRINK_TIME).
  */
 (function (J) {
   'use strict';
+
+  const SHRINK_TIME = 0.2; // seconds for a droplet that's going away early to shrink to nothing
 
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -29,20 +34,27 @@
       this.age = new Float32Array(m);
       this.life = new Float32Array(m);
       this.alive = new Uint8Array(m);
+      this.shrink = new Float32Array(m); // 1 = full size; counts down to 0 once it's going away
+      this.going = new Uint8Array(m);    // 1 = shrinking away
       this.carry = 0;
     }
 
     spawn(x, y, vx, vy, r, life) {
       let slot = -1;
       let oldest = -1;
-      let oldestAge = 0.5; // only recycle drops that are at least half way through their life
+      let oldestAge = 0.5; // only make room by retiring drops at least half way through their life
       for (let i = 0; i < this.max; i++) {
         if (!this.alive[i]) { slot = i; break; }
+        if (this.going[i]) continue;
         const a = this.age[i] / this.life[i];
         if (a > oldestAge) { oldestAge = a; oldest = i; }
       }
-      if (slot < 0) slot = oldest;
-      if (slot < 0) return;
+      if (slot < 0) {
+        // All in use: rather than make a drop vanish, skip this one and let
+        // the oldest shrink away to free up its slot.
+        if (oldest >= 0) this.going[oldest] = 1;
+        return;
+      }
 
       this.x[slot] = x;
       this.y[slot] = y;
@@ -52,6 +64,8 @@
       this.age[slot] = 0;
       this.life[slot] = life;
       this.alive[slot] = 1;
+      this.shrink[slot] = 1;
+      this.going[slot] = 0;
     }
 
     _randomSize() {
@@ -132,7 +146,8 @@
         if (!this.alive[i]) continue;
 
         this.age[i] += dt;
-        if (this.age[i] >= this.life[i]) {
+        if (this.going[i]) this.shrink[i] -= dt / SHRINK_TIME;
+        if (this.age[i] >= this.life[i] || this.shrink[i] <= 0) {
           this.alive[i] = 0;
           continue;
         }
@@ -155,8 +170,7 @@
           this.vy[i] += (ay / al) * pull * dt;
         }
         if (best < -this.r[i] * 0.6 && this.age[i] > 0.25) {
-          this.alive[i] = 0; // re-absorbed
-          continue;
+          this.going[i] = 1; // re-absorbed: melts into the body
         }
 
         this.vy[i] -= c.gravity * dt;
@@ -178,12 +192,13 @@
         const a = this.age[i] / this.life[i];
         const grow = Math.min(1, this.age[i] / 0.06);
         const fade = 1 - smoothstep(0.6, 1.0, a);       // evaporate at the end
-        const r = this.r[i] * fade * (0.5 + 0.5 * grow);
+        const away = smoothstep(0, 1, this.shrink[i]);   // shrinking away early
+        const r = this.r[i] * fade * away * (0.5 + 0.5 * grow);
         if (r < 0.0012) continue;
         out[k * 4] = this.x[i];
         out[k * 4 + 1] = this.y[i];
         out[k * 4 + 2] = r;
-        out[k * 4 + 3] = clamp(r * 4.0, 0.014, 0.06);   // how gooey the strand is
+        out[k * 4 + 3] = Math.max(clamp(r * 4.0, 0.014, 0.06) * away, 1e-4); // how gooey the strand is
         k++;
       }
       return k;
