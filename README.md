@@ -58,7 +58,34 @@ terminal, which is handy for seeing its logs while working on it.)
   Jell-E: **click it** for a cheer. It never takes the keyboard focus.
 - It follows your cursor onto other monitors.
 - Its **tray icon** (a little blue blob by the clock; it may be hidden under
-  the `^`) lets you hide it or quit. Left-click the icon to hide or show it.
+  the `^`) lets you talk to it, hide it or quit. Left-click the icon to hide
+  or show it.
+
+### Talking to Jell-E
+
+Jell-E can chat. It thinks with Claude, through the
+[Claude API](https://platform.claude.com/docs).
+
+1. Get an API key from the [Claude Console](https://platform.claude.com)
+   and put it in the `.env` file in the project folder:
+   `ANTHROPIC_API_KEY=sk-ant-...` (copy `.env.example` to `.env` if you don't
+   have one). `.env` is in `.gitignore`, so your key is never committed.
+   If you've signed in with `ant auth login`, you can leave the key empty.
+2. Restart Jell-E (`jelle off`, then `jelle`) after changing `.env`.
+3. Press **Alt+J**, **right-click Jell-E** or pick *Talk to Jell-E* from the
+   tray menu. A chat box pops up under Jell-E: type, press Enter, and Jell-E
+   answers in a speech bubble. Esc (or clicking anywhere else) closes the box.
+
+- Jell-E stays put while the chat box is open, so the box stays right under it.
+- Replies stream into the bubble as they're written, with a little wobble as
+  the words come out. The bubble fades away a while after Jell-E finishes.
+- Jell-E remembers the conversation until it has been quiet for 30 minutes
+  (or the chat gets very long), or until you restart it.
+- Sending another message while Jell-E is still answering interrupts it.
+- `JELLE_MODEL` in `.env` picks the Claude model (`claude-opus-5-5` by
+  default; `claude-haiku-5-5` is cheaper and quicker). Each message costs a
+  little API usage.
+- For now Jell-E can only talk; it can't do anything on your computer yet.
 
 It's built to sit on your screen all day, so it's frugal: it draws on a small
 canvas that moves with it rather than on the whole screen, redraws at most
@@ -72,13 +99,17 @@ Jell-E/
 ├── index.html              page shell, loads the scripts in order
 ├── README.md
 ├── package.json            for the desktop pet (`npm start`)
+├── .env.example            settings for talking to Jell-E (copy to .env, add your API key)
 ├── css/
-│   └── style.css           full-screen canvas, corner caption, fallback message
+│   └── style.css           full-screen canvas, corner caption, fallback message, speech bubble
 ├── desktop/                the desktop pet (Electron)
-│   ├── main.js             the overlay window, cursor feed, click-through, tray icon
+│   ├── main.js             the overlay window, cursor feed, click-through, tray icon, chat box
 │   ├── cli.js              the `jelle` command (turns the pet on and off)
 │   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
 │   ├── pet.html            page for the overlay: the same scripts as index.html
+│   ├── chat.js             Jell-E's voice: talks to Claude, streams the replies
+│   ├── prompt.html         the chat box that pops up under Jell-E
+│   ├── prompt-preload.js   bridge between the chat box and the app (window.jelleChat)
 │   └── icon.js             draws the tray icon in code
 └── js/
     ├── config.js           ★ every tunable number (size, stretch, face, bloom…)
@@ -92,6 +123,8 @@ Jell-E/
     │   └── droplets.js     splash droplets (emit, cohesion, evaporation)
     ├── render/
     │   └── renderer.js     render passes: background → jelly → bloom → screen
+    ├── ui/
+    │   └── speech.js       desktop pet: the speech bubble that follows Jell-E
     └── shaders/
         ├── fullscreen.js   shared vertex shader
         ├── background.js   procedural swirl of blue silk sheets

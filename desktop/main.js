@@ -12,7 +12,12 @@
  * same code as index.html) asks for the cursor position every frame. If the
  * cursor moves to another monitor, the window follows it there.
  *
- * A tray icon lets you hide Jell-E or quit.
+ * A tray icon lets you hide Jell-E, talk to it or quit.
+ *
+ * Talking: Alt+J, right-clicking Jell-E or the tray menu pops up a small chat
+ * box under Jell-E (a window of its own, since the pet's window never takes
+ * the keyboard). What you type goes to Claude (desktop/chat.js) and Jell-E's
+ * answer streams into a speech bubble on the pet's page.
  *
  * Turning it on and off: `--jelle=on` (the default), `--jelle=off` or
  * `--jelle=toggle` (what the `jelle` command, desktop/cli.js, passes). Only one
@@ -21,13 +26,20 @@
  */
 'use strict';
 
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, screen } = require('electron');
 const path = require('path');
 const { trayIcon } = require('./icon');
 
+const CHAT_HOTKEY = 'Alt+J';                 // opens the chat box from anywhere
+const CHAT_BOX = { width: 380, height: 68 }; // the chat box's window, in screen pixels
+
 let win = null;
+let promptWin = null; // the chat box
 let tray = null;
+let chat = null;
 let displayId = null;
+
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
 const arg = process.argv.find((a) => a.startsWith('--jelle='));
 const command = arg ? arg.slice('--jelle='.length) : 'on';
@@ -55,7 +67,15 @@ if (!app.requestSingleInstanceLock({ command })) {
 
 function start() {
   createWindow();
+  createPromptWindow();
   createTray();
+
+  const { Chat } = require('./chat'); // (loaded here: only the running Jell-E talks)
+  chat = new Chat((event) => win.webContents.send('jelle:speech', event));
+  if (!globalShortcut.register(CHAT_HOTKEY, toggleChat)) {
+    console.warn(`Jell-E: ${CHAT_HOTKEY} is taken by another app. Right-click Jell-E or use the tray icon to talk.`);
+  }
+  app.on('will-quit', () => globalShortcut.unregisterAll());
 
   // resolution, scaling or taskbar changed, or a monitor came or went
   screen.on('display-metrics-changed', () => fitToDisplay(cursorDisplay()));
@@ -103,12 +123,41 @@ function createWindow() {
   win.once('ready-to-show', () => win.showInactive());
 }
 
+function createPromptWindow() {
+  promptWin = new BrowserWindow({
+    ...CHAT_BOX,
+    title: 'Talk to Jell-E',
+    transparent: true,
+    backgroundColor: '#00000000',
+    frame: false,
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'prompt-preload.js'),
+    },
+  });
+
+  promptWin.setAlwaysOnTop(true, 'screen-saver');
+  promptWin.loadFile(path.join(__dirname, 'prompt.html'));
+  promptWin.on('blur', closeChat); // clicked somewhere else
+}
+
 // ---- talking to the page (see desktop/preload.js) -------------------------
 
 ipcMain.on('jelle:cursor', (event) => {
   const p = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(p);
-  if (display.id !== displayId) fitToDisplay(display);
+  if (display.id !== displayId) {
+    closeChat(); // (it would be left behind on the other screen)
+    fitToDisplay(display);
+  }
   const b = win.getContentBounds();
   event.returnValue = { x: p.x - b.x, y: p.y - b.y };
 });
@@ -122,6 +171,47 @@ ipcMain.on('jelle:fatal', (_event, message) => {
   app.quit();
 });
 
+// ---- talking to Jell-E (desktop/chat.js) -----------------------------------
+
+function toggleChat() {
+  if (promptWin.isVisible()) closeChat();
+  else openChat();
+}
+
+function openChat() {
+  if (promptWin.isVisible()) {
+    promptWin.focus();
+    return;
+  }
+  show();
+  // The page holds Jell-E still (making room below it if needed) and answers
+  // with where the box goes: 'jelle:chat-anchor'.
+  win.webContents.send('jelle:chat', { open: true, room: CHAT_BOX.height });
+}
+
+function closeChat() {
+  if (!promptWin.isVisible()) return;
+  promptWin.hide();
+  win.webContents.send('jelle:chat', { open: false });
+}
+
+/** Shows the chat box centred below `at`, a point in the pet's window (CSS pixels). */
+ipcMain.on('jelle:chat-anchor', (_event, at) => {
+  const b = win.getContentBounds();
+  const area = screen.getDisplayMatching(b).workArea;
+  const { width, height } = CHAT_BOX;
+  const x = clamp(Math.round(b.x + at.x - width / 2), area.x, area.x + area.width - width);
+  const y = clamp(Math.round(b.y + at.y), area.y, area.y + area.height - height);
+  promptWin.setBounds({ x, y, width, height });
+  promptWin.show();
+  promptWin.focus();
+  promptWin.webContents.send('jelle:chat-shown');
+});
+
+ipcMain.on('jelle:open-chat', openChat);   // right-click on Jell-E
+ipcMain.on('jelle:close-chat', closeChat); // Esc in the chat box
+ipcMain.on('jelle:say', (_event, text) => chat.say(text));
+
 // ---- tray icon -------------------------------------------------------------
 
 function createTray() {
@@ -133,6 +223,7 @@ function createTray() {
 
 function updateTrayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Talk to Jell-E', accelerator: CHAT_HOTKEY, registerAccelerator: false, click: openChat },
     { label: win.isVisible() ? 'Hide Jell-E' : 'Show Jell-E', click: toggle },
     { type: 'separator' },
     { label: 'Quit Jell-E', click: () => app.quit() },
@@ -145,7 +236,11 @@ function show() {
 }
 
 function toggle() {
-  if (win.isVisible()) win.hide();
-  else win.showInactive();
+  if (win.isVisible()) {
+    closeChat();
+    win.hide();
+  } else {
+    win.showInactive();
+  }
   updateTrayMenu();
 }

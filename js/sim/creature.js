@@ -274,6 +274,29 @@
       }
     }
 
+    /** Bounding box of the blob's silhouette (core spheres + lobes, no droplets): [x0, y0, x1, y1]. */
+    silhouetteBounds(out = [0, 0, 0, 0]) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < this.count; i++) {
+        const r = this.radius[i];
+        x0 = Math.min(x0, this.x[i] - r);
+        y0 = Math.min(y0, this.y[i] - r);
+        x1 = Math.max(x1, this.x[i] + r);
+        y1 = Math.max(y1, this.y[i] + r);
+      }
+      for (const L of this.lobes) {
+        x0 = Math.min(x0, L.x - L.r);
+        y0 = Math.min(y0, L.y - L.r);
+        x1 = Math.max(x1, L.x + L.r);
+        y1 = Math.max(y1, L.y + L.r);
+      }
+      out[0] = x0;
+      out[1] = y0;
+      out[2] = x1;
+      out[3] = y1;
+      return out;
+    }
+
     /** Is (px, py) at least `margin` inside the blob's silhouette (core spheres + lobes)? */
     contains(px, py, margin = 0) {
       for (let i = 0; i < this.count; i++) {

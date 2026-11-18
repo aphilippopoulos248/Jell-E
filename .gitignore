@@ -1,6 +1,9 @@
 # Dependencies (npm install)
 node_modules/
 
+# Your API key and settings (see .env.example)
+.env
+
 # Logs / tool output (not part of the project)
 target/
 *.log

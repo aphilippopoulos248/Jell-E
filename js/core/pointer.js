@@ -25,7 +25,7 @@
       window.addEventListener('pointermove', (e) => this.setClient(e.clientX, e.clientY), { passive: true });
       window.addEventListener('pointerdown', (e) => {
         this.setClient(e.clientX, e.clientY);
-        if (this.onTap) this.onTap(this.x, this.y);
+        if (e.button === 0 && this.onTap) this.onTap(this.x, this.y); // (not right-clicks)
       });
     }
 

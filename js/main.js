@@ -100,7 +100,7 @@
     const dx = pointer.x - lead.x;
     const dy = pointer.y - lead.y;
     const d = Math.hypot(dx, dy);
-    if (d > p.leash) {
+    if (d > p.leash && !chatting) { // (stays put under the chat box)
       lead.x += (dx / d) * (d - p.leash);
       lead.y += (dy / d) * (d - p.leash);
     }
@@ -140,6 +140,68 @@
       clickable = over;
       desktop.setClickable(over);
     }
+  }
+
+  // ---- talking (desktop pet; see desktop/chat.js) ------------------------
+
+  // Right-click Jell-E (or press Alt+J, or use the tray menu) and a chat box
+  // pops up under it. While it's open Jell-E stays put, so the box stays
+  // right underneath. Jell-E answers in a speech bubble (js/ui/speech.js).
+  const CHAT_GAP = 4; // CSS px between Jell-E and the chat box's window (which has padding of its own)
+  const speech = pet ? new J.Speech(document.getElementById('speech')) : null;
+  let chatting = false;
+  let lastTalkWobble = 0;
+  const sil = [0, 0, 0, 0];
+
+  if (pet) {
+    canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      desktop.openChat();
+    });
+
+    desktop.onChat((state) => {
+      chatting = !!state.open;
+      if (chatting) placeChat(state.room);
+    });
+
+    desktop.onSpeech((event) => {
+      speech.handle(event);
+      // A little wobble when it hears you, and as the words come out.
+      if (event.type === 'thinking') creature.poke(0.25);
+      if (event.type === 'text' && time - lastTalkWobble > 0.3) {
+        lastTalkWobble = time;
+        creature.poke(0.12);
+      }
+    });
+  }
+
+  /** Lifts Jell-E if the chat box (`room` CSS px tall) wouldn't fit under it, and tells the app where the box goes. */
+  function placeChat(room) {
+    const k = window.innerHeight / zoom; // CSS px per world unit
+    creature.silhouetteBounds(sil);
+    const below = creature.cy - sil[1]; // how far Jell-E reaches below its centre
+    const lowest = below + (CHAT_GAP + room + 8 - window.innerHeight / 2) / k;
+    lead.y = Math.max(lead.y, lowest);
+    desktop.chatAnchor(
+      window.innerWidth / 2 + lead.x * k,
+      window.innerHeight / 2 - (lead.y - below) * k + CHAT_GAP,
+    );
+  }
+
+  // Jell-E's silhouette in CSS pixels, for placing the speech bubble.
+  const blobBox = { left: 0, top: 0, right: 0, bottom: 0, x: 0, y: 0 };
+  function blobOnScreen() {
+    const k = window.innerHeight / zoom;
+    const mx = window.innerWidth / 2;
+    const my = window.innerHeight / 2;
+    creature.silhouetteBounds(sil);
+    blobBox.left = mx + sil[0] * k;
+    blobBox.right = mx + sil[2] * k;
+    blobBox.top = my - sil[3] * k;
+    blobBox.bottom = my - sil[1] * k;
+    blobBox.x = mx + creature.cx * k;
+    blobBox.y = my - creature.cy * k;
+    return blobBox;
   }
 
   // ---- main loop ----------------------------------------------------------
@@ -189,6 +251,7 @@
     if (pet) {
       updateClickable();
       lively = isLively();
+      if (speech.update(now)) speech.place(blobOnScreen(), chatting);
     }
     renderer.render(time, creature, droplets, face);
 

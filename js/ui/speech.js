@@ -1,0 +1,140 @@
+/*
+ * Jell-E's speech bubble (desktop pet only): what Jell-E says when you talk
+ * to it. The app streams the reply in (desktop/chat.js, via
+ * window.jelleDesktop.onSpeech) and js/main.js keeps the bubble next to Jell-E.
+ *
+ * It sits above Jell-E, or beside or below it when there's no room there,
+ * with its tail pointing at Jell-E. It shows bouncing dots while Jell-E
+ * thinks, fills in as the reply arrives, and fades away a while after Jell-E
+ * finishes: longer replies stay up longer.
+ */
+(function (J) {
+  'use strict';
+
+  const GAP = 12;           // CSS px between Jell-E and the bubble (the tail spans it)
+  const MARGIN = 8;         // keep the bubble this far inside the window
+  const TAIL_INSET = 18;    // keep the tail this far from the bubble's corners
+  const BACK_ABOVE = 24;    // return above Jell-E once there's this much room to spare
+  const SIDES = ['above', 'right', 'left', 'below'];
+  const FADE_MS = 400;      // (matches the fade-out in css/style.css, plus a little)
+
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+  /** How long a finished reply stays up, in ms. */
+  const linger = (text) => Math.min(3500 + 55 * text.length, 25000);
+
+  class Speech {
+    constructor(el) {
+      this.el = el;
+      this.textEl = el.querySelector('.speech__text');
+      this.text = '';
+      this.shown = false;
+      this.hideAt = Infinity;  // performance.now() when it starts to fade out
+      this.fadeUntil = 0;      // ...and when it's gone (keep placing it until then)
+      this.side = 'above';
+      this.placed = '';        // last transform, to skip redundant style writes
+    }
+
+    /** An event from desktop/chat.js: { type: 'thinking' | 'text' | 'done' | 'error', text }. */
+    handle(event) {
+      const now = performance.now();
+      switch (event.type) {
+        case 'thinking':
+          this.text = '';
+          this._show('thinking');
+          this.hideAt = Infinity;
+          break;
+        case 'text':
+          this.text += event.text;
+          this._show('talking');
+          this.hideAt = Infinity;
+          break;
+        case 'done':
+          if (this.text.trim()) this.hideAt = now + linger(this.text);
+          else this._hide(now); // (nothing was said)
+          break;
+        case 'error':
+          this.text = event.text;
+          this._show('error');
+          this.hideAt = now + linger(this.text) + 2000;
+          break;
+      }
+    }
+
+    /** Call every frame. Returns true while the bubble is on screen (then place() it). */
+    update(now) {
+      if (this.shown && now >= this.hideAt) this._hide(now);
+      return this.shown || now < this.fadeUntil;
+    }
+
+    /**
+     * Puts the bubble next to Jell-E. `blob` is Jell-E's silhouette in CSS
+     * pixels: { left, top, right, bottom } plus its centre { x, y }. While
+     * `chatting`, the chat box is below Jell-E, so the bubble keeps out of there.
+     */
+    place(blob, chatting) {
+      const w = this.el.offsetWidth;
+      const h = this.el.offsetHeight;
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const clampX = (x) => clamp(x, MARGIN, W - MARGIN - w);
+      const clampY = (y) => clamp(y, MARGIN, H - MARGIN - h);
+
+      const spot = (side) => {
+        switch (side) {
+          case 'above': return [clampX(blob.x - w / 2), blob.top - GAP - h];
+          case 'below': return [clampX(blob.x - w / 2), blob.bottom + GAP];
+          case 'right': return [blob.right + GAP, clampY(blob.y - h / 2)];
+          default:      return [blob.left - GAP - w, clampY(blob.y - h / 2)];
+        }
+      };
+      const fits = (side, spare = 0) => {
+        if (side === 'below' && chatting) return false;
+        const [x, y] = spot(side);
+        return x >= MARGIN + spare && y >= MARGIN + spare &&
+               x + w <= W - MARGIN - spare && y + h <= H - MARGIN - spare;
+      };
+
+      // Above if possible; otherwise stay put while it still fits (no flip-flopping).
+      if (fits('above', this.side === 'above' ? 0 : BACK_ABOVE)) this.side = 'above';
+      else if (!fits(this.side)) this.side = SIDES.find((s) => fits(s)) || 'above';
+
+      let [x, y] = spot(this.side);
+      x = Math.round(clampX(x));
+      y = Math.round(clampY(y));
+      const vertical = this.side === 'above' || this.side === 'below';
+      const tail = vertical
+        ? clamp(blob.x - x, TAIL_INSET, w - TAIL_INSET)
+        : clamp(blob.y - y, TAIL_INSET, h - TAIL_INSET);
+
+      const placed = `${x},${y},${Math.round(tail)},${this.side}`;
+      if (placed === this.placed) return;
+      this.placed = placed;
+      this.el.dataset.side = this.side;
+      this.el.style.setProperty('--tail', `${Math.round(tail)}px`);
+      this.el.style.transform = `translate(${x}px, ${y}px)`;
+    }
+
+    _show(mode) {
+      this.el.dataset.mode = mode;
+      const t = this.textEl;
+      t.textContent = this.text.replace(/^\s+/, '');
+      // Long replies: keep the newest words in view, fading out the top.
+      t.scrollTop = t.scrollHeight;
+      t.classList.toggle('is-clipped', t.scrollHeight > t.clientHeight + 1);
+      if (!this.shown) {
+        this.shown = true;
+        this.el.classList.add('is-shown');
+      }
+    }
+
+    _hide(now) {
+      this.shown = false;
+      this.hideAt = Infinity;
+      this.fadeUntil = now + FADE_MS;
+      this.el.classList.remove('is-shown');
+    }
+  }
+
+  J.Speech = Speech;
+})(window.JellE = window.JellE || {});

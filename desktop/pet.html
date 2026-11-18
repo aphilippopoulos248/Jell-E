@@ -8,8 +8,14 @@
 <body>
   <canvas id="scene" aria-label="Jell-E, a glossy jelly blob that follows your cursor"></canvas>
 
-  <!-- The same scripts as index.html. main.js sees window.jelleDesktop
-       (from desktop/preload.js) and runs as a desktop pet. -->
+  <!-- What Jell-E says when you talk to it (js/ui/speech.js) -->
+  <div id="speech" class="speech" aria-live="polite">
+    <div class="speech__dots" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="speech__text"></div>
+  </div>
+
+  <!-- The same scripts as index.html, plus the speech bubble. main.js sees
+       window.jelleDesktop (from desktop/preload.js) and runs as a desktop pet. -->
   <script src="../js/config.js"></script>
 
   <script src="../js/core/gl.js"></script>
@@ -25,6 +31,7 @@
   <script src="../js/shaders/post.js"></script>
 
   <script src="../js/render/renderer.js"></script>
+  <script src="../js/ui/speech.js"></script>
   <script src="../js/main.js"></script>
 </body>
 </html>
