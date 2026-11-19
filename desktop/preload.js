@@ -40,15 +40,17 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
   // ---- doing things (desktop/tasks.js) ----
 
   /**
-   * A task starts ({ type: 'start', id, target }: send a bud to `target`, the
-   * app's icon as { x, y, size } in CSS pixels, with `backdrop`, a picture of
-   * the desktop around it, { url, x, y, w, h }; or keep it close when target
-   * is null. Answer with taskArrived once it's there) or is over
-   * ({ type: 'done', id, ok }: bring the bud home).
+   * A task starts ({ type: 'start', id, target }: go over and send a bud to
+   * `target`, an app's icon or a button, as { x, y, size } in CSS pixels,
+   * with `onDesktop` (true: an icon, the bud hides behind windows; false: a
+   * button in an app) and `backdrop`, a picture of what's around it,
+   * { url, x, y, w, h }; or keep it close when target is null. Answer with
+   * taskArrived once it's there) or is over ({ type: 'done', id, ok }: the
+   * bud presses down and comes home).
    */
   onTask: (listener) => ipcRenderer.on('jelle:task', (_event, task) => listener(task)),
 
-  /** A task's bud has landed: the app can be started. */
+  /** A task's bud has landed: the app can be started, or the button pressed. */
   taskArrived: (id) => ipcRenderer.send('jelle:task-arrived', id),
 
   /**
@@ -58,10 +60,10 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
   onCovers: (listener) => ipcRenderer.on('jelle:covers', (_event, covers) => listener(covers)),
 
   /**
-   * Jell-E using the computer (desktop/hands.js): { active: true } it starts
-   * (a bud rides on the cursor, Jell-E stays put and can't be clicked),
-   * { act: tool } it just clicked / typed / scrolled (the bud taps),
-   * { active: false } it's done.
+   * Jell-E using the computer (desktop/hands.js; the buds on the buttons it
+   * presses come through onTask): { active: true } it starts (Jell-E can't
+   * be clicked), { act: tool } it just pressed keys (Jell-E squishes),
+   * { active: false } it's done (it goes back to its spot).
    */
   onAgent: (listener) => ipcRenderer.on('jelle:agent', (_event, state) => listener(state)),
 
@@ -74,6 +76,25 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
    * cursor and stay there.
    */
   onGo: (listener) => ipcRenderer.on('jelle:go', (_event, order) => listener(order)),
+
+  // ---- moving between screens (desktop/screens.js) ----
+
+  /**
+   * Go to another screen: { id, side, from, to, toward }. Travel off this
+   * window's `side` ('left', 'right', 'top' or 'bottom') through the part of
+   * it from `from` to `to` (CSS px), heading for `toward`; once off the
+   * screen, answer with crossed.
+   */
+  onCross: (listener) => ipcRenderer.on('jelle:cross', (_event, cross) => listener(cross)),
+
+  /** Off the screen, having left by `exit` (a point on the edge, CSS px): the window can move over. */
+  crossed: (id, exit) => ipcRenderer.send('jelle:crossed', { id, exit }),
+
+  /**
+   * The window has moved to the other screen ({ id, side, at, size }, size
+   * being its new size in CSS px): come in by its `side` at `at`.
+   */
+  onEnter: (listener) => ipcRenderer.on('jelle:enter', (_event, enter) => listener(enter)),
 
   // ---- changing shape (desktop/morph.js) ----
 

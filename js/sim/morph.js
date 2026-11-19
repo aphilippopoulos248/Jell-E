@@ -284,6 +284,12 @@
       if (this.state === 'on') this.state = 'out';
     }
 
+    /** Jell-E was moved by (dx, dy) at once (Creature#shift): the shape comes along. */
+    shift(dx, dy) {
+      this.x += dx;
+      this.y += dy;
+    }
+
     /** A jiggle (clicks, talking...: see Creature#poke). */
     poke(strength = 1) {
       if (this.state === 'off') return;

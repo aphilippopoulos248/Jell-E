@@ -11,8 +11,8 @@
  * Because the window never sees the mouse, the page (desktop/pet.html, the
  * same code as index.html) asks for the cursor position every frame: Jell-E
  * watches it. Jell-E sits in its spot and only follows the cursor around when
- * asked to (desktop/go.js); then, if the cursor moves to another monitor,
- * the window follows it there.
+ * asked to (desktop/go.js). The window covers one monitor; to get to another
+ * one, Jell-E travels across the edge between them (desktop/screens.js).
  *
  * A tray icon lets you hide Jell-E, talk to it, have it follow the cursor or quit.
  *
@@ -41,6 +41,7 @@
 const { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, screen } = require('electron');
 const path = require('path');
 const { trayIcon } = require('./icon');
+const { Screens } = require('./screens');
 
 const CHAT_HOTKEY = 'Alt+J';                 // opens the chat box from anywhere
 const STOP_HOTKEY = 'Alt+Shift+J';           // stops whatever Jell-E is doing
@@ -53,7 +54,7 @@ let chat = null;
 let helper = null; // Jell-E's eyes on the desktop (desktop/desktop-helper.js)
 let hands = null;  // Jell-E using the computer (desktop/hands.js)
 let go = null;     // where Jell-E goes (desktop/go.js)
-let displayId = null;
+let screens = null; // which screen it's on, and getting to the others (desktop/screens.js)
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
@@ -94,16 +95,16 @@ function start() {
   const { Hands } = require('./hands');
   const { MORPH_TOOL, Morpher } = require('./morph');
   helper = new DesktopHelper();
-  hands = new Hands(new WindowsMcp(), new Tasks(helper, win), () => [win, promptWin]);
+  const crossTo = (display, toward) => screens.crossTo(display, toward);
+  hands = new Hands(new WindowsMcp(), new Tasks(helper, win, { crossTo }), () => [win, promptWin]);
   const { GO_TOOL, Go } = require('./go');
   const morpher = new Morpher(() => win);
   go = new Go(() => win, {
+    // "come here": over to the cursor's screen, which is where its spot is now
     toCursorScreen: () => {
-      const display = cursorDisplay();
-      if (display.id === displayId) return;
-      closeChat();
-      fitToDisplay(display);
+      screens.crossTo(cursorDisplay(), screen.getCursorScreenPoint()).then(() => screens.settle());
     },
+    settled: () => screens.settle(),
     changed: () => updateTrayMenu(),
   });
   // Changing shape and moving around are Jell-E's own; the rest is Windows-MCP.
@@ -115,6 +116,7 @@ function start() {
     onTurnEnd: () => {
       hands.end();
       updateTrayMenu();
+      goHome();
     },
   });
   updateTrayMenu(); // (now with "Follow the cursor")
@@ -131,39 +133,24 @@ function start() {
   });
 
   // resolution, scaling or taskbar changed, or a monitor came or went
-  screen.on('display-metrics-changed', () => fitToDisplay(cursorDisplay()));
-  screen.on('display-added', () => fitToDisplay(cursorDisplay()));
-  screen.on('display-removed', () => fitToDisplay(cursorDisplay()));
+  screen.on('display-metrics-changed', () => screens.refit());
+  screen.on('display-added', () => screens.refit());
+  screen.on('display-removed', () => screens.refit());
 }
 
 function cursorDisplay() {
   return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 }
 
-function fitToDisplay(display) {
-  displayId = display.id;
-  win.setBounds(display.workArea);
-  notQuiteRectangular(display.workArea);
-}
-
-/**
- * Chrome (and apps built on it) stop drawing a window they think is hidden
- * behind other windows. While the cursor is over Jell-E, the pet's window
- * takes clicks, so to them it looks like a solid window covering the whole
- * screen: a window that opens then stays black until you move it. They
- * ignore windows that aren't plain rectangles, so this one leaves out the
- * single pixel in its bottom-right corner.
- */
-function notQuiteRectangular({ width, height }) {
-  win.setShape([
-    { x: 0, y: 0, width, height: height - 1 },
-    { x: 0, y: height - 1, width: width - 1, height: 1 },
-  ]);
+/** Done doing things: back to the screen its spot is on (unless it's following the cursor around). */
+function goHome() {
+  if (go.following || screens.home.id === screens.displayId) return;
+  const area = screens.home.workArea;
+  screens.crossTo(screens.home, { x: area.x + area.width / 2, y: area.y + area.height / 2 });
 }
 
 function createWindow() {
   const display = cursorDisplay();
-  displayId = display.id;
 
   win = new BrowserWindow({
     ...display.workArea,
@@ -188,7 +175,8 @@ function createWindow() {
 
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setIgnoreMouseEvents(true);
-  notQuiteRectangular(display.workArea);
+  screens = new Screens(win, { beforeMove: () => closeChat() });
+  screens.fit(display);
   win.loadFile(path.join(__dirname, 'pet.html'));
   win.once('ready-to-show', () => win.showInactive());
 }
@@ -223,12 +211,11 @@ function createPromptWindow() {
 
 ipcMain.on('jelle:cursor', (event) => {
   const p = screen.getCursorScreenPoint();
-  const display = screen.getDisplayNearestPoint(p);
-  // Jell-E goes to the cursor's screen when it's following the cursor, and
-  // when it's using the computer (where its hand is); otherwise it stays put.
-  if (display.id !== displayId && ((go && go.following) || (hands && hands.working))) {
-    closeChat(); // (it would be left behind on the other screen)
-    fitToDisplay(display);
+  // Following the cursor onto another screen, Jell-E travels over there.
+  // (Using the computer, it goes over before each task: desktop/tasks.js.)
+  if (go && go.following && !screens.busy) {
+    const display = screen.getDisplayNearestPoint(p);
+    if (display.id !== screens.displayId) screens.crossTo(display, p);
   }
   const b = win.getContentBounds();
   event.returnValue = { x: p.x - b.x, y: p.y - b.y };

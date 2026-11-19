@@ -72,6 +72,12 @@
       this.peekY = 0;
     }
 
+    /** The blob was moved by (dx, dy) at once (Creature#shift): the face comes along. */
+    shift(dx, dy) {
+      this.x += dx;
+      this.y += dy;
+    }
+
     /** Click: a big happy cheer. */
     cheer() {
       this.cheerT = 0.9;

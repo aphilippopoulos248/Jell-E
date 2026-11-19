@@ -59,7 +59,8 @@
           v.canvas.style.display = '';
         }
         // On its way to an icon it's on the desktop: hidden behind windows,
-        // and the desktop shows through it. (The hand works in front of them.)
+        // and the desktop shows through it. (A bud on a button in an app is
+        // in front of them.)
         const extra = this.extra;
         extra.hide = buds.hideData;
         extra.hideCount = bud.onDesktop ? buds.hideCount : 0;

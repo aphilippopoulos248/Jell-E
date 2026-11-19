@@ -55,10 +55,15 @@ terminal, which is handy for seeing its logs while working on it.)
 - It only **follows your cursor** when you ask it to ("follow me"), or tick
   *Follow the cursor* in the tray menu. Then it keeps a little distance: it
   stays put while your cursor is nearby and trails behind it when you move
-  further away, so it never covers what you're pointing at. It follows your
-  cursor onto other monitors too. "Stay" or "stop following me" stops it.
+  further away, so it never covers what you're pointing at. "Stay" or "stop
+  following me" stops it.
 - You can also ask it to **come here** (to your cursor) or to go somewhere,
   like "go to the top left corner". Wherever it goes becomes its spot.
+- **More than one monitor**: Jell-E travels between them. It glides to the
+  edge your monitors share, slips off it and comes in from the matching edge
+  on the other one, at the same height. It does that when it follows your
+  cursor over, comes to you there, or has something to do there, and it goes
+  back to the monitor its spot is on afterwards.
 - Clicks go straight through to whatever is underneath, except right on
   Jell-E: **click it** for a cheer. It never takes the keyboard focus.
 - Its **tray icon** (a little blue blob by the clock; it may be hidden under
@@ -129,15 +134,22 @@ downloads Windows-MCP and the Python it runs on, which takes a minute or two;
 after that it starts in a few seconds (Jell-E starts it when you open the
 chat box).
 
-- Jell-E **goes over to the job**. When it starts working it glides over
-  near the cursor, and a little piece of it, its **hand**, splits off and
-  rides on the mouse cursor, pressing down with every click and keystroke.
-  Jell-E stays near its hand, narrows its eyes and watches it. When it's
-  done, the hand flies home, melts back in, and Jell-E goes back to its spot.
+- Jell-E **goes over to every button it presses**. Before each click (and
+  before typing into a field, scrolling or moving the mouse somewhere), it
+  glides over to the spot, and a little piece of it hops onto the button.
+  Then the button is pressed, the piece squishes down and flies home, and
+  Jell-E narrows its eyes and watches it. Nothing rides on your cursor.
+  Closing a window with Alt+F4 sends a piece to the window's close button
+  the same way; other keys (shortcuts) just make Jell-E squish. If the
+  button is on another monitor, Jell-E travels over there first. When the
+  job's done, Jell-E goes back to its spot.
 - When it opens an app that has an icon on your desktop you can see, it
   glides over to the icon first and then a piece of it hops onto the icon.
-  That piece is like a **glass bead** (you see the icon through it) and lives
-  **on the desktop**: windows in front of the desktop hide it.
+- Those pieces are like **glass beads**: you see the button or icon through
+  them. A piece on a desktop icon lives **on the desktop**, so windows in
+  front of the desktop hide it.
+- Going over first makes each click take a moment longer (about a second or
+  two, depending on how far Jell-E has to go).
 - Jell-E says what it's doing in its speech bubble, and what it did when it's
   done.
 - **Stop it** at any time with **Alt+Shift+J**, from the tray menu, or by
@@ -173,12 +185,16 @@ How it works: the app (`desktop/windows-mcp.js`) runs Windows-MCP with uv
 and talks to it as an MCP client over stdio. Its tools go to Claude with each
 message (`desktop/chat.js`), and Claude's calls come back through
 `desktop/hands.js`, which runs them one at a time and tells the page when
-Jell-E starts and stops working and when it clicks. The hand simply follows
-the cursor, which Windows-MCP moves to wherever it clicks. When Claude opens
-an app, `desktop/tasks.js` first sends a bud to its desktop icon, using a
-small PowerShell helper (`desktop/desktop-helper.ps1`) that asks the Windows
-Shell where the desktop's icons are, checks whether a window covers them, and
-takes a picture of the desktop around the icon for the bud to refract.
+Jell-E starts and stops working. Before a click (or typing, scrolling or
+moving the mouse), it works out where that is: the call's coordinates, or,
+for an element picked by its label in the Snapshot, by asking Windows-MCP to
+hover over it (a click with no clicks), which answers with where it is.
+Then `desktop/tasks.js` sends a bud there, and only once it has landed does
+the click happen. When Claude opens an app, `desktop/tasks.js` sends a bud
+to its desktop icon the same way. Both use a small PowerShell helper
+(`desktop/desktop-helper.ps1`) that asks the Windows Shell where the
+desktop's icons are, checks whether a window covers them, and takes a picture
+of what's around the icon or button for the bud to refract.
 
 One more detail: Chrome (and apps built on it) stop drawing a window they
 think is hidden behind others. While your cursor is over Jell-E, its window
@@ -208,11 +224,12 @@ Jell-E/
 │   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
 │   ├── pet.html            page for the overlay: the same scripts as index.html
 │   ├── chat.js             Jell-E's voice: talks to Claude, streams the replies, runs its tool calls
-│   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, the hand, stopping
+│   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, buds on the buttons it presses, stopping
 │   ├── windows-mcp.js      runs Windows-MCP (with uv) and talks to it as an MCP client
 │   ├── morph.js            the Morph tool: Claude draws a shape for Jell-E to turn into
 │   ├── go.js               the Go tool: following the cursor, staying, going somewhere
-│   ├── tasks.js            sends a bud to an app's desktop icon when Jell-E opens it
+│   ├── screens.js          which monitor Jell-E is on, and travelling between them
+│   ├── tasks.js            sends a bud to an app's desktop icon, or a button, before Jell-E uses it
 │   ├── desktop-helper.js   runs desktop-helper.ps1 and talks to it
 │   ├── desktop-helper.ps1  desktop icons and windows: where they are, pictures of the desktop, opening apps via Explorer
 │   ├── prompt.html         the chat box that pops up under Jell-E
@@ -366,8 +383,7 @@ Everything lives in `js/config.js`. Some fun ones:
 | `pet.home` | desktop pet: its spot to begin with (`[1, -1]` = bottom-right corner) |
 | `pet.leash` | desktop pet, following the cursor: how far the cursor can get before it follows (it rests this far away) |
 | `pet.travelSpeed` | desktop pet: how fast it glides somewhere |
-| `pet.taskReach` | desktop pet: how close it goes to an app's icon before a bud hops the rest of the way |
-| `pet.workLeash` | desktop pet: how close it stays to its hand while it uses the computer |
+| `pet.taskReach` | desktop pet: how close it goes to an app's icon or a button before a bud hops the rest of the way |
 | `pet.opacity` | desktop pet: below 1 the desktop shows faintly through the jelly |
 | `pet.shadow` | desktop pet: how dark its shadow on the desktop is |
 | `pet.maxFps` / `pet.restFps` | desktop pet: frame rate caps while moving / resting (lower = less GPU) |

@@ -20,11 +20,11 @@
  * it, from a picture of the desktop the app takes (target.backdrop; `see`
  * says how much shows).
  *
- * While Jell-E uses the computer (desktop/hands.js), one bud is its hand
- * (startHand): it rides on the cursor, which the computer-using tools move
- * around, taps with every click and keystroke (tap), and goes home when the
- * job is done (endHand). It works in apps, in front of their windows.
- *   Phases: grow -> hand -> return -> melt.
+ * Using the computer (desktop/hands.js), Jell-E does the same for every
+ * button it presses (and every spot it clicks, types or scrolls at): it goes
+ * over, and a bud hops onto the button, presses it and comes home. Those
+ * buds work in apps, in front of their windows (target.onDesktop is false),
+ * and show the button through themselves, from a picture of the screen.
  *
  * Phases: grow (bulging out) -> fly -> work (on the icon) -> return -> melt,
  *         or  grow -> hold (at Jell-E's side) -> melt.
@@ -69,9 +69,6 @@
       // The windows in front of the desktop (vec4s: min x, min y, max x, max y).
       this.hideData = new Float32Array(J.shaders.MAX_HIDE * 4);
       this.hideCount = 0;
-      this.hand = null;            // the bud riding on the cursor, while Jell-E uses the computer
-      this.pointer = { x: 0, y: 0 }; // where the cursor is (world units)
-      this.handCount = 0;
       // Called with the bud: it has landed (start the app) / it starts melting
       // back in / it's home and gone.
       this.onArrive = null;
@@ -87,37 +84,17 @@
     }
 
     /**
-     * A task starts: send a bud to `target` ({ x, y, size }: the icon's centre
-     * and width in world units, and maybe `backdrop`, a picture of the desktop
-     * around it: { image, x0, y0, x1, y1 }), or keep it at Jell-E's side if
-     * that's null.
+     * A task starts: send a bud to `target` ({ x, y, size }: the icon's or
+     * button's centre and width in world units; `onDesktop`: false for a
+     * button in an app, in front of the windows; and maybe `backdrop`, a
+     * picture of what's around it: { image, x0, y0, x1, y1 }), or keep it at
+     * Jell-E's side if that's null.
      */
     start(id, target, cr) {
       if (this.list.some((b) => b.id === id)) return;
       // Buds that stay close sit at Jell-E's right, further round for each one.
-      const close = this.list.filter((b) => !b.target && !b.hand).length;
+      const close = this.list.filter((b) => !b.target).length;
       this._make(id, target, cr, 0.3 - 0.85 * close);
-    }
-
-    /** Jell-E starts using the computer: a bud grows out toward the cursor and rides on it. */
-    startHand(cr) {
-      const h = this.hand;
-      if (h && h.phase !== 'return' && h.phase !== 'melt') return;
-      this.hand = this._make(`hand-${++this.handCount}`, null, cr, 0);
-      this.hand.hand = true;
-    }
-
-    /** Jell-E is done using the computer: its hand comes home. */
-    endHand() {
-      if (this.hand) this.hand.done = true;
-      this.hand = null;
-    }
-
-    /** The hand just clicked, typed or scrolled: it presses down. */
-    tap() {
-      if (!this.hand) return;
-      this.hand.press = 1;
-      this.hand.spreadVel += 4;
     }
 
     _make(id, target, cr, angle) {
@@ -125,9 +102,8 @@
       const a = angle;
       const b = {
         id,
-        hand: false,          // the bud riding on the cursor (startHand)
-        onDesktop: !!target,  // lives on the desktop: hidden behind windows (setCovers)
-        press: 0,             // the hand pressing down (tap), 1 -> 0
+        onDesktop: !!target && target.onDesktop !== false, // lives on the desktop: hidden behind windows (setCovers)
+        press: 0,             // pressing down when its task is done (the button's been pressed), 1 -> 0
         target: target && {
           x: target.x,
           y: target.y,
@@ -176,12 +152,16 @@
       return b;
     }
 
-    /** The task is over: bring the bud home. */
+    /** The task is over (the button's been pressed, the app has opened): it presses down, then comes home. */
     finish(id, ok) {
       const b = this.list.find((bud) => bud.id === id);
       if (!b) return;
       b.done = true;
       b.ok = !!ok;
+      if (b.phase === 'work') {
+        b.press = 1;
+        b.spreadVel += 4;
+      }
     }
 
     /** Is anything going on? */
@@ -189,19 +169,9 @@
       return this.list.length > 0;
     }
 
-    /** Are any buds out doing tasks (not counting the hand)? */
-    tasksOut() {
-      return this.list.some((b) => !b.hand);
-    }
-
-    /** `pointer` is where the cursor is (world units): the hand rides on it. */
-    update(dt, cr, pointer = null) {
+    update(dt, cr) {
       if (dt <= 0) return;
       const c = this.cfg;
-      if (pointer) {
-        this.pointer.x = pointer.x;
-        this.pointer.y = pointer.y;
-      }
       for (const b of this.list) {
         b.t += dt;
         b.age += dt;
@@ -212,7 +182,6 @@
         switch (b.phase) {
           case 'grow': {
             if (b.target) this._aim(b, cr, b.target.x, b.target.y);
-            else if (b.hand) this._aim(b, cr, this.pointer.x, this.pointer.y);
             // From inside Jell-E out to just past its edge, where the goo still holds it.
             const e = smooth(clamp(b.t / c.growTime, 0, 1));
             const R = edge(cr, b.dirX, b.dirY);
@@ -221,27 +190,12 @@
             b.y = cr.cy + b.dirY * out;
             b.r = c.radius * (0.4 + 0.6 * e);
             if (b.t >= c.growTime) {
-              if (b.hand) {
-                this._enter(b, 'hand');
-              } else if (b.target) {
+              if (b.target) {
                 this._fly(b, b.target.x, b.target.y, 'fly');
               } else {
                 this._enter(b, 'hold');
                 if (this.onArrive) this.onArrive(b);
               }
-            }
-            break;
-          }
-
-          case 'hand': {
-            // Rides on the cursor (springing after it), pressing down when it taps.
-            const k = 1 - Math.exp(-14 * dt);
-            b.x += (this.pointer.x - b.x) * k;
-            b.y += (this.pointer.y - b.y) * k;
-            b.r = c.handRadius * (1 - 0.3 * b.press);
-            if (b.done) {
-              b.lift = b.r;
-              this._fly(b, cr.cx, cr.cy, 'return');
             }
             break;
           }
@@ -261,7 +215,8 @@
 
           case 'work': {
             // Spreads out over the icon (overshooting a little), then churns.
-            b.rVel += ((b.target.r - b.r) * 150 - b.rVel * 9) * dt;
+            // (It squashes down as it presses the button.)
+            b.rVel += ((b.target.r * (1 - 0.3 * b.press) - b.r) * 150 - b.rVel * 9) * dt;
             b.r += b.rVel * dt;
             b.x = b.target.x + 0.0015 * Math.sin(b.age * 5.3);
             b.y = b.target.y + 0.0015 * Math.sin(b.age * 4.1 + 1);
@@ -424,8 +379,7 @@
       switch (b.phase) {
         case 'fly': return lerp(goo, own, smooth(clamp(b.t / b.dur / 0.45, 0, 1)));
         case 'return': return lerp(own, goo, smooth(clamp((b.t / b.dur - 0.55) / 0.45, 0, 1)));
-        case 'work':
-        case 'hand': return own;
+        case 'work': return own;
         default: return goo;
       }
     }
@@ -433,7 +387,7 @@
     /** Writes the bud's spheres into `out` from slot `k` on; returns the next free slot. */
     _shape(b, out, k) {
       if (b.r < 0.002) return k;
-      const working = b.phase === 'work' || b.phase === 'hold' || b.phase === 'hand';
+      const working = b.phase === 'work' || b.phase === 'hold';
       const blend = Math.max(this._goo(b), 1e-4);
       const pulse = working ? 1 + 0.045 * Math.sin(b.age * 6.5) : 1;
       const rc = b.r * pulse;

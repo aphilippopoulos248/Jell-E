@@ -117,17 +117,26 @@
   // pointing at: it stays put while the cursor is within `leash`, and is
   // towed along behind it, as if on a lead, when it goes further.
   //
-  // To do a task at a desktop icon it glides over to the icon first, stops a
-  // little way off and sends a bud the rest of the way (js/sim/buds.js).
-  // Using the computer, it goes over near the cursor before its hand splits
-  // off, and stays near its hand. When it's all done, it goes back to its spot.
+  // To do a task at a desktop icon, or press a button while it uses the
+  // computer, it glides over to it first, stops a little way off and sends a
+  // bud the rest of the way (js/sim/buds.js). Between tasks it stays where it
+  // is, and when it's all done it goes back to its spot.
   const lead = { x: 0, y: 0, vx: 0, vy: 0 }; // where Jell-E is headed right now (world units)
   let home = { spot: cfg.pet.home }; // its spot: { spot: [-1..1, -1..1] } (a place on the screen), { x, y } or { cursor: true }
   let placed = false;   // (it starts out at home)
   let following = false;
   let towing = false;   // following, and caught up with the cursor: towed along directly
-  const trips = [];     // icon tasks to go to, in turn: { id, target, since, x, y }
+  const trips = [];     // tasks to go to (icons, buttons), in turn: { id, target, since, x, y }
   let parked = null;    // where it waits while a bud is out on a task: { x, y }
+
+  // Going to another screen (desktop/screens.js): the window covers just one,
+  // so Jell-E travels off this one's edge facing the other, the window moves
+  // over, and it comes in by the matching edge there. No jumping.
+  const OUTSIDE = 0.5;  // how far past the edge (world units) it heads, and comes in from
+  const NORMALS = { left: [-1, 0], right: [1, 0], top: [0, 1], bottom: [0, -1] }; // (out of the window; +y is up)
+  let crossing = null;  // on its way off this screen: { id, side, exit, out, gone }
+  let entering = null;  // the window has moved: come in ({ id, side, at, size, since }, see enter())
+  let comingIn = false; // just come in: still gliding in from past the edge
 
   /** How far from the middle of the screen Jell-E's centre may go: [x, y] (world units). */
   function reach() {
@@ -156,7 +165,7 @@
     return home.spot ? { x: home.spot[0] * hx, y: home.spot[1] * hy } : onScreen(home.x, home.y);
   }
 
-  /** Where to stop to do a task at an icon (world units): `taskReach` short of it, coming from where Jell-E is. */
+  /** Where to stop to do a task at an icon or button (world units): `taskReach` short of it, coming from where Jell-E is. */
   function taskSpot(icon) {
     const p = cfg.pet;
     const dx = lead.x - icon.x;
@@ -199,9 +208,9 @@
       Object.assign(lead, homePoint());
       placed = true;
     }
-    if (parked && !trips.length && !buds.tasksOut()) parked = null; // (its buds are home)
+    if (parked && !trips.length && !buds.busy()) parked = null; // (its buds are home)
 
-    // A task at an icon: go there, then send a bud the rest of the way.
+    // A task at an icon or button: go there, then send a bud the rest of the way.
     const trip = trips[0];
     if (trip && !chatting) {
       if (trip.x === undefined) Object.assign(trip, taskSpot(trip.target));
@@ -220,7 +229,10 @@
     if (chatting) goal = null;
     else if (trips.length) goal = trips[0];
     else if (parked) goal = parked;
-    else if (working) goal = nearCursor(p.workLeash); // (near its hand)
+    else if (crossing) {
+      goal = crossing.gone ? null : crossing.out; // (off the edge, then it waits for the window to move)
+      if (following) speed = p.followSpeed;
+    } else if (working) goal = null; // (between tasks: it stays where it is)
     else if (following) {
       goal = nearCursor(p.leash);
       speed = p.followSpeed; // (catching up)
@@ -237,10 +249,85 @@
     } else {
       lead.vx = lead.vy = 0;
     }
-    Object.assign(lead, onScreen(lead.x, lead.y)); // (never off the screen)
+    // Never off the screen, except going to or coming from another one.
+    const inside = onScreen(lead.x, lead.y);
+    if (comingIn && inside.x === lead.x && inside.y === lead.y) comingIn = false;
+    if (!crossing && !comingIn) Object.assign(lead, inside);
 
     const [sx, sy] = sniff(t);
     return [lead.x + sx, lead.y + sy];
+  }
+
+  /** A point in the window, CSS px -> world units (in a window `w` x `h` CSS px). */
+  function cssToWorld(x, y, w = window.innerWidth, h = window.innerHeight) {
+    const k = h / zoom;
+    return { x: (x - w / 2) / k, y: (h / 2 - y) / k };
+  }
+
+  function worldToCss(x, y) {
+    const k = window.innerHeight / zoom;
+    return { x: window.innerWidth / 2 + x * k, y: window.innerHeight / 2 - y * k };
+  }
+
+  /**
+   * Off to another screen ({ id, side, from, to, toward } in CSS px, see
+   * desktop/screens.js): it leaves where the way from it to `toward`
+   * crosses the edge, kept inside the stretch of edge from `from` to `to`.
+   */
+  function startCrossing(c) {
+    const a = cssToWorld(c.from.x, c.from.y);
+    const b = cssToWorld(c.to.x, c.to.y);
+    const t = cssToWorld(c.toward.x, c.toward.y);
+    const vertical = c.side === 'left' || c.side === 'right';
+    const along = (q) => (vertical ? q.y : q.x);
+    const across = (q) => (vertical ? q.x : q.y);
+    const lo = Math.min(along(a), along(b));
+    const hi = Math.max(along(a), along(b));
+    const margin = Math.min(0.2, (hi - lo) / 2);
+    const d = across(t) - across(lead);
+    const s = Math.abs(d) > 1e-6 ? clamp((across(a) - across(lead)) / d, 0, 1) : 0;
+    const where = clamp(along(lead) + (along(t) - along(lead)) * s, lo + margin, hi - margin);
+    const exit = vertical ? { x: a.x, y: where } : { x: where, y: a.y };
+    const [nx, ny] = NORMALS[c.side];
+    crossing = { id: c.id, side: c.side, exit, out: { x: exit.x + nx * OUTSIDE, y: exit.y + ny * OUTSIDE }, gone: false };
+    towing = false;
+  }
+
+  /** Crossing: once all of Jell-E is past the edge, it's off this screen and the window can move. */
+  function checkCrossing() {
+    if (!crossing || crossing.gone) return;
+    const s = creature.silhouetteBounds(sil);
+    const e = crossing.exit;
+    const m = 0.02;
+    const past = {
+      left: s[2] < e.x - m, right: s[0] > e.x + m, top: s[1] > e.y + m, bottom: s[3] < e.y - m,
+    }[crossing.side];
+    if (!past) return;
+    crossing.gone = true;
+    canvas.style.visibility = 'hidden'; // (any droplets left behind go with it)
+    desktop.crossed(crossing.id, worldToCss(e.x, e.y));
+  }
+
+  /** The window is on the other screen now: Jell-E (and everything of it) comes in from past the edge at `at`. */
+  function enter(c) {
+    const at = cssToWorld(c.at.x, c.at.y, c.size.w, c.size.h);
+    const [nx, ny] = NORMALS[c.side];
+    const x = at.x + nx * OUTSIDE * 0.6;
+    const y = at.y + ny * OUTSIDE * 0.6;
+    const dx = x - creature.cx;
+    const dy = y - creature.cy;
+    creature.shift(dx, dy);
+    droplets.shift(dx, dy);
+    face.shift(dx, dy);
+    morph.shift(dx, dy);
+    lead.x += dx; // (it keeps going the way it was: in)
+    lead.y += dy;
+    renderer.resetSwirl();
+    canvas.style.visibility = '';
+    crossing = null;
+    entering = null;
+    comingIn = true;
+    towing = false;
   }
 
   // Is anything happening that needs the full frame rate?
@@ -343,12 +430,13 @@
 
   // Asked to open an app, Jell-E goes over to the app's desktop icon and
   // splits off a bud that hops onto it while the app opens, then comes home
-  // (js/sim/buds.js). Away from Jell-E the bud lives on the desktop: it hides
-  // behind windows. (No icon to see: the bud just stays at Jell-E's side.)
+  // (js/sim/buds.js). Away from Jell-E that bud lives on the desktop: it
+  // hides behind windows. (No icon to see: the bud just stays at Jell-E's
+  // side.) Pressing a button in an app is the same, with the bud in front.
   if (pet) {
     desktop.onTask((task) => {
       if (task.type === 'start') {
-        const target = task.target && iconToWorld(task.target);
+        const target = task.target && targetToWorld(task.target);
         if (!target) {
           buds.start(task.id, null, creature);
           return;
@@ -363,18 +451,17 @@
     });
     desktop.onCovers((covers) => buds.setCovers(covers.map(rectToWorld)));
 
-    // Using the computer (desktop/hands.js): Jell-E goes over near the
-    // cursor, and a bud splits off to ride on it as its hand, tapping with
-    // every click and keystroke (see startHand below). Jell-E stays near it.
+    // Using the computer (desktop/hands.js): each button it presses is a
+    // task like the icons above. Keys it presses (shortcuts, typing) give
+    // Jell-E itself a little squish.
     desktop.onAgent((state) => {
       if (state.active === true) {
         working = true;
         if (chatting) desktop.closeChat();
       } else if (state.active === false) {
         working = false;
-        buds.endHand();
       }
-      if (state.act) buds.tap();
+      if (state.act) creature.poke(0.15);
     });
 
     // Asked to follow the cursor, to stay, to come over or to go somewhere
@@ -388,6 +475,12 @@
       if (order.spot) home = { spot: order.spot };
       if (order.cursor) home = { cursor: true };
       if (chatting) desktop.closeChat();
+    });
+
+    // Going to another screen (desktop/screens.js; see startCrossing above).
+    desktop.onCross((c) => startCrossing(c));
+    desktop.onEnter((c) => {
+      entering = { ...c, since: time }; // (once the window has its new size: see frame())
     });
     buds.onArrive = (bud) => desktop.taskArrived(bud.id); // (now the app starts)
     buds.onMelt = () => creature.poke(0.35);
@@ -421,31 +514,25 @@
     morph.onBlob = () => creature.poke(0.45);
   }
 
-  /** Using the computer: once Jell-E is near the cursor, its hand splits off. */
-  function startHand() {
-    if (!working || buds.hand || trips.length) return;
-    if (Math.hypot(pointer.x - creature.cx, pointer.y - creature.cy) > cfg.pet.workLeash + 0.1) return;
-    buds.startHand(creature);
-    creature.poke(0.3);
-  }
-
   /**
-   * An icon's centre and width in CSS pixels -> world units, with its
-   * picture of the desktop around it (loaded as an image) if there is one.
+   * A task's target (an icon or a button): its centre and width in CSS
+   * pixels -> world units, with its picture of what's around it (loaded as
+   * an image) if there is one.
    */
-  function iconToWorld(icon) {
+  function targetToWorld(t) {
     const k = window.innerHeight / zoom;
     let backdrop = null;
-    if (icon.backdrop) {
+    if (t.backdrop) {
       const image = new Image();
-      image.src = icon.backdrop.url; // (a data: URL; the bud shows it once it has loaded)
-      const [x0, y0, x1, y1] = rectToWorld(icon.backdrop);
+      image.src = t.backdrop.url; // (a data: URL; the bud shows it once it has loaded)
+      const [x0, y0, x1, y1] = rectToWorld(t.backdrop);
       backdrop = { image, x0, y0, x1, y1 };
     }
     return {
-      x: (icon.x - window.innerWidth / 2) / k,
-      y: (window.innerHeight / 2 - icon.y) / k,
-      size: icon.size / k,
+      x: (t.x - window.innerWidth / 2) / k,
+      y: (window.innerHeight / 2 - t.y) / k,
+      size: t.size / k,
+      onDesktop: t.onDesktop !== false,
       backdrop,
     };
   }
@@ -496,12 +583,16 @@
       setTimeout(() => hud.classList.add('is-faded'), 2500);
     }
 
+    if (entering && ((Math.abs(window.innerWidth - entering.size.w) <= 2 && Math.abs(window.innerHeight - entering.size.h) <= 2) ||
+        time - entering.since > 0.4)) {
+      enter(entering); // (on the new screen: in it comes)
+    }
     const [tx, ty] = pet ? petTarget(time, dt) : target(time);
     creature.update(dt, tx, ty);
+    if (pet) checkCrossing();
     if (morph) morph.update(dt, creature);
     if (buds) {
-      startHand();
-      buds.update(dt, creature, pointer); // (the hand rides on the cursor)
+      buds.update(dt, creature);
       creature.sizeTarget = buds.bodySize(); // (a little smaller for each bud that's out)
     }
     droplets.update(dt, creature);

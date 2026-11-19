@@ -38,12 +38,15 @@ const GO_TOOL = {
 
 class Go {
   /**
-   * `window()` returns the pet's window; `toCursorScreen()` moves it to the
-   * screen the cursor is on; `changed()` is called when following turns on or off.
+   * `window()` returns the pet's window; `toCursorScreen()` takes Jell-E to
+   * the screen the cursor is on (and makes that its spot's screen);
+   * `settled()` says its spot is on the screen it's on now; `changed()` is
+   * called when following turns on or off.
    */
-  constructor(window, { toCursorScreen, changed }) {
+  constructor(window, { toCursorScreen = () => {}, settled = () => {}, changed = () => {} } = {}) {
     this.window = window;
     this.toCursorScreen = toCursorScreen;
+    this.settled = settled;
     this.changed = changed;
     this.following = false;
   }
@@ -51,6 +54,7 @@ class Go {
   /** Follow the cursor around, or stop and stay put (the tray menu). */
   setFollowing(on) {
     this.following = !!on;
+    if (!this.following) this.settled();
     this._send({ follow: this.following });
     this.changed();
   }
@@ -76,8 +80,11 @@ class Go {
       order.cursor = true;
       done.push("you're going over to the cursor, and you'll stay there");
     } else if (to) {
+      this.settled();
       order.spot = SPOTS[to];
       done.push(`you're going to the ${to.replace('-', ' ')} of the screen, and you'll stay there`);
+    } else if (follow === false) {
+      this.settled();
     }
     if (follow === true && to) done.push('(while you follow the cursor, you go wherever it goes)');
     if (typeof follow === 'boolean' && follow !== this.following) {

@@ -116,6 +116,24 @@
       if (this.morph) this.morph.poke(strength); // (a shape it's turned into jiggles too)
     }
 
+    /** Moves the whole blob by (dx, dy) at once, keeping its motion (desktop pet: onto another screen). */
+    shift(dx, dy) {
+      for (let i = 0; i < this.count; i++) {
+        this.x[i] += dx;
+        this.y[i] += dy;
+        this.ox[i] += dx;
+        this.oy[i] += dy;
+      }
+      for (const L of this.lobes) {
+        L.x += dx;
+        L.y += dy;
+        L.ax += dx;
+        L.ay += dy;
+      }
+      this.cx += dx;
+      this.cy += dy;
+    }
+
     update(dt, targetX, targetY) {
       this.accumulator += dt;
       let steps = 0;

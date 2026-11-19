@@ -32,6 +32,15 @@
         A picture of the desktop itself (wallpaper and icons, without the
         windows in front of it) in that rectangle: {"id":4,"png":"<base64>"}
 
+    {"id":8,"op":"active","ignorePid":123}
+        The foreground window (null if it's process ignorePid's, or
+        minimized): {"id":8,"window":{"x","y","w","h","closeX","closeY"}},
+        its visible frame and about where its close button is.
+
+    {"id":7,"op":"screen","x":0,"y":0,"w":120,"h":120}
+        A picture of what's on the screen in that rectangle, windows and all
+        (for a bud on a button): {"id":7,"png":"<base64>"}
+
     {"id":5,"op":"open","file":"C:\\...\\Discord.lnk","args":""}
         Opens it the way double-clicking it on the desktop would: Explorer
         itself starts it, so the app gets Explorer's environment and doesn't
@@ -72,6 +81,11 @@ public class JelleRect {
 public class JelleWindow {
   public long hwnd;
   public bool minimized;
+}
+
+public class JelleActive {
+  public int x, y, w, h;      // the visible frame
+  public int closeX, closeY;  // about where its close button is
 }
 
 public static class JelleDesktop {
@@ -407,6 +421,27 @@ public static class JelleDesktop {
     return GetForegroundWindow().ToInt64();
   }
 
+  /**
+   * The foreground window (unless it's one of process ignorePid's, or
+   * minimized): its visible frame and about where its close button is (the
+   * usual caption buttons are 46 x 32 at 100% scale, in the top-right corner).
+   */
+  public static JelleActive Active(uint ignorePid) {
+    IntPtr h = GetForegroundWindow();
+    if (h == IntPtr.Zero || IsIconic(h)) return null;
+    uint pid;
+    GetWindowThreadProcessId(h, out pid);
+    if (pid == ignorePid) return null;
+    RECT r = BoundsOf(h);
+    if (r.Right - r.Left < 50 || r.Bottom - r.Top < 30) return null;
+    uint dpi = GetDpiForWindow(h);
+    double s = (dpi == 0 ? 96 : dpi) / 96.0;
+    return new JelleActive {
+      x = r.Left, y = r.Top, w = r.Right - r.Left, h = r.Bottom - r.Top,
+      closeX = r.Right - (int)Math.Round(23 * s), closeY = r.Top + (int)Math.Round(16 * s),
+    };
+  }
+
   /** Restores a window if it's minimized and brings it to the front. Is it in front now? */
   public static bool BringUp(long hwnd) {
     IntPtr h = new IntPtr(hwnd);
@@ -457,6 +492,24 @@ public static class JelleDesktop {
       }
     }
   }
+
+  /**
+   * A PNG (base64) of what's on the screen in a rectangle, windows and all.
+   * (Windows that keep themselves out of screenshots, like Jell-E's while it
+   * works, aren't in it.)
+   */
+  public static string Screen(int x, int y, int w, int h) {
+    if (w <= 0 || h <= 0) return null;
+    using (var piece = new Bitmap(w, h, PixelFormat.Format32bppRgb)) {
+      using (var g = Graphics.FromImage(piece)) {
+        g.CopyFromScreen(x, y, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+      }
+      using (var png = new MemoryStream()) {
+        piece.Save(png, ImageFormat.Png);
+        return Convert.ToBase64String(png.ToArray());
+      }
+    }
+  }
 }
 '@
 
@@ -487,6 +540,14 @@ while ($true) {
       'capture' {
         $png = [JelleDesktop]::Capture([int]$req.x, [int]$req.y, [int]$req.w, [int]$req.h)
         if ($null -eq $png) { throw "couldn't get a picture of the desktop" }
+        $out = @{ id = $id; png = $png }
+      }
+      'active' {
+        $out = @{ id = $id; window = [JelleDesktop]::Active([uint32]$req.ignorePid) }
+      }
+      'screen' {
+        $png = [JelleDesktop]::Screen([int]$req.x, [int]$req.y, [int]$req.w, [int]$req.h)
+        if ($null -eq $png) { throw "couldn't get a picture of the screen" }
         $out = @{ id = $id; png = $png }
       }
       'show' {

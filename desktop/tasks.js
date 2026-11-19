@@ -1,6 +1,10 @@
 /*
- * Buds on the desktop (main process): when Jell-E opens an app
- * (desktop/hands.js), a bud of it goes and sits on the app's desktop icon.
+ * Buds (main process): when Jell-E opens an app (desktop/hands.js), a bud of
+ * it goes and sits on the app's desktop icon. And when it presses a button
+ * in an app (clicks, types or scrolls somewhere), a bud goes and sits on the
+ * button: visitPoint, the same steps but with a picture of the screen. (And
+ * visitClose: the close button of the window in front, for Alt+F4.) If it's
+ * on another screen, Jell-E first travels over there (desktop/screens.js).
  *
  *   1. Find the icon and whether you can see it (no window in front of it),
  *      via the desktop helper (desktop/desktop-helper.js), and take a picture
@@ -22,7 +26,8 @@
 const { screen } = require('electron');
 
 const ARRIVE_TIMEOUT = 8000; // ms to wait for Jell-E to get there and the bud to land before going ahead anyway
-const BACKDROP = 3;          // the picture of the desktop around an icon is this many icons wide
+const BACKDROP = 3;          // the picture around an icon or button is this many of them wide
+const BUTTON = 28;           // how big a button's bud is (CSS px across; it spreads out a bit wider)
 const COVERS_POLL = 200;     // ms between looks at where the windows are, while buds are out
 const COVERS_LINGER = 4000;  // ...and for this long after the last one is done (it's on its way home)
 const MAX_COVERS = 16;       // (see MAX_HIDE in js/shaders/fullscreen.js)
@@ -30,10 +35,15 @@ const MAX_COVERS = 16;       // (see MAX_HIDE in js/shaders/fullscreen.js)
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class Tasks {
-  /** `helper` is a DesktopHelper; `win` the pet's window. */
-  constructor(helper, win) {
+  /**
+   * `helper` is a DesktopHelper; `win` the pet's window; `crossTo(display,
+   * toward)` takes Jell-E over to another screen (desktop/main.js) and
+   * resolves once it's there.
+   */
+  constructor(helper, win, { crossTo = async () => {} } = {}) {
     this.helper = helper;
     this.win = win;
+    this.crossTo = crossTo;
     this.lastId = 0;
     this.landing = new Map(); // task id -> resolve, while its bud is on its way
     this.active = 0;          // buds out on the desktop
@@ -51,12 +61,39 @@ class Tasks {
   async visitIcon(name) {
     if (!this.win.isVisible()) return null;
     const answer = await this._ask('icon', { names: [name], ignorePid: process.pid });
-    const target = await this._target(answer && answer.icon);
-    if (!target) return null;
+    const icon = answer && answer.icon;
+    if (!icon || !icon.visible) return null;
+    const target = await this._target(icon.x, icon.y, icon.size, 'capture');
+    return target && this._visit({ ...target, onDesktop: true });
+  }
 
+  /**
+   * Sends a bud to the button (or whatever's there) at (x, y), in physical
+   * screen pixels like Windows-MCP's, and resolves once it has landed, with
+   * a function to call when the job is done. Resolves with null if that's
+   * not on Jell-E's screen.
+   */
+  async visitPoint(x, y) {
+    if (!this.win.isVisible()) return null;
+    const display = screen.getDisplayNearestPoint(screen.screenToDipPoint({ x, y }));
+    const target = await this._target(x, y, BUTTON * display.scaleFactor, 'screen'); // (physical pixels)
+    return target && this._visit({ ...target, onDesktop: false });
+  }
+
+  /** Sends a bud to the close button of the window in front (for Alt+F4), like visitPoint. */
+  async visitClose() {
+    if (!this.win.isVisible()) return null;
+    const answer = await this._ask('active', { ignorePid: process.pid });
+    const w = answer && answer.window;
+    return w ? this.visitPoint(w.closeX, w.closeY) : null;
+  }
+
+  async _visit(target) {
     const id = ++this.lastId;
-    this.active++;
-    this._watchCovers();
+    if (target.onDesktop) {
+      this.active++;
+      this._watchCovers();
+    }
     const landed = new Promise((resolve) => this.landing.set(id, resolve));
     this._send({ type: 'start', id, target });
     await Promise.race([landed, sleep(ARRIVE_TIMEOUT)]);
@@ -67,8 +104,10 @@ class Tasks {
       if (done) return;
       done = true;
       this._send({ type: 'done', id, ok: !!ok });
-      this.active--;
-      this.coversUntil = Date.now() + COVERS_LINGER;
+      if (target.onDesktop) {
+        this.active--;
+        this.coversUntil = Date.now() + COVERS_LINGER;
+      }
     };
   }
 
@@ -89,27 +128,32 @@ class Tasks {
   }
 
   /**
-   * Where the bud should go: { x, y, size } (the icon, in the pet window's
-   * CSS pixels) and a picture of the desktop around it ({ url, x, y, w, h }),
-   * or null if the icon isn't there to see.
+   * Where the bud should go, from the thing's centre (x, y) and width in
+   * physical screen pixels: { x, y, size } in the pet window's CSS pixels,
+   * and a picture of what's around it ({ url, x, y, w, h }) from the
+   * helper's `picture` op ('capture': just the desktop; 'screen': windows
+   * and all). If it's on another screen, Jell-E goes over there first. Null
+   * if it's somewhere Jell-E can't go (like on the taskbar).
    */
-  async _target(icon) {
-    if (!icon || !icon.visible) return null;
+  async _target(cx, cy, size, picture) {
+    const dip = screen.screenToDipPoint({ x: cx, y: cy });
+    const display = screen.getDisplayNearestPoint(dip);
+    await this.crossTo(display, dip);
     const b = this.win.getContentBounds();
     const local = (r) => {
       const d = screen.screenToDipRect(null, r);
       return { x: d.x - b.x, y: d.y - b.y, w: d.width, h: d.height };
     };
-    const half = icon.size / 2;
-    const at = local({ x: icon.x - half, y: icon.y - half, width: icon.size, height: icon.size });
+    const half = size / 2;
+    const at = local({ x: cx - half, y: cy - half, width: size, height: size });
     const x = at.x + at.w / 2;
     const y = at.y + at.h / 2;
-    if (x < 0 || y < 0 || x > b.width || y > b.height) return null; // on another screen (or under the taskbar)
+    if (x < 0 || y < 0 || x > b.width || y > b.height) return null; // (on the taskbar, say)
 
-    const side = Math.round(icon.size * BACKDROP);
-    const area = { x: Math.round(icon.x - side / 2), y: Math.round(icon.y - side / 2), width: side, height: side };
-    const picture = await this._ask('capture', { x: area.x, y: area.y, w: side, h: side });
-    const backdrop = picture && { url: `data:image/png;base64,${picture.png}`, ...local(area) };
+    const side = Math.round(size * BACKDROP);
+    const area = { x: Math.round(cx - side / 2), y: Math.round(cy - side / 2), width: side, height: side };
+    const shot = await this._ask(picture, { x: area.x, y: area.y, w: side, h: side });
+    const backdrop = shot && { url: `data:image/png;base64,${shot.png}`, ...local(area) };
     return { x, y, size: at.w, backdrop };
   }
 

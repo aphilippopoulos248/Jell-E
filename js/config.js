@@ -123,9 +123,8 @@
       followSpeed: 4.0,       // ...or catches up with the cursor it's following
       travelBrake: 5,         // how hard it slows down to arrive
       travelGrip: 6,          // how quickly it gets up to speed (per second)
-      taskReach: 0.32,        // for a task at a desktop icon, it stops this far from the icon and sends a bud the rest of the way...
+      taskReach: 0.32,        // for a task at a desktop icon or a button, it stops this far from it and sends a bud the rest of the way...
       tripTimeout: 5,         // ...giving up on getting there after this many seconds
-      workLeash: 0.45,        // using the computer, it stays this close to its hand (the cursor)
       edgeMargin: 0.2,        // keeps the blob this far inside the screen edges
       opacity: 1.0,           // below 1 the desktop shows faintly through the jelly
       shadow: 0.35,           // darkness of its drop shadow on the desktop
@@ -136,11 +135,11 @@
     },
 
     // Desktop pet: the buds Jell-E splits off to do tasks, like opening an app
-    // (js/sim/buds.js). In the pet's world units (see `pet` above).
+    // or pressing a button (js/sim/buds.js). In the pet's world units (see
+    // `pet` above).
     buds: {
       radius: 0.042,          // a bud's size while it travels
-      handRadius: 0.026,      // the bud riding on the cursor while Jell-E uses the computer (a fingertip)
-      coverScale: 0.74,       // on the icon it spreads out to this × the icon's width (as a radius), covering it all...
+      coverScale: 0.74,       // on an icon or button it spreads out to this × its width (as a radius), covering it all...
       coverMin: 0.03,         // ...within these limits
       coverMax: 0.1,
       growTime: 0.4,          // seconds to bulge out of Jell-E before it pinches off

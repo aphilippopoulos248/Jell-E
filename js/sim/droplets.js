@@ -108,6 +108,14 @@
       );
     }
 
+    /** Moves every drop by (dx, dy) (they come along when the blob is moved: Creature#shift). */
+    shift(dx, dy) {
+      for (let i = 0; i < this.max; i++) {
+        this.x[i] += dx;
+        this.y[i] += dy;
+      }
+    }
+
     /** Burst of drops from all around the blob (on click). */
     splash(cr, count) {
       const c = this.cfg;
