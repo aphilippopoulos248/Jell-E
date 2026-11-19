@@ -12,7 +12,8 @@
  * Everything the pet adds is wired up in the "desktop pet" part below. The
  * parts themselves live in files of their own: where it goes (js/sim/travel.js),
  * its buds (js/sim/buds.js, js/render/bud-views.js), changing shape
- * (js/sim/morph.js) and its speech bubble (js/ui/speech.js).
+ * (js/sim/morph.js), its speech bubble (js/ui/speech.js) and its voice
+ * (js/ui/voice.js).
  */
 (function (J) {
   'use strict';
@@ -69,8 +70,10 @@
   const morph = pet ? new J.Morph(cfg.morph, cfg.face.scale * cfg.creature.thickness) : null;
   creature.morph = morph;
 
-  // Desktop pet: what it says (js/ui/speech.js) and where it goes (js/sim/travel.js).
+  // Desktop pet: what it says (js/ui/speech.js), saying it out loud
+  // (js/ui/voice.js) and where it goes (js/sim/travel.js).
   const speech = pet ? new J.Speech(document.getElementById('speech')) : null;
+  const voice = pet ? new J.Voice(cfg.voice) : null;
   const travel = pet ? new J.Travel(cfg.pet, zoom, { creature, pointer, buds }) : null;
 
   window.addEventListener('resize', () => {
@@ -213,7 +216,7 @@
     if (Math.abs(pointer.x - lastPX) + Math.abs(pointer.y - lastPY) > 1e-4) pointerMovedAt = time;
     lastPX = pointer.x;
     lastPY = pointer.y;
-    if (time - pointerMovedAt < 0.5 || face.cheerT > 0) return true;
+    if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking) return true;
     if (Math.hypot(creature.headVx, creature.headVy) > 0.03) return true;
     if (Math.abs(creature.stretch) > 0.05 || creature.jiggle > 0.05) return true;
     for (const L of creature.lobes) if (Math.hypot(L.vx, L.vy) > 0.05) return true;
@@ -239,7 +242,10 @@
 
   // Right-click Jell-E (or press Alt+J, or use the tray menu) and a chat box
   // pops up under it. While it's open Jell-E stays put, so the box stays
-  // right underneath. Jell-E answers in a speech bubble (js/ui/speech.js).
+  // right underneath. Jell-E answers in a speech bubble (js/ui/speech.js),
+  // and out loud if it has a voice (js/ui/voice.js): its mouth moves as it
+  // speaks, and the bubble stays up until it has finished, and a bit longer.
+  const BUBBLE_AFTER_VOICE = 1500; // ms
   const CHAT_GAP = 4; // CSS px between Jell-E and the chat box's window (which has padding of its own)
   let lastTalkWobble = 0;
 
@@ -299,6 +305,7 @@
         creature.poke(0.12);
       }
     });
+    desktop.onVoice((event) => voice.handle(event));
 
     // Doing things (desktop/tasks.js). Asked to open an app, Jell-E goes over
     // to the app's desktop icon and splits off a bud that hops onto it while
@@ -449,11 +456,16 @@
     droplets.update(dt, creature);
     // The face looks at the real cursor (not the sniff-wobbled target).
     const focus = buds ? buds.focus() : null;
+    if (voice) {
+      voice.update();
+      face.talk = voice.level;
+    }
     if (pointer.hasMoved) face.update(dt, creature, pointer.x, pointer.y, focus);
     else face.update(dt, creature, tx, ty, focus);
     if (pet) {
       updateClickable();
       lively = isLively();
+      if (voice.speaking) speech.keep(now + BUBBLE_AFTER_VOICE);
       if (speech.update(now)) speech.place(blobOnScreen(), chatting, inset);
     }
     renderer.render(time, creature, blobs, face);

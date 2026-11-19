@@ -12,6 +12,12 @@
  *                       (desktop/windows-mcp.js)
  *   JELLE_MOUSE         "always": Jell-E may use your mouse without being
  *                       told it may (desktop/mouse.js)
+ *   ELEVENLABS_API_KEY  your ElevenLabs API key: with one, Jell-E says its
+ *                       replies out loud (desktop/voice.js)
+ *   JELLE_VOICE         which ElevenLabs voice it speaks with (a voice ID)
+ *   JELLE_VOICE_MODEL   which ElevenLabs model does the speaking
+ *   JELLE_VOICE_PITCH   how many notes higher (or lower) than the voice
+ *                       really is Jell-E speaks
  *
  * A new setting goes in .env.example (with a line saying what it's for), is
  * read here, and is used from here: nothing else reads process.env for it.
@@ -28,6 +34,9 @@ try {
 // An empty key would stop the SDK from looking for other credentials.
 if (!process.env.ANTHROPIC_API_KEY?.trim()) delete process.env.ANTHROPIC_API_KEY;
 
+const voice = process.env.JELLE_VOICE?.trim();
+const pitch = process.env.JELLE_VOICE_PITCH?.trim();
+
 module.exports = {
   /** Which Claude model Jell-E thinks with. */
   model: process.env.JELLE_MODEL?.trim() || 'claude-opus-5-5',
@@ -37,4 +46,18 @@ module.exports = {
 
   /** May Jell-E use the mouse without being told it may? (Otherwise only once the user says so.) */
   mouseAlways: process.env.JELLE_MOUSE?.trim().toLowerCase() === 'always',
+
+  /**
+   * Speaking out loud (desktop/voice.js): the ElevenLabs key ('' for none:
+   * Jell-E keeps quiet), the voice's ID, the model, and the pitch: how many
+   * semitones higher (or, below 0, lower) than the voice really is it speaks.
+   * Jell-E's own voice is "Little Cody": Cody, from the Voice Library, 4
+   * notes up. Another voice is spoken as it is, unless a pitch is set too.
+   */
+  voice: {
+    key: process.env.ELEVENLABS_API_KEY?.trim() || '',
+    voice: voice || '9XfYMbJVZqPHaQtYnTAO',
+    model: process.env.JELLE_VOICE_MODEL?.trim() || 'eleven_flash_v2_5',
+    pitch: pitch ? Number(pitch) || 0 : voice ? 0 : 4,
+  },
 };

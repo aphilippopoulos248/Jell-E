@@ -135,6 +135,12 @@
       restFps: 30,            // ...and even less while it's just sitting there wobbling gently
     },
 
+    // Desktop pet: saying things out loud (js/ui/voice.js). Which voice is in .env.
+    voice: {
+      volume: 0.8,            // how loud it speaks (0 silent .. 1 as loud as the voice comes)
+      mouth: 6,               // how wide the mouth opens for how loud it's speaking
+    },
+
     // Desktop pet: the buds Jell-E splits off to do tasks, like opening an app
     // or pressing a button (js/sim/buds.js). In the pet's world units (see
     // `pet` above).

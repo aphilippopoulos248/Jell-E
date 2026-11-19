@@ -68,7 +68,8 @@ terminal, which is handy for seeing its logs while working on it.)
   Jell-E: **click it** for a cheer. It never takes the keyboard focus.
 - Its **tray icon** (a little blue blob by the clock; it may be hidden under
   the `^`) lets you talk to it, have it follow the cursor, let it use your
-  mouse, hide it or quit. Left-click the icon to hide or show it.
+  mouse, turn its voice off, hide it or quit. Left-click the icon to hide or
+  show it.
 
 ### Talking to Jell-E
 
@@ -95,6 +96,41 @@ Jell-E can chat. It thinks with Claude, through the
 - `JELLE_MODEL` in `.env` picks the Claude model (`claude-opus-5-5` by
   default; `claude-haiku-5-5` is cheaper and quicker). Each message costs a
   little API usage.
+
+### Giving Jell-E a voice
+
+Jell-E can say its replies out loud, in a voice from
+[ElevenLabs](https://elevenlabs.io).
+
+1. Make an API key in the [ElevenLabs app](https://elevenlabs.io/app/api/api-keys)
+   (it needs Text to Speech access) and put it in `.env`:
+   `ELEVENLABS_API_KEY=...`.
+2. Restart Jell-E (`jelle off`, then `jelle`).
+
+- It says each sentence as soon as it's written, so it starts talking before
+  the reply is finished. Its mouth moves with its voice, and the bubble stays
+  up until it has finished talking.
+- A new message interrupts it, and so does **Alt+Shift+J**. *Jell-E's voice*
+  in the tray menu turns the voice off and on.
+- Jell-E's own voice is "Little Cody": Cody, a bright young man's voice from
+  the ElevenLabs Voice Library, raised 4 notes so it sounds small.
+  `JELLE_VOICE` in `.env` picks another voice, by its voice ID (in the
+  ElevenLabs app, a voice's "..." menu has *Copy voice ID*). Voice Library
+  voices need a paid ElevenLabs plan to be used from an app: on the free
+  plan, Jell-E says so once and speaks with "Jessica", one of ElevenLabs' own
+  voices, instead.
+- `JELLE_VOICE_MODEL` picks the ElevenLabs model: `eleven_flash_v2_5` by
+  default, the quickest and the cheapest. `eleven_multilingual_v2` is more
+  expressive, but slower and twice the price.
+- `JELLE_VOICE_PITCH` makes the voice higher: the number of notes
+  (semitones) to raise it by, from -3 to 6. Around 4 turns an ordinary voice
+  into a small creature's. Left empty, it's 4 for Jell-E's own voice and 0
+  (the voice as it is) for one you picked.
+- Speaking uses ElevenLabs credits, by the character.
+- If the voice can't work (a wrong key, no credits left), Jell-E says why in
+  its bubble, once, and carries on without it until it's restarted.
+- How loud it speaks and how wide its mouth opens are `voice` in
+  `js/config.js`.
 
 ### Changing shape
 
@@ -239,7 +275,12 @@ keeps track), those calls don't go to Windows-MCP: `desktop/touch.js` does
 them instead. For a click, the PowerShell helper finds the control under
 that point with UI Automation and asks it to act: press (a button, a
 link), toggle (a check box), select (a tab, a list item), open (a combo
-box, a menu) or take the keyboard (a text field). To type, it gives the
+box, a menu) or take the keyboard (a text field). Finding the control takes
+some care, because what Windows says is at a point isn't always what a click
+there would reach. An app shows a tooltip for whatever has the keyboard,
+which is often the thing Jell-E pressed last, and it lies right over the
+button next to it; and the taskbar has empty windows left over from older
+versions of Windows lying over its buttons. The helper looks past both. To type, it gives the
 text field the keyboard that way and then the text goes in as key presses
 through Windows-MCP's Shortcut tool. To scroll, it works out how far the
 turns of the wheel come to and asks the control to scroll there. What a
@@ -283,7 +324,7 @@ Jell-E/
 ├── index.html              page shell, loads the scripts in order
 ├── README.md
 ├── package.json            for the desktop pet (`npm start`)
-├── .env.example            settings for the desktop pet (copy to .env, add your API key)
+├── .env.example            settings for the desktop pet (copy to .env, add your API keys)
 ├── css/
 │   └── style.css           full-screen canvas, corner caption, fallback message, speech bubble
 ├── desktop/                the desktop pet (Electron)
@@ -291,9 +332,10 @@ Jell-E/
 │   ├── cli.js              the `jelle` command (turns the pet on and off)
 │   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
 │   ├── pet.html            page for the overlay: the same scripts as index.html, plus the pet's own
-│   ├── settings.js         reads .env: the API key, which model, which tools
+│   ├── settings.js         reads .env: the API keys, which model, which tools, which voice
 │   ├── util.js             small helpers the app's modules share
-│   ├── chat.js             Jell-E's voice: talks to Claude, streams the replies, runs its tool calls
+│   ├── chat.js             what Jell-E says: talks to Claude, streams the replies, runs its tool calls
+│   ├── voice.js            Jell-E saying it out loud: has ElevenLabs speak each sentence, sends the sound to the page
 │   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, buds on the buttons it presses, stopping
 │   ├── mouse.js            the Mouse tool: whether Jell-E may use your mouse (not unless you say so)
 │   ├── touch.js            clicking, typing and scrolling without the mouse
@@ -325,7 +367,8 @@ Jell-E/
     │   ├── renderer.js     render passes: background → jelly → bloom → screen
     │   └── bud-views.js    desktop pet: a small canvas for each bud that's away from Jell-E
     ├── ui/
-    │   └── speech.js       desktop pet: the speech bubble that follows Jell-E
+    │   ├── speech.js       desktop pet: the speech bubble that follows Jell-E
+    │   └── voice.js        desktop pet: plays what Jell-E says out loud, and how loud it is right now (for the mouth)
     └── shaders/
         ├── fullscreen.js   shared vertex shader
         ├── background.js   procedural swirl of blue silk sheets
@@ -342,7 +385,7 @@ notices the app's `window.jelleDesktop` bridge and switches to pet mode.
 
 There are two halves. `js/` is the page: it runs in the browser and in the
 pet's window, so it can't use Node. `desktop/` is the Electron app around it
-(plain Node modules), which is where the API key, Windows-MCP and anything
+(plain Node modules), which is where the API keys, Windows-MCP and anything
 else that reaches outside the page lives. They only talk through the bridge
 in `desktop/preload.js`. `npm start` runs the pet attached to the terminal,
 so you see its logs.
@@ -489,6 +532,19 @@ off or melts back in. Once it's away, it moves to a small canvas of its own,
 drawn by a second renderer the same way. That way Jell-E's canvas never has
 to stretch across the screen to reach an icon. The swap happens within one
 frame, after the strand has snapped, so you can't see it.
+
+**Voice** (`desktop/voice.js`, `js/ui/voice.js`): the app follows the reply
+as Claude writes it and, each time a sentence is finished, has ElevenLabs
+speak everything that's ready, one request at a time, with the end of what
+came before sent along so the next bit follows on naturally. The sound comes
+back as MP3 and goes to the page, which plays the pieces one after another.
+The page measures how loud the voice is at each frame, and that opens and
+closes the mouth. The sound output is only held open while Jell-E is
+speaking: left open all day, it could keep the computer from going to sleep.
+A higher voice (`JELLE_VOICE_PITCH`) is made the way a tape played fast is:
+ElevenLabs is asked to speak that much more slowly, and the page plays the
+sound back that much faster, so it comes out higher, and smaller-sounding,
+at its usual pace.
 
 ## Tweaking
 

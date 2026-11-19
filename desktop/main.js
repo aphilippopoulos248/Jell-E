@@ -14,12 +14,14 @@
  * asked to (desktop/go.js). The window covers one monitor; to get to another
  * one, Jell-E travels across the edge between them (desktop/screens.js).
  *
- * A tray icon lets you hide Jell-E, talk to it, have it follow the cursor or quit.
+ * A tray icon lets you hide Jell-E, talk to it, have it follow the cursor,
+ * turn its voice off or quit.
  *
  * Talking: Alt+J, right-clicking Jell-E or the tray menu pops up a small chat
  * box under Jell-E (a window of its own, since the pet's window never takes
  * the keyboard). What you type goes to Claude (desktop/chat.js) and Jell-E's
- * answer streams into a speech bubble on the pet's page.
+ * answer streams into a speech bubble on the pet's page. With an ElevenLabs
+ * key, Jell-E says it out loud as well (desktop/voice.js).
  *
  * Doing things: Jell-E can use the computer for you, in any app or browser,
  * through Windows-MCP (desktop/hands.js, desktop/windows-mcp.js). It goes over
@@ -62,6 +64,7 @@ let helper = null; // Jell-E's eyes on the desktop (desktop/desktop-helper.js)
 let hands = null;  // Jell-E using the computer (desktop/hands.js)
 let go = null;     // where Jell-E goes (desktop/go.js)
 let mouse = null;  // whether it may use the user's mouse (desktop/mouse.js)
+let voice = null;  // saying what it says out loud (desktop/voice.js)
 let screens = null; // which screen it's on, and getting to the others (desktop/screens.js)
 
 const arg = process.argv.find((a) => a.startsWith('--jelle='));
@@ -103,6 +106,7 @@ function start() {
   const settings = require('./settings');
   const { Tasks } = require('./tasks');
   const { Touch } = require('./touch');
+  const { Voice } = require('./voice');
   const { WindowsMcp } = require('./windows-mcp');
 
   // Using the computer: Windows-MCP's tools, with buds going to where it acts.
@@ -130,13 +134,34 @@ function start() {
   const ownTools = [new Morpher(win), go, mouse];
   const own = Object.fromEntries(ownTools.map((t) => [t.tool.name, (input) => t.run(input)]));
 
-  chat = new Chat((event) => sendTo(win, 'jelle:speech', event), {
+  // Saying it out loud. When the voice won't work, Jell-E says why in its
+  // bubble, under the reply it came up in.
+  const voiceNotes = [];
+  const showVoiceNotes = () => {
+    if (!voiceNotes.length) return;
+    sendTo(win, 'jelle:speech', { type: 'text', text: voiceNotes.splice(0).map((note) => `\n(${note})`).join('') });
+    sendTo(win, 'jelle:speech', { type: 'done' });
+  };
+  voice = new Voice(win, settings.voice, {
+    told: (note) => {
+      voiceNotes.push(note);
+      if (!chat.turn) showVoiceNotes(); // (or once the reply is over: onTurnEnd)
+    },
+    changed: () => updateTrayMenu(),
+  });
+
+  const onSpeech = (event) => {
+    sendTo(win, 'jelle:speech', event);
+    voice.hear(event);
+  };
+  chat = new Chat(onSpeech, {
     tools: async () => [...ownTools.map((t) => t.tool), ...(await hands.tools())],
     runTools: (calls, signal) => hands.runAll(calls, signal, own),
     problem: () => hands.problem,
     onTurnEnd: () => {
       hands.end();
       mouse.endJob(); // ("you can use my mouse for this": this is over)
+      showVoiceNotes();
       updateTrayMenu();
       goHome();
     },
@@ -303,8 +328,9 @@ ipcMain.on('jelle:say', (_event, text) => {
 
 // ---- doing things (desktop/hands.js) ---------------------------------------
 
-/** Alt+Shift+J or the tray menu: stop whatever Jell-E is doing. */
+/** Alt+Shift+J or the tray menu: stop whatever Jell-E is doing, and saying. */
 function stopWorking() {
+  voice.hush();
   chat.stop();
 }
 
@@ -322,6 +348,7 @@ function updateTrayMenu() {
     { label: 'Talk to Jell-E', accelerator: CHAT_HOTKEY, registerAccelerator: false, click: openChat },
     { label: 'Follow the cursor', type: 'checkbox', checked: !!(go && go.following), enabled: !!go, click: () => go.setFollowing(!go.following) },
     { label: 'Let Jell-E use my mouse', type: 'checkbox', checked: !!(mouse && mouse.allowed), enabled: !!mouse, click: () => mouse.set(!mouse.allowed) },
+    { label: "Jell-E's voice", type: 'checkbox', checked: !!(voice && voice.speaking), enabled: !!(voice && voice.available), click: () => voice.set(!voice.on) },
     { label: 'Stop what Jell-E is doing', accelerator: STOP_HOTKEY, registerAccelerator: false, click: stopWorking, enabled: !!(chat && chat.turn) },
     { label: win.isVisible() ? 'Hide Jell-E' : 'Show Jell-E', click: toggle },
     { type: 'separator' },
@@ -337,6 +364,7 @@ function show() {
 function toggle() {
   if (win.isVisible()) {
     closeChat();
+    if (voice) voice.hush();
     win.hide();
   } else {
     win.showInactive();

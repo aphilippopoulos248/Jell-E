@@ -6,7 +6,8 @@
  * It sits above Jell-E, or beside or below it when there's no room there,
  * with its tail pointing at Jell-E. It shows bouncing dots while Jell-E
  * thinks, fills in as the reply arrives, and fades away a while after Jell-E
- * finishes: longer replies stay up longer.
+ * finishes: longer replies stay up longer, and one it's still saying out
+ * loud (js/ui/voice.js) stays until it has.
  */
 (function (J) {
   'use strict';
@@ -36,7 +37,7 @@
       this.placed = '';        // last transform, to skip redundant style writes
     }
 
-    /** An event from desktop/chat.js: { type: 'thinking' | 'text' | 'done' | 'error', text }. */
+    /** An event from desktop/chat.js: { type: 'thinking' | 'text' | 'done' | 'error', text } (others are ignored). */
     handle(event) {
       const now = performance.now();
       switch (event.type) {
@@ -60,6 +61,11 @@
           this.hideAt = now + linger(this.text) + 2000;
           break;
       }
+    }
+
+    /** A finished reply stays up until `until` at least (performance.now() time): it's still being said out loud. */
+    keep(until) {
+      if (this.shown && this.hideAt < until) this.hideAt = until;
     }
 
     /** Call every frame. Returns true while the bubble is on screen (then place() it). */

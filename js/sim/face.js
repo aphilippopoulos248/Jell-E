@@ -7,6 +7,8 @@
  *   idle a while opens its eyes and peeks around, then goes back to ^ω^
  *   moving       eyes wide open (blinking), mouth open — "wheee!"
  *   click        a big cheer: eyes squeezed happy, mouth wide open, joy marks pop
+ *   talking      (desktop pet, saying something out loud: js/ui/voice.js)
+ *                the mouth opens and closes with its voice
  *   busy         (desktop pet, a piece of it is out doing a task: js/sim/buds.js)
  *                eyes narrowed, concentrating, watching the piece; no giggles
  *                or peeking. It cheers when the piece comes home.
@@ -46,6 +48,7 @@
       this.eyeOpen = 0;        // 0 = happy ^ ^ arcs, 1 = open eyes
       this.blink = 0;          // 0 = open, 1 = shut
       this.mouthOpen = 0;      // 0 = ω, 1 = wide open
+      this.talk = 0;           // 0..1, how loud it's speaking right now (set by js/main.js)
       this.joy = 0;            // joy marks (springy, may overshoot)
       this.joyVel = 0;
       this.blush = 0.7;
@@ -213,10 +216,12 @@
         mouth = 0.5 * Math.abs(Math.sin(this.giggleT * Math.PI * 4)); // "he-he-he"
         joy = 1;
       }
+      const talking = this.talk > 0;
+      if (talking) mouth = Math.max(mouth, this.talk);
 
       this.eyeOpen = approach(this.eyeOpen, eye, 12, dt);
       this.squint = approach(this.squint, busy && !moving && this.cheerT === 0 ? 1 : 0, 8, dt);
-      this.mouthOpen = approach(this.mouthOpen, mouth, giggling ? 30 : 10, dt);
+      this.mouthOpen = approach(this.mouthOpen, mouth, giggling || talking ? 30 : 10, dt);
       this.blush = approach(this.blush, this.cheerT > 0 || giggling ? 1 : 0.7, 6, dt);
 
       // joy marks pop in on a bouncy spring

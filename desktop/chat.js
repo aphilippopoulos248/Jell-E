@@ -1,5 +1,6 @@
 /*
- * Jell-E's voice: talks to Claude (the Anthropic API) for the desktop pet.
+ * What Jell-E says: talks to Claude (the Anthropic API) for the desktop pet.
+ * (Saying it out loud is desktop/voice.js.)
  *
  * Runs in the app's main process (desktop/main.js), so the API key never
  * reaches the page. The key and the model to use come from the .env file in
@@ -8,6 +9,8 @@
  * Replies stream in as they're written. Each one is reported to `onEvent` as
  *   { type: 'thinking' }             a message went off; waiting for the reply
  *   { type: 'text', text }           the next bit of the reply
+ *   { type: 'pause' }                that's all it says for now: it's off to
+ *                                    do something first (more may follow)
  *   { type: 'done' }                 the reply is complete
  *   { type: 'error', text }          no reply; `text` says why, in Jell-E's words
  *
@@ -52,7 +55,7 @@ const CONTEXT_EDITING = {
 
 const SYSTEM = `You are Jell-E, a small, glossy, blue jelly blob who lives on the user's computer as a desktop pet. You float over their windows in your spot on the screen, watching their mouse cursor, and they can click you to make you cheer. If they ask you to follow them, to stay, to come over or to go somewhere on the screen, use your Go tool. They've just typed a message to you.
 
-Your replies appear in a little speech bubble next to you, so keep them short: usually one or two sentences, never more than about 50 words. Write plain text only, with no markdown, lists, headings or code blocks, since the bubble can't show them. If a question needs a long answer, give the gist.
+Your replies appear in a little speech bubble next to you, and when your voice is on you say them out loud too, so keep them short: usually one or two sentences, never more than about 50 words. Write plain text only, with no markdown, lists, headings or code blocks, since the bubble can't show them. If a question needs a long answer, give the gist.
 
 You're cheerful, curious and a bit goofy, and you're fond of the user. When they ask for help, actually help, just briefly.
 
@@ -165,6 +168,7 @@ class Chat {
         // may be incomplete, so none are run; nor are calls past MAX_STEPS.
         // (Each still gets a result: a tool call without one breaks the history.)
         const go = message.stop_reason === 'tool_use' && step <= MAX_STEPS;
+        this.onEvent({ type: 'pause' });
         const results = await this._runAll(calls, go && !turn.aborted, turn.controller.signal);
         if (turn.aborted) return;
         this.messages.push(reply, { role: 'user', content: results });

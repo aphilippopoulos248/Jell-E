@@ -527,6 +527,16 @@ public static class JelleAutomation {
   [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint which);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint which);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
 
   class Step { public AutomationElement El; public Rect Box; public ControlType Type; }
 
@@ -624,11 +634,38 @@ public static class JelleAutomation {
    * (WindowFromPoint skips those), then down through its controls, into the
    * smallest one under the point each time (a level at a time, fetching
    * what's needed of all the children at once).
+   *
+   * WindowFromPoint isn't quite where a click lands, though, and two things
+   * it finds are looked past:
+   *
+   *   - a window that lets clicks through to what's behind it (it says so
+   *     itself when asked: ClickGoesThrough). The taskbar has them lying
+   *     over the Start button, the search box, the apps and the icons by the
+   *     clock: left over from older Windows, with nothing in them. (And
+   *     WindowFromPoint goes right past the layer the real buttons are in,
+   *     which is in front of them.) Then the window that does get the click
+   *     is found from the top (ChildAt);
+   *   - a tooltip. Apps show one for whatever has the keyboard, which is
+   *     often the thing Jell-E pressed last, and it sits right over the
+   *     button next to it. It's a little window of its own with nothing in
+   *     it to press, and a real pointer would never meet it (it goes away
+   *     as the pointer comes): the window under it is the one (WindowUnder).
+   *     It turns up a second time among the app's own controls on the way
+   *     down, and is passed over there too.
    */
   static List<Step> PathAt(int x, int y, uint ignorePid) {
     IntPtr hwnd = WindowFromPoint(new POINT { X = x, Y = y });
+    if (hwnd != IntPtr.Zero && ClickGoesThrough(hwnd, x, y)) {
+      IntPtr top = GetAncestor(hwnd, GA_ROOT);
+      hwnd = ClickGoesThrough(top, x, y) ? WindowUnder(top, x, y) : ChildAt(top, x, y);
+    }
     if (hwnd == IntPtr.Zero) return null;
     var root = AutomationElement.FromHandle(hwnd);
+    for (int i = 0; i < 3 && root != null && JustATooltip(root); i++) {
+      hwnd = WindowUnder(hwnd, x, y);
+      if (hwnd == IntPtr.Zero) return null;
+      root = AutomationElement.FromHandle(hwnd);
+    }
     if (root == null || (uint)root.Current.ProcessId == ignorePid) return null;
 
     var cache = new CacheRequest();
@@ -644,15 +681,94 @@ public static class JelleAutomation {
       foreach (AutomationElement kid in kids) {
         var r = (Rect)kid.GetCachedPropertyValue(AutomationElement.BoundingRectangleProperty);
         if (r.IsEmpty || !r.Contains(pt)) continue;
-        if (best == null || r.Width * r.Height < best.Box.Width * best.Box.Height) {
-          best = new Step { El = kid, Box = r, Type = (ControlType)kid.GetCachedPropertyValue(AutomationElement.ControlTypeProperty) };
-        }
+        if (best != null && r.Width * r.Height >= best.Box.Width * best.Box.Height) continue;
+        var type = (ControlType)kid.GetCachedPropertyValue(AutomationElement.ControlTypeProperty);
+        // (the tooltip again: an app's pop-ups are among its window's own controls too)
+        if (type == ControlType.ToolTip || (type == ControlType.Window && JustATooltip(kid))) continue;
+        best = new Step { El = kid, Box = r, Type = type };
       }
       if (best == null) break;
       el = best.El;
       path.Add(best);
     }
     return path;
+  }
+
+  /**
+   * Is this window nothing but a tooltip? Either it is one, or it's a pop-up
+   * with only a tooltip in it, which is how XAML apps (Clock, Settings,
+   * Calculator...) make theirs: "PopupHost" > "Pop-up" > the tooltip. (A
+   * pop-up with a menu or a list in it is not: that's there to be pressed.)
+   */
+  static bool JustATooltip(AutomationElement root) {
+    try {
+      var walker = TreeWalker.ControlViewWalker;
+      var el = root;
+      for (int depth = 0; depth < 3; depth++) {
+        if (el.Current.ControlType == ControlType.ToolTip) return true;
+        var only = walker.GetFirstChild(el);
+        if (only == null || walker.GetNextSibling(only) != null) return false;
+        el = only;
+      }
+      return el.Current.ControlType == ControlType.ToolTip;
+    } catch (Exception) {
+      return false;
+    }
+  }
+
+  const uint GA_ROOT = 2, GW_HWNDNEXT = 2, GW_CHILD = 5;
+
+  /**
+   * Does a click at (x, y) go through this window to what's behind it? A
+   * window says so itself, when asked what part of it is there. (No answer
+   * in time: no.)
+   */
+  static bool ClickGoesThrough(IntPtr hwnd, int x, int y) {
+    const uint WM_NCHITTEST = 0x84, SMTO_ABORTIFHUNG = 0x2;
+    IntPtr hit;
+    var where = (IntPtr)unchecked((int)(((uint)(y & 0xFFFF) << 16) | (uint)(x & 0xFFFF)));
+    if (SendMessageTimeout(hwnd, WM_NCHITTEST, IntPtr.Zero, where, SMTO_ABORTIFHUNG, 200, out hit) == IntPtr.Zero) return false;
+    return hit.ToInt64() == -1; // HTTRANSPARENT
+  }
+
+  /** Is this window there to be clicked at (x, y)? (Showing, switched on, and not one that clicks go through.) */
+  static bool TakesClicksAt(IntPtr w, int x, int y) {
+    const int GWL_EXSTYLE = -20, WS_EX_TRANSPARENT = 0x20, DWMWA_CLOAKED = 14;
+    RECT r;
+    int cloaked;
+    if (!IsWindowVisible(w) || !IsWindowEnabled(w) || IsIconic(w) || !GetWindowRect(w, out r)) return false;
+    if (x < r.Left || x >= r.Right || y < r.Top || y >= r.Bottom) return false;
+    if ((GetWindowLong(w, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0) return false;
+    if (DwmGetWindowAttribute(w, DWMWA_CLOAKED, out cloaked, sizeof(int)) == 0 && cloaked != 0) return false; // (there, but not shown)
+    return !ClickGoesThrough(w, x, y);
+  }
+
+  /**
+   * Down from window `w` to the window inside it that a click at (x, y)
+   * lands in: at each level, the frontmost child that takes clicks there.
+   * (An app from the Store is a frame with the app's own window inside it,
+   * and it's that one whose controls are the app's.)
+   */
+  static IntPtr ChildAt(IntPtr w, int x, int y) {
+    for (int down = 0; down < 20; down++) {
+      IntPtr kid = GetWindow(w, GW_CHILD);
+      while (kid != IntPtr.Zero && !TakesClicksAt(kid, x, y)) kid = GetWindow(kid, GW_HWNDNEXT);
+      if (kid == IntPtr.Zero) break;
+      w = kid;
+    }
+    return w;
+  }
+
+  /**
+   * The window a click at (x, y) would land in if the window `hwnd` is in
+   * weren't there: the first one behind it on the screen that takes clicks
+   * there, and the window inside that one at the point (ChildAt).
+   */
+  static IntPtr WindowUnder(IntPtr hwnd, int x, int y) {
+    for (IntPtr w = GetWindow(GetAncestor(hwnd, GA_ROOT), GW_HWNDNEXT); w != IntPtr.Zero; w = GetWindow(w, GW_HWNDNEXT)) {
+      if (TakesClicksAt(w, x, y)) return ChildAt(w, x, y);
+    }
+    return IntPtr.Zero;
   }
 
   /** Which step of a PathAt is the text field it's in, if it's in one (the point may be on the text inside it), else the innermost. */

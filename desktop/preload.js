@@ -39,8 +39,16 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
   /** Where the chat box goes: its top centre, in CSS pixels from the window's top-left. */
   chatAnchor: (x, y) => ipcRenderer.send('jelle:chat-anchor', { x, y }),
 
-  /** What Jell-E says, bit by bit: { type: 'thinking' | 'text' | 'done' | 'error', text }. */
+  /** What Jell-E says, bit by bit: { type: 'thinking' | 'text' | 'pause' | 'done' | 'error', text }. */
   onSpeech: (listener) => ipcRenderer.on('jelle:speech', (_event, event) => listener(event)),
+
+  /**
+   * Jell-E saying it out loud (desktop/voice.js): { type: 'audio', audio, rate }
+   * the next bit of speech, as MP3 bytes (a Uint8Array), to play after the
+   * bits before it, `rate` times as fast as it was recorded (which makes it
+   * that much higher); or { type: 'stop' }: hush, now.
+   */
+  onVoice: (listener) => ipcRenderer.on('jelle:voice', (_event, event) => listener(event)),
 
   // ---- doing things (desktop/tasks.js) ----
 
