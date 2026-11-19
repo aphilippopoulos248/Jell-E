@@ -14,9 +14,23 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 const toolResult = (ok, text) => ({ ok, content: [{ type: 'text', text }] });
 
+/** A point [x, y] from a tool's `loc` (a list, or a list written as text), or null. */
+function point(loc) {
+  if (typeof loc === 'string') {
+    try {
+      loc = JSON.parse(loc);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(loc) || loc.length !== 2) return null;
+  const [x, y] = loc.map(Number);
+  return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
+}
+
 /** Sends a message to a window's page (see desktop/preload.js), unless the window has gone. */
 function sendTo(win, channel, message) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, message);
 }
 
-module.exports = { clamp, sleep, toolResult, sendTo };
+module.exports = { clamp, sleep, toolResult, point, sendTo };

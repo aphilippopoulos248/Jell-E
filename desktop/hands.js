@@ -16,6 +16,11 @@
  *     little squish ('jelle:agent');
  *   - several things at once (one reply's tool calls): all the buds go out
  *     together, and each thing happens as soon as its bud is there (runAll);
+ *   - the user's mouse is theirs: unless they've said Jell-E may use it
+ *     (desktop/mouse.js), the button is pressed, the text typed and the
+ *     page scrolled without it (desktop/touch.js), and their cursor
+ *     doesn't move. Once they've said so, Windows-MCP does it with real
+ *     mouse clicks;
  *   - Jell-E can't be clicked, so it never catches a click meant for an app;
  *   - Jell-E's windows are left out of screenshots, so they never hide what
  *     Claude needs to see (or confuse it).
@@ -25,7 +30,8 @@
  */
 'use strict';
 
-const { sleep, toolResult: result, sendTo } = require('./util');
+const { MOUSE_TOOLS } = require('./touch');
+const { point, sleep, toolResult: result, sendTo } = require('./util');
 
 // Tools that act at a point on the screen (`loc`: [x, y], or the `label` of
 // an element in the latest Snapshot): a bud goes and sits there first...
@@ -53,10 +59,14 @@ class Hands {
   /**
    * `mcp` is the WindowsMcp, `tasks` the Tasks (buds on the desktop),
    * `windows` Jell-E's own windows: the pet's first, then the chat box.
+   * `mouse` (a Mouse) says whether it may use the user's mouse; while it
+   * may not, `touch` (a Touch) does what needs one.
    */
-  constructor(mcp, tasks, windows) {
+  constructor(mcp, tasks, windows, { mouse, touch }) {
     this.mcp = mcp;
     this.tasks = tasks;
+    this.mouse = mouse;
+    this.touch = touch;
     this.windows = windows;
     this.pet = windows[0];
     this.working = false;
@@ -206,14 +216,21 @@ class Hands {
     try {
       home = visit ? await visit.home.catch(() => null) : null;
       if (stopped(signal)) return result(false, 'Not done: stopped.');
+      // Their mouse is theirs: unless they've said it may use it, Jell-E
+      // presses, types and scrolls by itself (desktop/touch.js).
+      const byTouch = MOUSE_TOOLS.has(call.name) && !this.mouse.allowed;
       let outcome;
       if (TYPING.has(call.name)) {
         const stopFollowing = await this.tasks.followTyping(home); // (the bud follows the text as it goes in)
         try {
-          outcome = await this._type(call.input, home && home.field, signal);
+          outcome = byTouch
+            ? await this.touch.call(call.name, call.input, signal)
+            : await this._type(call.input, home && home.field, signal);
         } finally {
           await stopFollowing();
         }
+      } else if (byTouch) {
+        outcome = await this.touch.call(call.name, call.input, signal);
       } else {
         outcome = await this.mcp.call(call.name, call.input, signal);
       }
@@ -269,12 +286,13 @@ class Hands {
    * Where a tool acts: [x, y] in physical screen pixels, or null (where the
    * cursor is, or we can't tell). For an element's label, Windows-MCP says
    * where that is when asked to hover over it (a Click with no clicks): the
-   * cursor goes there, which is where it's about to click anyway.
+   * cursor goes there, which is where it's about to click anyway. (So only
+   * if it may use the mouse: otherwise a label can't be found.)
    */
   async _where(input, signal) {
     const loc = point(input.loc);
     if (loc) return loc;
-    if (input.label === undefined || input.label === null) return null;
+    if (input.label === undefined || input.label === null || !this.mouse.allowed) return null;
     try {
       const hover = await this.mcp.call('Click', { label: input.label, clicks: 0 }, signal);
       if (!hover.ok) return null;
@@ -344,20 +362,6 @@ function bits(text) {
   }
   if (rest) out.push(rest);
   return out;
-}
-
-/** A point [x, y] from a tool's `loc` (a list, or a list written as text), or null. */
-function point(loc) {
-  if (typeof loc === 'string') {
-    try {
-      loc = JSON.parse(loc);
-    } catch {
-      return null;
-    }
-  }
-  if (!Array.isArray(loc) || loc.length !== 2) return null;
-  const [x, y] = loc.map(Number);
-  return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
 }
 
 module.exports = { Hands };

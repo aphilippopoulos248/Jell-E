@@ -8,7 +8,12 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('jelleDesktop', {
-  /** Cursor position in CSS pixels from the window's top-left corner (asked once per frame). */
+  /**
+   * Asked once per frame: the cursor's position in CSS pixels from the
+   * window's top-left corner ({ x, y }), and `inset`: how far in from the
+   * window's edges the screen's work area starts ({ left, top, right,
+   * bottom }: the taskbar, which the window covers but Jell-E keeps off).
+   */
   cursor: () => ipcRenderer.sendSync('jelle:cursor'),
 
   /** true while the cursor is over Jell-E: the window then takes clicks instead of passing them through. */

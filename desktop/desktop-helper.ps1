@@ -1,14 +1,19 @@
 <#
-  Jell-E's eyes on the Windows desktop: a small helper process that the app
-  (desktop/desktop-helper.js) keeps running while Jell-E is doing tasks. It
-  only looks (where icons, windows and text fields are, and what's on the
-  screen around a bud): everything Jell-E does on the computer goes through
-  Windows-MCP (desktop/windows-mcp.js).
+  Jell-E's eyes on the Windows desktop, and its touch: a small helper process
+  that the app (desktop/desktop-helper.js) keeps running while Jell-E is
+  doing tasks.
+
+  It looks: where icons, taskbar buttons, windows and text fields are, and
+  what's on the screen around a bud (asked for by desktop/tasks.js). And it
+  presses and scrolls things without the mouse (desktop/touch.js): it asks
+  the app to do it through UI Automation, the way a screen reader does for
+  someone who can't use a mouse, so the cursor never moves. It never moves
+  the mouse and never sends keys itself: those go through Windows-MCP
+  (desktop/windows-mcp.js), and the mouse only when the user has said so.
 
   It answers one request per line on stdin with one line of JSON on stdout.
-  Everything is in physical screen pixels (the app converts them). The app
-  asks for these from desktop/tasks.js. A new request needs a case in the
-  switch at the bottom and a few lines here.
+  Everything is in physical screen pixels (the app converts them). A new
+  request needs a case in the switch at the bottom and a few lines here.
 
     {"id":1,"op":"icon","names":["Google Chrome"],"ignorePid":123}
         Finds a desktop icon by its label: the same name (ignoring case) is
@@ -19,6 +24,11 @@
         path = the file behind it (e.g. the .lnk). visible = the desktop shows
         there: no window covers it (windows of process ignorePid, Jell-E
         itself, don't count).
+
+    {"id":16,"op":"taskbutton","names":["Google Chrome"]}
+        Finds a button on the taskbar (a pinned or running app) by its name,
+        matched like 'icon': {"id":16,"button":{"name","x","y","w","h"}}
+        (x, y = its centre) or "button":null.
 
     {"id":3,"op":"covers","ignorePid":123,"max":16}
         The windows in front of the desktop, topmost first (the same ones that
@@ -52,6 +62,32 @@
     {"id":7,"op":"screen","x":0,"y":0,"w":120,"h":120}
         A picture of what's on the screen in that rectangle, windows and all
         (for a bud on a button): {"id":7,"png":"<base64>"}
+
+    {"id":12,"op":"press","x":500,"y":300,"how":"click","ignorePid":123}
+        Presses what's at that point, as a click there would, without the
+        mouse: {"id":12,"pressed":{"did","kind","name","error","slow"}}.
+        did = what that came to: "press" (a button, a link), "toggle" (a
+        check box), "select" (a tab, a list item), "expand" / "collapse" (a
+        combo box, a menu), "focus" (a text field: it has the keyboard now),
+        or "" if nothing there can be pressed this way. kind and name say
+        what it is. how = "click", "open" (a double click) or "add" (a
+        click with Ctrl held: adds to the selection). error = why it failed,
+        if it did; slow = it hadn't finished in time (it may have opened a
+        dialog). "pressed":null if there's nothing there at all.
+
+    {"id":13,"op":"focus"}
+        Gives the watched text field (see 'watch') the keyboard, so that
+        keys typed next go into it: {"id":13,"field":{"focused","value"}}:
+        whether it has the keyboard now, and its text (null if that can't
+        be read). "field":null if no field is being watched. With
+        "give":false it only says how the field is.
+
+    {"id":15,"op":"scroll","x":500,"y":300,"dx":0,"dy":3,"notch":100,"ignorePid":123}
+        Scrolls what's at that point by so many turns of a mouse wheel (dy:
+        down is positive; dx: right is positive; a turn is `notch` pixels),
+        without the mouse: {"id":15,"scrolled":{"kind","name","moved"}}
+        (moved = false: it was at the end already), or "scrolled":null if
+        nothing there scrolls.
 
   Errors come back as {"id":n,"error":"..."}.
 
@@ -464,9 +500,33 @@ public class JelleCaret {
   public int fx, fy, fw, fh;  // the field's bounds
 }
 
+public class JellePressed {
+  public string did;    // "press", "toggle", "select", "add", "expand", "collapse" or "focus"; "" = nothing there to press
+  public string kind;   // what it is ("button", "check box", "link"...), in the system's language
+  public string name;
+  public string error;  // why pressing it failed, if it did
+  public bool slow;     // it hadn't finished in time (a dialog it opened may be holding it up)
+}
+
+public class JelleField {
+  public bool focused;   // it has the keyboard
+  public string value;   // its text (null if it can't be read)
+}
+
+public class JelleButton {
+  public string name;
+  public int x, y, w, h;  // its centre and size
+}
+
+public class JelleScrolled {
+  public string kind, name;  // what scrolled
+  public bool moved;         // false: it was at the end already
+}
+
 public static class JelleAutomation {
   [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
 
   class Step { public AutomationElement El; public Rect Box; public ControlType Type; }
 
@@ -603,6 +663,250 @@ public static class JelleAutomation {
     }
     return path.Count - 1;
   }
+
+  // ---- pressing, typing and scrolling without the mouse ------------------------
+  //
+  // UI Automation can press a button, tick a box, pick a list item, set a
+  // text field's text and scroll a pane by asking the app to do it, the way
+  // a screen reader does for someone who can't use a mouse. The cursor
+  // never moves, and no mouse or keyboard input is made up.
+
+  const int REACH = 5;  // how many controls out from the point to look (the point may be on the text or picture inside a button)
+
+  static string Short(string s) {
+    if (s == null) return "";
+    s = s.Replace("\r", " ").Replace("\n", " ").Trim();
+    return s.Length > 80 ? s.Substring(0, 80) + "..." : s;
+  }
+
+  static T Pattern<T>(AutomationElement el, AutomationPattern pattern) where T : class {
+    object p;
+    return el.TryGetCurrentPattern(pattern, out p) ? p as T : null;
+  }
+
+  /**
+   * What a click on this control would do, as something UI Automation can
+   * do instead (and `did`, a word for it), or null if there's nothing.
+   * how: "click", "open" (a double click) or "add" (a click with Ctrl held).
+   */
+  static Action Plan(AutomationElement el, ControlType type, string how, out string did) {
+    did = null;
+    var invoke = Pattern<InvokePattern>(el, InvokePattern.Pattern);
+    var toggle = Pattern<TogglePattern>(el, TogglePattern.Pattern);
+    var item = Pattern<SelectionItemPattern>(el, SelectionItemPattern.Pattern);
+    var fold = Pattern<ExpandCollapsePattern>(el, ExpandCollapsePattern.Pattern);
+    if (fold != null && fold.Current.ExpandCollapseState == ExpandCollapseState.LeafNode) fold = null;
+    Action flip = null;
+    string flipped = null;
+    if (fold != null) {
+      bool shut = fold.Current.ExpandCollapseState == ExpandCollapseState.Collapsed;
+      flipped = shut ? "expand" : "collapse";
+      flip = () => { if (shut) fold.Expand(); else fold.Collapse(); };
+    }
+
+    if (how == "open") {
+      if (invoke != null) { did = "press"; return () => invoke.Invoke(); }
+      if (flip != null) { did = flipped; return flip; }
+      return null;
+    }
+    if (how == "add") {
+      if (item != null) {
+        did = "add";
+        return () => { if (item.Current.IsSelected) item.RemoveFromSelection(); else item.AddToSelection(); };
+      }
+      if (toggle != null) { did = "toggle"; return () => toggle.Toggle(); }
+      return null;
+    }
+
+    // A plain click means different things on different controls: into a
+    // text field it puts the keyboard there, on a tab or a list item it
+    // picks it (opening it takes a double click), on a button it presses it.
+    if (type == ControlType.Edit) { did = "focus"; return () => el.SetFocus(); }
+    if (type == ControlType.ComboBox) {
+      if (flip != null) { did = flipped; return flip; }
+      did = "focus";
+      return () => el.SetFocus();
+    }
+    if (type == ControlType.CheckBox && toggle != null) { did = "toggle"; return () => toggle.Toggle(); }
+    bool picks = type == ControlType.RadioButton || type == ControlType.TabItem || type == ControlType.ListItem ||
+                 type == ControlType.DataItem || type == ControlType.TreeItem;
+    if (picks && item != null) { did = "select"; return () => item.Select(); }
+    if (type == ControlType.MenuItem && flip != null) { did = flipped; return flip; }
+    if (invoke != null) { did = "press"; return () => invoke.Invoke(); }
+    if (toggle != null) { did = "toggle"; return () => toggle.Toggle(); }
+    if (item != null) { did = "select"; return () => item.Select(); }
+    if (flip != null) { did = flipped; return flip; }
+    return null;
+  }
+
+  /**
+   * Presses what's at (x, y) as a click there would (see Plan), without the
+   * mouse. Null if there's nothing there (or it's process ignorePid's, or
+   * the app took longer than timeoutMs to say what's there); did = "" if
+   * what's there can't be pressed this way.
+   *
+   * Pressing can take a while (a button that opens a dialog may not answer
+   * until the dialog is closed), so once it has started it's left to
+   * finish, and the answer says `slow`. But if it hasn't even started by
+   * then, it's called off: it never happens after we've said it didn't.
+   */
+  public static JellePressed Press(int x, int y, uint ignorePid, string how, int timeoutMs) {
+    var job = new JellePressed();
+    var gate = new object();
+    bool calledOff = false;
+    var worker = new Thread(() => {
+      try {
+        var path = PathAt(x, y, ignorePid);
+        if (path == null) return;
+        Action act = null;
+        string did = null;
+        AutomationElement target = null;
+        for (int i = path.Count - 1; i >= 0 && i >= path.Count - REACH && act == null; i--) {
+          act = Plan(path[i].El, path[i].Type, how, out did);
+          if (act != null) target = path[i].El;
+        }
+        // Nothing to press: a click would still put the keyboard there, if it can have it.
+        for (int i = path.Count - 1; how == "click" && i >= 0 && i >= path.Count - REACH && act == null; i--) {
+          var el = path[i].El;
+          if (!el.Current.IsKeyboardFocusable) continue;
+          did = "focus";
+          act = () => el.SetFocus();
+          target = el;
+        }
+        var said = target ?? path[path.Count - 1].El;
+        try { job.kind = said.Current.LocalizedControlType; job.name = Short(said.Current.Name); } catch (Exception) { }
+        lock (gate) {
+          if (calledOff) return;
+          job.did = act == null ? "" : did;
+        }
+        if (act == null) return;
+        try { act(); } catch (Exception e) { job.error = e.Message; }
+      } catch (Exception) { }
+    });
+    worker.IsBackground = true;
+    worker.Start();
+    bool finished = worker.Join(timeoutMs);
+    lock (gate) {
+      if (job.did == null) {
+        calledOff = true;
+        return null;
+      }
+      job.slow = !finished;
+      return job;
+    }
+  }
+
+  /**
+   * A button on the taskbar (a pinned or running app) by its name: the
+   * same name is best, then a name starting with it ("Google Chrome - 2
+   * running windows"), then one with it as a word ("chrome"); earlier
+   * names before later ones, and the shorter name of two as good. Null if
+   * there's none (or the taskbar doesn't answer in time).
+   */
+  public static JelleButton TaskbarButton(string[] names, int timeoutMs) {
+    return Run(() => {
+      JelleButton best = null;
+      int bestRank = int.MaxValue;
+      var cache = new CacheRequest();
+      cache.Add(AutomationElement.NameProperty);
+      cache.Add(AutomationElement.BoundingRectangleProperty);
+      foreach (string cls in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" }) {
+        for (IntPtr bar = FindWindowEx(IntPtr.Zero, IntPtr.Zero, cls, null); bar != IntPtr.Zero; bar = FindWindowEx(IntPtr.Zero, bar, cls, null)) {
+          AutomationElementCollection buttons;
+          using (cache.Activate()) {
+            buttons = AutomationElement.FromHandle(bar).FindAll(TreeScope.Descendants,
+              new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+          }
+          foreach (AutomationElement b in buttons) {
+            string label = b.Cached.Name ?? "";
+            var r = b.Cached.BoundingRectangle;
+            if (label.Length == 0 || r.IsEmpty || r.Width < 1 || r.Height < 1) continue;
+            string padded = " " + label.ToLowerInvariant() + " ";
+            for (int i = 0; i < names.Length; i++) {
+              string n = (names[i] ?? "").Trim().ToLowerInvariant();
+              if (n.Length == 0) continue;
+              int rank = padded == " " + n + " " ? 0 : padded.StartsWith(" " + n + " ") ? 1 : padded.Contains(" " + n + " ") ? 2 : -1;
+              if (rank < 0) continue;
+              rank += i * 3;
+              if (rank < bestRank || (rank == bestRank && label.Length < best.name.Length)) {
+                bestRank = rank;
+                best = new JelleButton {
+                  name = label, w = (int)Math.Round(r.Width), h = (int)Math.Round(r.Height),
+                  x = (int)Math.Round(r.X + r.Width / 2), y = (int)Math.Round(r.Y + r.Height / 2),
+                };
+              }
+              break;
+            }
+          }
+        }
+      }
+      return best;
+    }, timeoutMs);
+  }
+
+  static JelleField FieldNow() {
+    var el = watched;
+    if (el == null) return null;
+    var f = new JelleField();
+    var value = Pattern<ValuePattern>(el, ValuePattern.Pattern);
+    if (value != null) {
+      string v = value.Current.Value;
+      f.value = v != null && v.Length > 2000 ? v.Substring(v.Length - 2000) : v; // (the end of it is what was just typed)
+    }
+    f.focused = el.Current.HasKeyboardFocus;
+    return f;
+  }
+
+  /**
+   * How the watched text field (Watch) is, first giving it the keyboard if
+   * `give`: the keys typed next (by Windows-MCP) then go into it, as if it
+   * had been clicked. Null if there's none, or no answer in time.
+   */
+  public static JelleField Focus(bool give, int timeoutMs) {
+    return Run(() => {
+      var el = watched;
+      if (el == null) return null;
+      if (give) {
+        try { el.SetFocus(); } catch (Exception) { }
+        for (int i = 0; i < 6 && !el.Current.HasKeyboardFocus; i++) Thread.Sleep(30);
+      }
+      return FieldNow();
+    }, timeoutMs);
+  }
+
+  /**
+   * Scrolls what's at (x, y) by so many turns of a mouse wheel (dy down,
+   * dx right, `notch` pixels a turn), without the mouse: the nearest
+   * control round the point that scrolls that way. Null if nothing there
+   * does. (It works out how far that is of the whole and scrolls there in
+   * one go: asked for one small step after another, apps don't all add them up.)
+   */
+  public static JelleScrolled Scroll(int x, int y, uint ignorePid, int dx, int dy, int notch, int timeoutMs) {
+    return Run(() => {
+      var path = PathAt(x, y, ignorePid);
+      if (path == null) return null;
+      bool vertical = dy != 0;
+      int turns = Math.Abs(vertical ? dy : dx);
+      bool forward = (vertical ? dy : dx) > 0;
+      for (int i = path.Count - 1; i >= 0; i--) {
+        var scroll = Pattern<ScrollPattern>(path[i].El, ScrollPattern.Pattern);
+        if (scroll == null) continue;
+        if (vertical ? !scroll.Current.VerticallyScrollable : !scroll.Current.HorizontallyScrollable) continue;
+        double from = vertical ? scroll.Current.VerticalScrollPercent : scroll.Current.HorizontalScrollPercent;
+        double view = vertical ? scroll.Current.VerticalViewSize : scroll.Current.HorizontalViewSize; // % of it that shows
+        var box = path[i].El.Current.BoundingRectangle;
+        double shown = vertical ? box.Height : box.Width;
+        if (from < 0 || view <= 0 || view >= 100 || shown <= 0) continue;
+        double range = shown * (100 - view) / view; // pixels from one end to the other
+        double to = Math.Max(0, Math.Min(100, from + (forward ? 100.0 : -100.0) * turns * Math.Max(notch, 1) / range));
+        if (vertical) scroll.SetScrollPercent(ScrollPattern.NoScroll, to); else scroll.SetScrollPercent(to, ScrollPattern.NoScroll);
+        var done = new JelleScrolled { moved = Math.Abs(to - from) > 0.001 };
+        try { done.kind = path[i].El.Current.LocalizedControlType; done.name = Short(path[i].El.Current.Name); } catch (Exception) { }
+        return done;
+      }
+      return null;
+    }, timeoutMs);
+  }
 }
 '@
   $script:automation = $true
@@ -653,6 +957,26 @@ while ($true) {
         $caret = $null
         if ($script:automation) { $caret = [JelleAutomation]::Caret(300) }
         $out = @{ id = $id; caret = $caret }
+      }
+      'press' {
+        $pressed = $null
+        if ($script:automation) { $pressed = [JelleAutomation]::Press([int]$req.x, [int]$req.y, [uint32]$req.ignorePid, [string]$req.how, 1500) }
+        $out = @{ id = $id; pressed = $pressed }
+      }
+      'focus' {
+        $field = $null
+        if ($script:automation) { $field = [JelleAutomation]::Focus(($req.give -ne $false), 800) }
+        $out = @{ id = $id; field = $field }
+      }
+      'scroll' {
+        $scrolled = $null
+        if ($script:automation) { $scrolled = [JelleAutomation]::Scroll([int]$req.x, [int]$req.y, [uint32]$req.ignorePid, [int]$req.dx, [int]$req.dy, [int]$req.notch, 1500) }
+        $out = @{ id = $id; scrolled = $scrolled }
+      }
+      'taskbutton' {
+        $button = $null
+        if ($script:automation) { $button = [JelleAutomation]::TaskbarButton([string[]]@($req.names), 1500) }
+        $out = @{ id = $id; button = $button }
       }
       'screen' {
         $png = [JelleDesktop]::Screen([int]$req.x, [int]$req.y, [int]$req.w, [int]$req.h)

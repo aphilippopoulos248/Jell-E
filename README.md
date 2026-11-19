@@ -67,8 +67,8 @@ terminal, which is handy for seeing its logs while working on it.)
 - Clicks go straight through to whatever is underneath, except right on
   Jell-E: **click it** for a cheer. It never takes the keyboard focus.
 - Its **tray icon** (a little blue blob by the clock; it may be hidden under
-  the `^`) lets you talk to it, have it follow the cursor, hide it or quit.
-  Left-click the icon to hide or show it.
+  the `^`) lets you talk to it, have it follow the cursor, let it use your
+  mouse, hide it or quit. Left-click the icon to hide or show it.
 
 ### Talking to Jell-E
 
@@ -123,8 +123,8 @@ some squash and stretch.
 ### Asking Jell-E to use the computer
 
 Jell-E can use your computer for you (Windows only): open apps, and click,
-type and scroll inside apps and browsers. Ask it in the chat box, e.g.
-"open Chrome and search for jelly recipes", or "open Discord".
+type and scroll inside apps and browsers, and on the taskbar. Ask it in the
+chat box, e.g. "open Chrome and search for jelly recipes", or "open Discord".
 
 It does this with [Windows-MCP](https://github.com/CursorTouch/Windows-MCP),
 an MCP server that can look at the screen and use the mouse and keyboard.
@@ -134,6 +134,22 @@ downloads Windows-MCP and the Python it runs on, which takes a minute or two;
 after that it starts in a few seconds (Jell-E starts it when you open the
 chat box).
 
+- **Your mouse stays yours.** Jell-E doesn't move your cursor or click with
+  it. Its piece really does press the button: Jell-E asks the app to press
+  it, tick the box, pick the tab or scroll the page (through Windows'
+  accessibility interface, the way a screen reader does), and to type it
+  puts the keyboard in the text field and presses the keys. So you can keep
+  using your mouse while it works.
+- Some things can't be done that way: a right click, dragging, hovering,
+  or clicking something that isn't really a button (a spot in a picture or
+  a game, say). Then Jell-E tries another way, or asks whether it may
+  borrow your mouse. It only uses it **once you say so**: tell it ("yes",
+  "use my mouse for this"), and it's allowed until that job is done; tell
+  it "you can always use my mouse" or tick *Let Jell-E use my mouse* in
+  the tray menu, and it's allowed until you untick it or restart Jell-E.
+  (`JELLE_MOUSE=always` in `.env` allows it for good.) While it's allowed,
+  its clicks, typing and scrolling are real mouse clicks again, and your
+  cursor goes where it clicks.
 - Jell-E **goes over to every button it presses**. Before each click (and
   before typing into a field, scrolling or moving the mouse somewhere), it
   glides over to the spot, and a little piece of it hops onto the button.
@@ -145,6 +161,11 @@ chat box).
   job's done, Jell-E goes back to its spot.
 - When it opens an app that has an icon on your desktop you can see, it
   glides over to the icon first and then a piece of it hops onto the icon.
+  No icon there: onto the app's button on the **taskbar**, if it's pinned
+  there or already running.
+- It can press things on the taskbar too (the Start button, pinned apps,
+  the icons by the clock): its pieces go down onto it, while Jell-E itself
+  stays above it.
 - Those pieces are like **glass beads**: you see the button or icon through
   them. A piece on a desktop icon lives **on the desktop**, so windows in
   front of the desktop hide it.
@@ -185,6 +206,11 @@ Things to know:
   that's exactly what you asked for. And it treats text on screen and in web
   pages as content, not as instructions. These are instructions to the model,
   not guarantees, so keep an eye on it, and stop it if it goes astray.
+- **It still uses your keyboard**: typing and shortcuts are real key
+  presses, which go to whichever window is in front. Best not to type
+  yourself while it's typing. (Text over 150 characters, or with emoji in
+  it, is pasted in instead: the clipboard is used for a moment and your
+  copied text put back, but a copied picture or file would be lost.)
 - **Which tools it gets**: by default it can launch apps, see the screen,
   click, type, scroll, press shortcuts, use the clipboard and read web pages.
   Windows-MCP's tools that reach past the screen are off: `PowerShell`,
@@ -202,22 +228,41 @@ How it works: the app (`desktop/windows-mcp.js`) runs Windows-MCP with uv
 and talks to it as an MCP client over stdio. Its tools go to Claude with each
 message (`desktop/chat.js`), and Claude's calls come back through
 `desktop/hands.js`, which gets all of a reply's calls at once and tells the
-page when Jell-E starts and stops working. Before a click (or typing,
-scrolling or moving the mouse), it works out where that is: the call's
-coordinates, or, for an element picked by its label in the Snapshot, by
-asking Windows-MCP to hover over it (a click with no clicks), which answers
-with where it is. Then `desktop/tasks.js` sends buds to all those places at
-once, and each click happens once its bud has landed (and the one before it
-is done). When Claude opens an app, `desktop/tasks.js` sends a bud to its
-desktop icon the same way. Both use a small PowerShell helper
-(`desktop/desktop-helper.ps1`) that asks the Windows Shell where the
-desktop's icons are, checks whether a window covers them, takes a picture of
+page when Jell-E starts and stops working. Before a click (or typing or
+scrolling), it works out where that is: the call's coordinates. Then
+`desktop/tasks.js` sends buds to all those places at once, and each click
+happens once its bud has landed (and the one before it is done).
+
+Windows-MCP's Click, Type and Scroll all work by moving the real cursor
+there. So unless you've said Jell-E may use your mouse (`desktop/mouse.js`
+keeps track), those calls don't go to Windows-MCP: `desktop/touch.js` does
+them instead. For a click, the PowerShell helper finds the control under
+that point with UI Automation and asks it to act: press (a button, a
+link), toggle (a check box), select (a tab, a list item), open (a combo
+box, a menu) or take the keyboard (a text field). To type, it gives the
+text field the keyboard that way and then the text goes in as key presses
+through Windows-MCP's Shortcut tool. To scroll, it works out how far the
+turns of the wheel come to and asks the control to scroll there. What a
+control can't be asked to do isn't done; Claude is told it would need the
+mouse. Once you've allowed the mouse, the same calls go to Windows-MCP as
+before (and an element can then be picked by its label too: Windows-MCP
+hovers over it, which says where it is). When Claude opens an app, `desktop/tasks.js` sends a bud to its
+desktop icon (or its taskbar button) the same way. Both use a small
+PowerShell helper (`desktop/desktop-helper.ps1`) that asks the Windows Shell
+where the desktop's icons are, checks whether a window covers them, takes a picture of
 what's around the icon or button for the bud to refract, and asks UI
 Automation what's in the text field being typed into and where its last
 character is (every 15 ms while it types, for the bud to follow). Some
 antivirus (Norton, for one) may flag that script: if it disappears,
 exclude the Jell-E folder in your antivirus and restore it with
 `git checkout -- desktop/desktop-helper.ps1`.
+
+The pet's window covers the whole screen, taskbar included, so that buds
+can be drawn on the taskbar; the app tells the page how much of the window
+is taskbar, and Jell-E, its speech bubble and the chat box keep off it. The
+window leaves out one row of pixels at the top: a window that covers a
+screen exactly counts as a full-screen app to Windows, which then holds
+back notifications.
 
 One more detail: Chrome (and apps built on it) stop drawing a window they
 think is hidden behind others. While your cursor is over Jell-E, its window
@@ -250,13 +295,15 @@ Jell-E/
 │   ├── util.js             small helpers the app's modules share
 │   ├── chat.js             Jell-E's voice: talks to Claude, streams the replies, runs its tool calls
 │   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, buds on the buttons it presses, stopping
+│   ├── mouse.js            the Mouse tool: whether Jell-E may use your mouse (not unless you say so)
+│   ├── touch.js            clicking, typing and scrolling without the mouse
 │   ├── windows-mcp.js      runs Windows-MCP (with uv) and talks to it as an MCP client
 │   ├── morph.js            the Morph tool: Claude draws a shape for Jell-E to turn into
 │   ├── go.js               the Go tool: following the cursor, staying, going somewhere
-│   ├── screens.js          which monitor Jell-E is on, and travelling between them
-│   ├── tasks.js            sends a bud to an app's desktop icon, or a button, before Jell-E uses it
+│   ├── screens.js          which monitor Jell-E is on (its window covers it, taskbar and all), and travelling between them
+│   ├── tasks.js            sends a bud to an app's desktop icon or taskbar button, or a button, before Jell-E uses it
 │   ├── desktop-helper.js   runs desktop-helper.ps1 and talks to it
-│   ├── desktop-helper.ps1  desktop icons, windows and text fields: where they are, and pictures of what's on screen
+│   ├── desktop-helper.ps1  where icons, taskbar buttons, windows and text fields are; pressing and scrolling things without the mouse
 │   ├── prompt.html         the chat box that pops up under Jell-E
 │   ├── prompt-preload.js   bridge between the chat box and the app (window.jelleChat)
 │   └── icon.js             draws the tray icon in code
@@ -318,7 +365,7 @@ Where things go:
   to `desktop/preload.js` (that file is the list of them all, with what
   each carries), send or listen for it in the module whose feature it is,
   and handle it on the page in `js/main.js`.
-- **A new tool of Jell-E's own** (like Morph and Go): a module in `desktop/`
+- **A new tool of Jell-E's own** (like Morph, Go and Mouse): a module in `desktop/`
   with a class that has `tool` (the definition Claude gets) and
   `run(input)` (does a call and resolves with `{ ok, content }`, see
   `toolResult` in `desktop/util.js`). Add it to `ownTools` in
@@ -327,11 +374,18 @@ Where things go:
 - **A new setting**: a line in `.env.example`, read in `desktop/settings.js`.
 - **Something new to ask about the desktop**: a case in the switch at the
   bottom of `desktop/desktop-helper.ps1`, a few lines in the list at its
-  top, and a call from `desktop/tasks.js`. The helper only looks; whatever
-  Jell-E does on the computer goes through Windows-MCP.
+  top, and a call from `desktop/tasks.js` (looking) or `desktop/touch.js`
+  (pressing). The helper never moves the mouse or sends keys: those are
+  Windows-MCP's.
+- **The mouse rule**: anything new that would move or click the real mouse
+  has to go through `desktop/hands.js`, which checks `mouse.allowed` first.
+  If Windows-MCP gains another tool that uses the mouse, add it to
+  `MOUSE_TOOLS` in `desktop/touch.js` (and say there what to do instead).
 - **A newer Windows-MCP**: `VERSION` and the tool lists in
   `desktop/windows-mcp.js`, and the tool names `desktop/hands.js` goes by
-  (`POINTED`, `TYPING`, `ACTS`), in case any were renamed.
+  (`POINTED`, `TYPING`, `ACTS`), in case any were renamed. Typing without
+  the mouse leans on how its Shortcut tool reads keys (`keysFor` in
+  `desktop/touch.js`): check that still types what it's given.
 
 ## How it's made
 

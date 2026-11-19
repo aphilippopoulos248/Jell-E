@@ -3,7 +3,7 @@
  * (see desktop/cli.js) or `npm start`.
  *
  * Jell-E lives in a transparent, always-on-top window that covers the screen
- * (minus the taskbar). The window lets every click through to whatever is
+ * (taskbar and all). The window lets every click through to whatever is
  * underneath, except while the cursor is right over Jell-E: then it takes
  * the click, so you can click Jell-E to make it cheer. It never takes the
  * keyboard focus.
@@ -25,7 +25,9 @@
  * through Windows-MCP (desktop/hands.js, desktop/windows-mcp.js). It goes over
  * to where it's working: before each button it presses, a piece of it hops
  * onto the button, and to open an app, onto the app's desktop icon
- * (desktop/tasks.js, and js/sim/buds.js on the page).
+ * (desktop/tasks.js, and js/sim/buds.js on the page). Your mouse is yours:
+ * it presses, types and scrolls without it (desktop/touch.js) unless you've
+ * said it may use it (desktop/mouse.js; the tray menu, or tell it).
  * Alt+Shift+J (or the tray menu) stops it.
  *
  * Changing shape: asked to turn into something, Claude draws it and Jell-E
@@ -59,6 +61,7 @@ let chat = null;
 let helper = null; // Jell-E's eyes on the desktop (desktop/desktop-helper.js)
 let hands = null;  // Jell-E using the computer (desktop/hands.js)
 let go = null;     // where Jell-E goes (desktop/go.js)
+let mouse = null;  // whether it may use the user's mouse (desktop/mouse.js)
 let screens = null; // which screen it's on, and getting to the others (desktop/screens.js)
 
 const arg = process.argv.find((a) => a.startsWith('--jelle='));
@@ -96,16 +99,23 @@ function start() {
   const { Go } = require('./go');
   const { Hands } = require('./hands');
   const { Morpher } = require('./morph');
+  const { Mouse } = require('./mouse');
+  const settings = require('./settings');
   const { Tasks } = require('./tasks');
+  const { Touch } = require('./touch');
   const { WindowsMcp } = require('./windows-mcp');
 
   // Using the computer: Windows-MCP's tools, with buds going to where it acts.
+  // The user's mouse is theirs: unless they say it may use it (`mouse`), Jell-E
+  // presses, types and scrolls by itself (`touch`).
   helper = new DesktopHelper();
   const mcp = new WindowsMcp();
   const tasks = new Tasks(helper, win, { crossTo: (display, toward) => screens.crossTo(display, toward) });
-  hands = new Hands(mcp, tasks, [win, promptWin]);
+  mouse = new Mouse({ always: settings.mouseAlways, changed: () => updateTrayMenu() });
+  hands = new Hands(mcp, tasks, [win, promptWin], { mouse, touch: new Touch(helper, mcp) });
 
-  // Jell-E's own tools: moving around and changing shape. Each is an object
+  // Jell-E's own tools: moving around, changing shape, and being told it may
+  // (or may not) use the mouse. Each is an object
   // with `tool` (the definition Claude gets) and `run(input)`, which does a
   // call and resolves with { ok, content } (see toolResult in
   // desktop/util.js). A new one only needs adding to `ownTools`.
@@ -117,7 +127,7 @@ function start() {
     settled: () => screens.settle(),
     changed: () => updateTrayMenu(),
   });
-  const ownTools = [new Morpher(win), go];
+  const ownTools = [new Morpher(win), go, mouse];
   const own = Object.fromEntries(ownTools.map((t) => [t.tool.name, (input) => t.run(input)]));
 
   chat = new Chat((event) => sendTo(win, 'jelle:speech', event), {
@@ -126,6 +136,7 @@ function start() {
     problem: () => hands.problem,
     onTurnEnd: () => {
       hands.end();
+      mouse.endJob(); // ("you can use my mouse for this": this is over)
       updateTrayMenu();
       goHome();
     },
@@ -229,7 +240,7 @@ ipcMain.on('jelle:cursor', (event) => {
     if (display.id !== screens.displayId) screens.crossTo(display, p);
   }
   const b = win.getContentBounds();
-  event.returnValue = { x: p.x - b.x, y: p.y - b.y };
+  event.returnValue = { x: p.x - b.x, y: p.y - b.y, inset: screens.inset };
 });
 
 ipcMain.on('jelle:clickable', (_event, on) => {
@@ -285,6 +296,7 @@ ipcMain.on('jelle:chat-anchor', (_event, at) => {
 ipcMain.on('jelle:open-chat', openChat);   // right-click on Jell-E
 ipcMain.on('jelle:close-chat', closeChat); // Esc in the chat box
 ipcMain.on('jelle:say', (_event, text) => {
+  mouse.endJob(); // (a new job: it may use the mouse only if they say so again, or said always)
   chat.say(text);
   updateTrayMenu(); // (it may be about to work: "Stop" in the menu)
 });
@@ -309,6 +321,7 @@ function updateTrayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Talk to Jell-E', accelerator: CHAT_HOTKEY, registerAccelerator: false, click: openChat },
     { label: 'Follow the cursor', type: 'checkbox', checked: !!(go && go.following), enabled: !!go, click: () => go.setFollowing(!go.following) },
+    { label: 'Let Jell-E use my mouse', type: 'checkbox', checked: !!(mouse && mouse.allowed), enabled: !!mouse, click: () => mouse.set(!mouse.allowed) },
     { label: 'Stop what Jell-E is doing', accelerator: STOP_HOTKEY, registerAccelerator: false, click: stopWorking, enabled: !!(chat && chat.turn) },
     { label: win.isVisible() ? 'Hide Jell-E' : 'Show Jell-E', click: toggle },
     { type: 'separator' },

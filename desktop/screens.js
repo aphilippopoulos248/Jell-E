@@ -1,7 +1,8 @@
 /*
- * Jell-E's screens (main process). The pet's window covers one screen (its
- * work area, without the taskbar), so Jell-E can't just walk onto the next
- * one. To get there, it travels to the edge between the two screens and
+ * Jell-E's screens (main process). The pet's window covers one screen
+ * (taskbar and all, so its buds can go and press things there; Jell-E
+ * itself keeps to the work area: `inset`), so Jell-E can't just walk onto
+ * the next one. To get there, it travels to the edge between the two screens and
  * slips off it ('jelle:cross'); then the window moves over and Jell-E comes
  * in from the matching edge on the other side ('jelle:enter'). The page does
  * the travelling (js/main.js). So it never jumps from one screen to another.
@@ -29,6 +30,9 @@ class Screens {
     this.displayId = null; // the screen the window is on
     this.homeId = null;    // the screen Jell-E's spot is on
     this.crossing = null;  // { id, display, edge, done, finish, timer }
+    // How far in from the window's edges the screen's work area starts (px:
+    // the taskbar's side). The page keeps Jell-E inside it (js/sim/travel.js).
+    this.inset = { left: 0, top: 0, right: 0, bottom: 0 };
     this.lastId = 0;
     ipcMain.on('jelle:crossed', (_event, answer) => answer && this._crossed(answer.id, answer.exit));
   }
@@ -52,8 +56,16 @@ class Screens {
   fit(display) {
     this.displayId = display.id;
     if (!find(this.homeId)) this.homeId = display.id;
-    this.win.setBounds(display.workArea);
-    notQuiteRectangular(this.win, display.workArea);
+    const bounds = windowBounds(display);
+    const area = display.workArea;
+    this.win.setBounds(bounds);
+    notQuiteRectangular(this.win, bounds);
+    this.inset = {
+      left: Math.max(area.x - bounds.x, 0),
+      top: Math.max(area.y - bounds.y, 0),
+      right: Math.max(bounds.x + bounds.width - (area.x + area.width), 0),
+      bottom: Math.max(bounds.y + bounds.height - (area.y + area.height), 0),
+    };
   }
 
   /** The screens changed: stay on the same one if it's still there. */
@@ -143,6 +155,18 @@ function facingEdge(a, b) {
   let x0 = Math.max(a.x, b.x), x1 = Math.min(a.x + a.width, b.x + b.width);
   if (x1 - x0 < MIN_SHARED) { x0 = a.x; x1 = a.x + a.width; }
   return { side, x0, y0: y, x1, y1: y };
+}
+
+/**
+ * Where the pet's window goes on a screen: over all of it, taskbar
+ * included, but for one row of pixels on the side away from the taskbar.
+ * (A window that covers a screen exactly counts as a full-screen app to
+ * Windows, which then holds back notifications and lets the taskbar drop
+ * behind other windows.)
+ */
+function windowBounds({ bounds, workArea }) {
+  const taskbarOnTop = workArea.y > bounds.y;
+  return { x: bounds.x, y: bounds.y + (taskbarOnTop ? 0 : 1), width: bounds.width, height: bounds.height - 1 };
 }
 
 /**

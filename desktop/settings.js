@@ -10,6 +10,8 @@
  *   JELLE_MODEL         which Claude model Jell-E thinks with
  *   JELLE_TOOLS         which Windows-MCP tools Jell-E may use
  *                       (desktop/windows-mcp.js)
+ *   JELLE_MOUSE         "always": Jell-E may use your mouse without being
+ *                       told it may (desktop/mouse.js)
  *
  * A new setting goes in .env.example (with a line saying what it's for), is
  * read here, and is used from here: nothing else reads process.env for it.
@@ -32,4 +34,7 @@ module.exports = {
 
   /** The Windows-MCP tools Jell-E may use: names with commas between, "all", or '' for the usual ones. */
   tools: process.env.JELLE_TOOLS?.trim() || '',
+
+  /** May Jell-E use the mouse without being told it may? (Otherwise only once the user says so.) */
+  mouseAlways: process.env.JELLE_MOUSE?.trim().toLowerCase() === 'always',
 };

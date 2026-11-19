@@ -6,7 +6,8 @@
  * type, the bud sits just after the text in the field instead, and follows
  * each character as it's typed (followTyping), going by what UI Automation
  * says is in the field. (And visitClose: the close button of the window in
- * front, for Alt+F4.) If it's on another screen, Jell-E first travels over
+ * front, for Alt+F4; and for an app with no icon on the desktop to go to,
+ * its button on the taskbar.) If it's on another screen, Jell-E first travels over
  * there (desktop/screens.js).
  *
  *   1. Find the icon and whether you can see it (no window in front of it),
@@ -77,15 +78,22 @@ class Tasks {
    * Sends a bud to the desktop icon called `name` (roughly: "chrome" finds
    * "Google Chrome"), if there's one you can see, and resolves once it has
    * landed, with a function to call when the job is done (the bud comes
-   * home). Resolves with null if there's no icon to go to.
+   * home). No icon to see: the app's button on the taskbar instead, if it's
+   * pinned there or running. Resolves with null if there's neither.
    */
   async visitIcon(name) {
     if (!this.win.isVisible()) return null;
     const answer = await this._ask('icon', { names: [name], ignorePid: process.pid });
     const icon = answer && answer.icon;
-    if (!icon || !icon.visible) return null;
-    const target = await this._target(icon.x, icon.y, icon.size, 'capture');
-    return target && this._visit({ ...target, onDesktop: true });
+    if (icon && icon.visible) {
+      const target = await this._target(icon.x, icon.y, icon.size, 'capture');
+      return target && this._visit({ ...target, onDesktop: true });
+    }
+    const found = await this._ask('taskbutton', { names: [name] });
+    const button = found && found.button;
+    if (!button) return null;
+    const target = await this._target(button.x, button.y, Math.min(button.w, button.h), 'screen');
+    return target && this._visit({ ...target, onDesktop: false });
   }
 
   /**
@@ -226,7 +234,7 @@ class Tasks {
    * and a picture of what's around it ({ url, x, y, w, h }) from the
    * helper's `picture` op ('capture': just the desktop; 'screen': windows
    * and all; null: no picture). If it's on another screen, Jell-E goes over
-   * there first. Null if it's somewhere Jell-E can't go (like on the taskbar).
+   * there first. Null if it's somewhere Jell-E's window doesn't reach.
    */
   async _target(cx, cy, size, picture) {
     const dip = screen.screenToDipPoint({ x: cx, y: cy });
@@ -241,7 +249,7 @@ class Tasks {
     const at = local({ x: cx - half, y: cy - half, width: size, height: size });
     const x = at.x + at.w / 2;
     const y = at.y + at.h / 2;
-    if (x < 0 || y < 0 || x > b.width || y > b.height) return null; // (on the taskbar, say)
+    if (x < 0 || y < 0 || x > b.width || y > b.height) return null; // (off this screen)
 
     if (!picture) return { x, y, size: at.w, backdrop: null };
     const side = Math.round(size * BACKDROP);

@@ -122,6 +122,10 @@
   let chatting = false; // the chat box is open under Jell-E: it stays put
   let working = false;  // using the computer (desktop/hands.js): it can't be clicked
   let entering = null;  // the window has moved to another screen: come in ({ id, side, at, size, since }, see enter())
+  // The window covers the whole screen, taskbar included (so buds can go and
+  // press things there), but Jell-E, its speech bubble and the chat box keep
+  // to the work area: this far in from the window's edges (CSS px).
+  let inset = { left: 0, top: 0, right: 0, bottom: 0 };
   const sil = [0, 0, 0, 0];
 
   // -- the window's CSS pixels <-> world units
@@ -245,7 +249,7 @@
     const lead = travel.lead;
     creature.silhouetteBounds(sil);
     const below = creature.cy - sil[1]; // how far Jell-E reaches below its centre
-    const lowest = below + (CHAT_GAP + room + 8 - window.innerHeight / 2) / k;
+    const lowest = below + (CHAT_GAP + room + 8 + inset.bottom - window.innerHeight / 2) / k;
     lead.y = Math.max(lead.y, lowest);
     desktop.chatAnchor(
       window.innerWidth / 2 + lead.x * k,
@@ -414,6 +418,15 @@
       // The window never sees the mouse itself, so ask the app where it is.
       const c = desktop.cursor();
       pointer.setClient(c.x, c.y);
+      if (c.inset) {
+        inset = c.inset;
+        const k = cssPerWorld();
+        const to = travel.inset;
+        to.left = inset.left / k;
+        to.top = inset.top / k;
+        to.right = inset.right / k;
+        to.bottom = inset.bottom / k;
+      }
     }
 
     if (hud && pointer.hasMoved && !hudFaded) {
@@ -441,7 +454,7 @@
     if (pet) {
       updateClickable();
       lively = isLively();
-      if (speech.update(now)) speech.place(blobOnScreen(), chatting);
+      if (speech.update(now)) speech.place(blobOnScreen(), chatting, inset);
     }
     renderer.render(time, creature, blobs, face);
     if (budViews) budViews.render(time, buds);

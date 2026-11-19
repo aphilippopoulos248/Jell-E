@@ -22,6 +22,11 @@
  * off this one's edge facing it (startCrossing, checkCrossing), the window
  * moves over, and it comes in by the matching edge there (enter). No jumping.
  *
+ * The window covers the whole screen, taskbar included, so that buds can go
+ * and press things there. Jell-E itself keeps to the screen's work area,
+ * `edgeMargin` inside it: `inset` says how far in from the window's edges
+ * that starts.
+ *
  * Everything here is in world units (see js/config.js): js/main.js converts
  * from and to the window's CSS pixels.
  */
@@ -55,6 +60,7 @@
       this.parked = null;    // where it waits while a bud is out on a task: { x, y }
       this.crossing = null;  // on its way off this screen: { id, side, exit, out, gone }
       this.comingIn = false; // just come in from another screen: still gliding in from past the edge
+      this.inset = { left: 0, top: 0, right: 0, bottom: 0 }; // the work area, in from the window's edges (the taskbar's side)
       this.time = 0;         // (the page's clock, as of the last update)
       this._sil = [0, 0, 0, 0];
     }
@@ -235,16 +241,25 @@
 
     // ---- internals ------------------------------------------------------------
 
-    /** How far from the middle of the screen Jell-E's centre may go: [x, y]. */
-    _reach() {
+    /** Where Jell-E's centre may go: [x0, y0, x1, y1], `edgeMargin` inside the screen's work area. */
+    _room() {
       const p = this.cfg;
+      const i = this.inset;
       const aspect = window.innerWidth / window.innerHeight;
-      return [Math.max(0.5 * aspect * this.zoom - p.edgeMargin, 0), Math.max(0.5 * this.zoom - p.edgeMargin, 0)];
+      const hx = 0.5 * aspect * this.zoom;
+      const hy = 0.5 * this.zoom;
+      let x0 = -hx + i.left + p.edgeMargin;
+      let x1 = hx - i.right - p.edgeMargin;
+      let y0 = -hy + i.bottom + p.edgeMargin;
+      let y1 = hy - i.top - p.edgeMargin;
+      if (x0 > x1) x0 = x1 = (x0 + x1) / 2; // (a screen too small for the margins)
+      if (y0 > y1) y0 = y1 = (y0 + y1) / 2;
+      return [x0, y0, x1, y1];
     }
 
     _onScreen(x, y) {
-      const [hx, hy] = this._reach();
-      return { x: clamp(x, -hx, hx), y: clamp(y, -hy, hy) };
+      const [x0, y0, x1, y1] = this._room();
+      return { x: clamp(x, x0, x1), y: clamp(y, y0, y1) };
     }
 
     /** The point `dist` short of the cursor, coming from where Jell-E is (or where it is, if it's that close already). */
@@ -260,8 +275,9 @@
     _homePoint() {
       if (this.home.cursor) this.home = this._nearCursor(this.cfg.come); // ("come here": that's its spot now)
       const home = this.home;
-      const [hx, hy] = this._reach();
-      return home.spot ? { x: home.spot[0] * hx, y: home.spot[1] * hy } : this._onScreen(home.x, home.y);
+      if (!home.spot) return this._onScreen(home.x, home.y);
+      const [x0, y0, x1, y1] = this._room();
+      return { x: (x0 + x1) / 2 + home.spot[0] * ((x1 - x0) / 2), y: (y0 + y1) / 2 + home.spot[1] * ((y1 - y0) / 2) };
     }
 
     /** How far (x, y) (Jell-E, by default) is from a task's target. */

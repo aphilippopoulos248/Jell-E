@@ -17,6 +17,7 @@
   const BACK_ABOVE = 24;    // return above Jell-E once there's this much room to spare
   const SIDES = ['above', 'right', 'left', 'below'];
   const FADE_MS = 400;      // (matches the fade-out in css/style.css, plus a little)
+  const NO_INSET = { left: 0, top: 0, right: 0, bottom: 0 };
 
   const { clamp } = J.math;
 
@@ -71,14 +72,18 @@
      * Puts the bubble next to Jell-E. `blob` is Jell-E's silhouette in CSS
      * pixels: { left, top, right, bottom } plus its centre { x, y }. While
      * `chatting`, the chat box is below Jell-E, so the bubble keeps out of there.
+     * `inset` ({ left, top, right, bottom }, CSS px) is how far in from the
+     * window's edges it has to stay as well (the taskbar).
      */
-    place(blob, chatting) {
+    place(blob, chatting, inset = NO_INSET) {
       const w = this.el.offsetWidth;
       const h = this.el.offsetHeight;
-      const W = window.innerWidth;
-      const H = window.innerHeight;
-      const clampX = (x) => clamp(x, MARGIN, W - MARGIN - w);
-      const clampY = (y) => clamp(y, MARGIN, H - MARGIN - h);
+      const left = MARGIN + inset.left;
+      const top = MARGIN + inset.top;
+      const right = window.innerWidth - MARGIN - inset.right;
+      const bottom = window.innerHeight - MARGIN - inset.bottom;
+      const clampX = (x) => clamp(x, left, right - w);
+      const clampY = (y) => clamp(y, top, bottom - h);
 
       const spot = (side) => {
         switch (side) {
@@ -91,8 +96,8 @@
       const fits = (side, spare = 0) => {
         if (side === 'below' && chatting) return false;
         const [x, y] = spot(side);
-        return x >= MARGIN + spare && y >= MARGIN + spare &&
-               x + w <= W - MARGIN - spare && y + h <= H - MARGIN - spare;
+        return x >= left + spare && y >= top + spare &&
+               x + w <= right - spare && y + h <= bottom - spare;
       };
 
       // Above if possible; otherwise stay put while it still fits (no flip-flopping).
