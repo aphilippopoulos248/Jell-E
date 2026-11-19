@@ -10,6 +10,9 @@
  *   talking      (desktop pet, saying something out loud: js/ui/voice.js)
  *                the mouth opens and closes with its voice. This is the only
  *                thing that moves the mouth: otherwise it stays a still ω.
+ *   listening    (desktop pet, once you've said "Hey Jell-E": js/ui/ears.js)
+ *                all ears: eyes open and on you, head tilted, no giggling
+ *                or peeking around, and little nods as you talk
  *   busy         (desktop pet, a piece of it is out doing a task: js/sim/buds.js)
  *                eyes narrowed, concentrating, watching the piece; no giggles
  *                or peeking. It cheers when the piece comes home.
@@ -57,6 +60,10 @@
       this.mouthOpen = 0;      // 0 = ω, 1 = wide open
       this.talk = 0;           // 0..1, how loud it's speaking right now (set by js/main.js)
       this.music = null;       // dancing or singing along, how it looks (set by js/main.js; see js/sim/dance.js), or null
+      this.listen = false;     // listening to you talk (set by js/main.js)...
+      this.hear = 0;           // ...and how loud you are right now, 0..1
+      this.lastHear = 0;
+      this.nodT = 0;           // seconds until it can nod again
       this.mouthWide = 0;      // -1 narrow .. 1 wide: the open mouth's shape (singing a vowel)
       this.mouthRound = 0;     // 0..1: how round the open mouth is (an "o")
       this.eyeCalm = 0;        // 0: closed eyes are happy ^ ^ arcs; 1: calm ‿ ‿ ones
@@ -133,7 +140,8 @@
       this.excite = approach(this.excite, ex, ex > this.excite ? 8 : 2.5, dt);
       const moving = this.excite > 0.25;
       const m = this.music;
-      const idle = !moving && this.idleTime > 1.2 && !m; // (no giggling or peeking around while dancing)
+      const listening = this.listen && !m; // (dancing, the music says how it looks)
+      const idle = !moving && this.idleTime > 1.2 && !m && !listening; // (no giggling or peeking around while dancing or listening)
 
       // ---- little scripted moments
       this.cheerT = Math.max(0, this.cheerT - dt);
@@ -210,6 +218,11 @@
         tx = this.peekX;
         ty = this.peekY;
       }
+      // Listening: it looks at you (out of the screen), a touch up.
+      if (listening && !moving && !busy) {
+        tx = 0;
+        ty = 0.15;
+      }
       // The music: it looks the way it sways, and nods.
       if (m && m.look > 0 && !(busy && !moving)) {
         tx += (m.lookX - tx) * m.look;
@@ -228,6 +241,7 @@
       else if (moving) { eye = 1; joy = 0; }
       else if (busy) { eye = 1; joy = 0; } // (squinting, below)
       else if (this.peekT >= 0) { eye = 1; joy = 0; }
+      else if (listening) { eye = 1; joy = 0; } // (all ears)
       else { eye = 0; joy = idle ? 1 : 0; }
       if (giggling) joy = 1;
       if (m && this.cheerT === 0 && !busy) {
@@ -262,6 +276,14 @@
         }
       }
       this.blink = this.blinkT >= 0 ? Math.sin((Math.PI * this.blinkT) / c.blinkDuration) : 0;
+
+      // Listening, it nods along as you talk: a little dip as your voice picks up.
+      this.nodT = Math.max(0, this.nodT - dt);
+      if (listening && this.nodT === 0 && this.hear > 0.3 && this.hear - this.lastHear > 0.08) {
+        this.bounceVel -= 1.1;
+        this.nodT = 0.4;
+      }
+      this.lastHear = this.hear;
 
       // springy hop of the features
       this.bounceVel += (-this.bounce * 120 - this.bounceVel * 9) * dt;
@@ -311,7 +333,8 @@
       this.y += this.vy * dt;
 
       // lean into the motion
-      this.tilt = approach(this.tilt, clamp(-cr.svx * 0.22 + (m ? m.tilt : 0), -0.4, 0.4), m ? 12 : 6, dt);
+      const lean = (m ? m.tilt : 0) + (listening ? c.listenTilt : 0);
+      this.tilt = approach(this.tilt, clamp(-cr.svx * 0.22 + lean, -0.4, 0.4), m ? 12 : 6, dt);
     }
   }
 

@@ -39,6 +39,7 @@
       this.fadeUntil = 0;      // ...and when it's gone (keep placing it until then)
       this.side = 'above';
       this.placed = '';        // last transform, to skip redundant style writes
+      this.at = null;          // where it is: { x, y, w, h } in CSS px (see box)
       this.replying = false;   // showing something Jell-E says (rather than a song's words)
       this.lyric = '';         // the line of the song it's singing, if it is
     }
@@ -86,6 +87,11 @@
       if (this.replying) return;
       if (line) this._show('singing', line);
       else if (this.shown) this._hide(performance.now());
+    }
+
+    /** Where the bubble is ({ x, y, w, h }, CSS px) while it's up, or null: for the caption to keep out of (js/ui/caption.js). */
+    get box() {
+      return this.shown ? this.at : null;
     }
 
     /** Call every frame. Returns true while the bubble is on screen (then place() it). */
@@ -138,6 +144,7 @@
         ? clamp(blob.x - x, TAIL_INSET, w - TAIL_INSET)
         : clamp(blob.y - y, TAIL_INSET, h - TAIL_INSET);
 
+      this.at = { x, y, w, h };
       const placed = `${x},${y},${Math.round(tail)},${this.side}`;
       if (placed === this.placed) return;
       this.placed = placed;

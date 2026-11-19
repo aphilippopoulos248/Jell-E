@@ -79,9 +79,12 @@ class Hands {
     this.mcp.warm();
   }
 
-  /** The tools for Claude ([] if Windows-MCP isn't available: see `problem`). */
-  tools() {
-    return this.mcp.tools();
+  /**
+   * The tools for Claude ([] if Windows-MCP isn't available: see `problem`),
+   * waiting up to `wait` ms for it to start (or the usual while, if not given).
+   */
+  tools(wait) {
+    return this.mcp.tools(wait);
   }
 
   /** Why Jell-E can't use the computer right now, or null. */

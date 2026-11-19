@@ -23,6 +23,11 @@
  * answer streams into a speech bubble on the pet's page. With an ElevenLabs
  * key, Jell-E says it out loud as well (desktop/voice.js).
  *
+ * Hearing: say "Hey Jell-E" and Jell-E listens, answering what you say as if
+ * you'd typed it, until you say "Bye Jell-E" (desktop/ears.js). The speech
+ * recognition runs on this computer, in a process of its own
+ * (desktop/ears-worker.js); the page captures the microphone (js/ui/ears.js).
+ *
  * Doing things: Jell-E can use the computer for you, in any app or browser,
  * through Windows-MCP (desktop/hands.js, desktop/windows-mcp.js). It goes over
  * to where it's working: before each button it presses, a piece of it hops
@@ -48,9 +53,11 @@
  * Jell-E runs at a time: launching another hands the command to the running
  * one and exits. The outcome is printed as one line, which the command shows.
  * `--jelle=sub` and `--jelle=api` switch what it thinks with (your Claude
- * subscription or the API key: desktop/settings.js), and `--jelle=voice-on`
- * and `--jelle=voice-off` whether it speaks (ElevenLabs): saved for next
- * time, and the running Jell-E switches too (they don't start one).
+ * subscription or the API key: desktop/settings.js), `--jelle=voice-on`
+ * and `--jelle=voice-off` whether it speaks (ElevenLabs), and
+ * `--jelle=listen-on` and `--jelle=listen-off` whether it listens for "Hey
+ * Jell-E": saved for next time, and the running Jell-E switches too (they
+ * don't start one).
  * `--jelle=play` and `--jelle=sing` (with `--jelle-song=...`), `--jelle=jam`
  * and `--jelle=stop` are music (MUSIC below): the running Jell-E does them,
  * starting first if it's off (apart from stop).
@@ -67,6 +74,9 @@ const { clamp, sendTo } = require('./util');
 const CHAT_HOTKEY = 'Alt+J';                 // opens the chat box from anywhere
 const STOP_HOTKEY = 'Alt+Shift+J';           // stops whatever Jell-E is doing
 const CHAT_BOX = { width: 380, height: 68 }; // the chat box's window, in screen pixels
+// ms something said out loud waits for Windows-MCP to start (a typed message waits longer,
+// desktop/windows-mcp.js): a conversation shouldn't stall on it. It carries on starting.
+const HANDS_WAIT_SPOKEN = 2000;
 
 let win = null;
 let promptWin = null; // the chat box
@@ -79,6 +89,7 @@ let mouse = null;  // whether it may use the user's mouse (desktop/mouse.js)
 let voice = null;  // saying what it says out loud (desktop/voice.js)
 let screens = null; // which screen it's on, and getting to the others (desktop/screens.js)
 let music = null;  // playing music and dancing to it (desktop/music.js)
+let ears = null;   // hearing you: "Hey Jell-E" (desktop/ears.js)
 
 const arg = process.argv.find((a) => a.startsWith('--jelle='));
 const command = arg ? arg.slice('--jelle='.length) : 'on';
@@ -114,6 +125,16 @@ const SWITCHES = {
     save: () => settings.setSpeak(false),
     apply: () => { settings.setSpeak(false, { save: false }); if (voice) voice.set(false); },
     does: 'keeps quiet (nothing goes to ElevenLabs)',
+  },
+  'listen-on': {
+    save: () => settings.setListen(true),
+    apply: () => { settings.setListen(true, { save: false }); if (ears) ears.set(true); },
+    does: 'listens for "Hey Jell-E"',
+  },
+  'listen-off': {
+    save: () => settings.setListen(false),
+    apply: () => { settings.setListen(false, { save: false }); if (ears) ears.set(false); },
+    does: "doesn't listen (the microphone stays off)",
   },
 };
 const change = SWITCHES[command];
@@ -168,6 +189,7 @@ function start() {
   // (loaded here: only the running Jell-E talks and does things)
   const { Chat } = require('./chat');
   const { DesktopHelper } = require('./desktop-helper');
+  const { Ears } = require('./ears');
   const { Go } = require('./go');
   const { Hands } = require('./hands');
   const { Morpher } = require('./morph');
@@ -205,19 +227,22 @@ function start() {
   const ownTools = [new Morpher(win), go, mouse, music];
   const own = Object.fromEntries(ownTools.map((t) => [t.tool.name, (input) => t.run(input)]));
 
-  // Saying it out loud. When the voice won't work, Jell-E says why in its
-  // bubble, under the reply it came up in.
-  const voiceNotes = [];
-  const showVoiceNotes = () => {
-    if (!voiceNotes.length) return;
-    sendTo(win, 'jelle:speech', { type: 'text', text: voiceNotes.splice(0).map((note) => `\n(${note})`).join('') });
+  // Things Jell-E has to tell you about itself (its voice won't work, its
+  // ears are getting ready) show in its bubble, under the reply they came up in.
+  const notes = [];
+  const showNotes = () => {
+    if (!notes.length) return;
+    sendTo(win, 'jelle:speech', { type: 'text', text: notes.splice(0).map((note) => `\n(${note})`).join('') });
     sendTo(win, 'jelle:speech', { type: 'done' });
   };
+  const tell = (note) => {
+    notes.push(note);
+    if (!chat || !chat.turn) showNotes(); // (or once the reply is over: onTurnEnd)
+  };
+
+  // Saying it out loud.
   voice = new Voice(win, { ...settings.voice, on: settings.speak }, {
-    told: (note) => {
-      voiceNotes.push(note);
-      if (!chat.turn) showVoiceNotes(); // (or once the reply is over: onTurnEnd)
-    },
+    told: tell,
     changed: () => updateTrayMenu(),
   });
 
@@ -226,16 +251,34 @@ function start() {
     voice.hear(event);
   };
   chat = new Chat(onSpeech, {
-    tools: async () => [...ownTools.map((t) => t.tool), ...(await hands.tools())],
+    tools: async ({ spoken } = {}) => [...ownTools.map((t) => t.tool), ...(await hands.tools(spoken ? HANDS_WAIT_SPOKEN : undefined))],
     runTools: (calls, signal) => hands.runAll(calls, signal, own),
     problem: () => hands.problem,
-    onTurnEnd: () => {
+    onTurnEnd: ({ ignored } = {}) => {
       hands.end();
       mouse.endJob(); // ("you can use my mouse for this": this is over)
-      showVoiceNotes();
+      if (ears) ears.turnOver(ignored);
+      showNotes();
       updateTrayMenu();
       goHome();
     },
+  });
+
+  // Hearing you: "Hey Jell-E", and what you say goes to Jell-E like a typed message.
+  ears = new Ears(win, { on: settings.listen }, {
+    say: (text) => say(text, { spoken: true }),
+    busy: () => ({
+      replying: !!chat.turn,
+      answering: !!(chat.turn && chat.turn.spoke),
+      working: !!hands.working,
+    }),
+    woke: () => {
+      // (you may be about to ask for something, and these take a moment to start)
+      helper.warm();
+      hands.warm();
+    },
+    told: tell,
+    changed: () => updateTrayMenu(),
   });
   updateTrayMenu(); // (now with "Follow the cursor")
   if (!globalShortcut.register(CHAT_HOTKEY, toggleChat)) {
@@ -245,10 +288,17 @@ function start() {
     console.warn(`Jell-E: ${STOP_HOTKEY} is taken by another app. Use the tray icon to stop Jell-E.`);
   }
   app.on('will-quit', () => {
-    globalShortcut.unregisterAll();
-    music.stop();
-    helper.stop();
-    mcp.stop();
+    // Each on its own: something going wrong in one mustn't stop the rest, or
+    // leave a half-quit Jell-E holding the single-instance lock (then `jelle`
+    // can't start a new one).
+    const stops = [() => globalShortcut.unregisterAll(), () => ears.stop(), () => music.stop(), () => helper.stop(), () => mcp.stop()];
+    for (const stop of stops) {
+      try {
+        stop();
+      } catch (err) {
+        console.error('Jell-E: while quitting:', err);
+      }
+    }
   });
   // Started by a music command (`jelle play ...`): once the page is ready.
   if (tune) win.webContents.once('did-finish-load', () => playMusic(command, song));
@@ -394,11 +444,14 @@ ipcMain.on('jelle:chat-anchor', (_event, at) => {
 
 ipcMain.on('jelle:open-chat', openChat);   // right-click on Jell-E
 ipcMain.on('jelle:close-chat', closeChat); // Esc in the chat box
-ipcMain.on('jelle:say', (_event, text) => {
+ipcMain.on('jelle:say', (_event, text) => say(text));
+
+/** Something for Jell-E, typed in the chat box or said out loud (`spoken`: desktop/ears.js). */
+function say(text, options) {
   mouse.endJob(); // (a new job: it may use the mouse only if they say so again, or said always)
-  chat.say(text);
+  chat.say(text, options);
   updateTrayMenu(); // (it may be about to work: "Stop" in the menu)
-});
+}
 
 // ---- doing things (desktop/hands.js) ---------------------------------------
 
@@ -443,11 +496,18 @@ function createTray() {
 }
 
 function updateTrayMenu() {
+  // (quitting: the window and the tray are gone, and stopping the music still says it changed)
+  if (!tray || tray.isDestroyed() || win.isDestroyed()) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Talk to Jell-E', accelerator: CHAT_HOTKEY, registerAccelerator: false, click: openChat },
     { label: 'Follow the cursor', type: 'checkbox', checked: !!(go && go.following), enabled: !!go, click: () => go.setFollowing(!go.following) },
     { label: 'Let Jell-E use my mouse', type: 'checkbox', checked: !!(mouse && mouse.allowed), enabled: !!mouse, click: () => mouse.set(!mouse.allowed) },
     { label: "Jell-E's voice", type: 'checkbox', checked: !!(voice && voice.speaking), enabled: !!(voice && voice.available), click: () => { voice.set(!voice.on); settings.setSpeak(voice.on); } },
+    {
+      label: ears && ears.talking ? 'Listen for "Hey Jell-E" (listening now)' : 'Listen for "Hey Jell-E"',
+      type: 'checkbox', checked: !!(ears && ears.available), enabled: !!ears,
+      click: () => { ears.set(!ears.available); settings.setListen(ears.on); },
+    },
     {
       label: 'Use my Claude subscription', type: 'checkbox', checked: settings.auth === 'subscription',
       click: () => { settings.setAuth(settings.auth === 'subscription' ? 'api' : 'subscription'); updateTrayMenu(); },

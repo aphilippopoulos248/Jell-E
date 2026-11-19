@@ -50,6 +50,29 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
    */
   onVoice: (listener) => ipcRenderer.on('jelle:voice', (_event, event) => listener(event)),
 
+  // ---- hearing you (desktop/ears.js) ----
+
+  /**
+   * Jell-E's ears (js/ui/ears.js, and the caption under it: js/ui/caption.js):
+   * { type: 'mic', on } open or close the microphone (answer with earsMic);
+   * { type: 'mode', talking, why } a conversation starts ("Hey Jell-E") or
+   * ends (`why`: 'bye', 'quiet', 'away' or 'off'); { type: 'speech', on }
+   * someone started or stopped speaking; { type: 'heard', text, final } what
+   * they've said so far (final: false), or what went to Jell-E once they
+   * stopped (final: true; '' for nothing).
+   */
+  onEars: (listener) => ipcRenderer.on('jelle:ears', (_event, event) => listener(event)),
+
+  /**
+   * The next bit of what the microphone hears: `samples`, 16 kHz mono (a
+   * Float32Array); `own`: Jell-E's own sound (its voice, its music) was
+   * playing meanwhile, which the microphone may have heard too.
+   */
+  earsAudio: (samples, own) => ipcRenderer.send('jelle:ears-audio', { samples, own: !!own }),
+
+  /** How the microphone is: { on: true }, or { on: false, error, message } when it couldn't be opened. */
+  earsMic: (state) => ipcRenderer.send('jelle:ears-mic', state),
+
   // ---- doing things (desktop/tasks.js) ----
 
   /**

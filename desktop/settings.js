@@ -26,6 +26,10 @@
  *                       tray menu) switch it, and save it here.
  *   JELLE_VOICE_PITCH   how many notes higher (or lower) than the voice
  *                       really is Jell-E speaks
+ *   JELLE_LISTEN        "off": Jell-E doesn't listen for "Hey Jell-E" (the
+ *                       microphone stays off: desktop/ears.js). `jelle listen
+ *                       on` / `jelle listen off` (or the tray menu) switch it,
+ *                       and save it here.
  *
  * A new setting goes in .env.example (with a line saying what it's for), is
  * read here, and is used from here: nothing else reads process.env for it.
@@ -76,6 +80,19 @@ const settings = {
   setSpeak(on, { save = true } = {}) {
     settings.speak = !!on;
     if (save) saveSetting('JELLE_SPEAK', settings.speak ? 'on' : 'off');
+  },
+
+  /** Does Jell-E listen for "Hey Jell-E" (desktop/ears.js)? It can change while Jell-E runs: setListen(). */
+  listen: !/^(off|no|false|0)$/i.test(process.env.JELLE_LISTEN?.trim() || ''),
+
+  /**
+   * Turns listening for "Hey Jell-E" on or off (desktop/ears.js does the
+   * listening; this is the setting) and saves it in .env (JELLE_LISTEN),
+   * unless `save` is false.
+   */
+  setListen(on, { save = true } = {}) {
+    settings.listen = !!on;
+    if (save) saveSetting('JELLE_LISTEN', settings.listen ? 'on' : 'off');
   },
 
   /** Which Claude model Jell-E thinks with. */

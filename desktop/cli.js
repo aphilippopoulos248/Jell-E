@@ -4,10 +4,10 @@
  * and switches a few of its settings. `jelle help` lists them (HELP below,
  * and README.md).
  *
- * The settings it switches (sub/api, voice on/off) are saved in .env and
- * switch a running Jell-E straight away; they don't start one. The music
- * commands (play, sing, jam, stop) go to the running Jell-E, which starts
- * first if it's off (except to stop).
+ * The settings it switches (sub/api, voice on/off, listen on/off) are saved
+ * in .env and switch a running Jell-E straight away; they don't start one.
+ * The music commands (play, sing, jam, stop) go to the running Jell-E, which
+ * starts first if it's off (except to stop).
  *
  * Set it up once with `npm link` in the project folder (see README.md).
  *
@@ -37,16 +37,19 @@ const HELP = `usage: jelle [command]
   jelle api          think with the API key (ANTHROPIC_API_KEY in .env)
   jelle voice on     say replies out loud (ElevenLabs)
   jelle voice off    keep quiet: nothing goes to ElevenLabs
+  jelle listen on    listen for "Hey Jell-E" (the microphone)
+  jelle listen off   don't listen: the microphone stays off
 
   jelle help         show this
 
-sub, api and voice are saved in .env and switch a running Jell-E straight away.`;
+sub, api, voice and listen are saved in .env and switch a running Jell-E straight away.`;
 
 // What was typed (`voice on` is two words) -> the app's --jelle= command.
 const COMMANDS = {
   '': 'toggle', toggle: 'toggle', on: 'on', off: 'off',
   sub: 'sub', subscription: 'sub', api: 'api',
   'voice on': 'voice-on', 'voice off': 'voice-off',
+  'listen on': 'listen-on', 'listen off': 'listen-off',
 };
 const words = process.argv.slice(2).join(' ').trim().replace(/\s+/g, ' ');
 const typed = words.toLowerCase();

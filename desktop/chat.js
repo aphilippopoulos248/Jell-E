@@ -22,6 +22,12 @@
  * And it can change shape (desktop/morph.js): Claude draws a silhouette and
  * Jell-E turns into it for a moment.
  *
+ * What the user says out loud (desktop/ears.js, once they've said "Hey
+ * Jell-E") comes here like a typed message, marked HEARD so Claude knows it
+ * was heard (and may have been heard wrong). The microphone picks up other
+ * things too (other people, a video), so for those Claude answers just
+ * NOT_FOR_ME, and nothing shows.
+ *
  * With JELLE_AUTH set to "subscription" (desktop/settings.js; `jelle sub`
  * and `jelle api` switch it), each reply is a turn of Claude Code on your
  * Claude subscription instead of an API request (desktop/claude-code.js),
@@ -49,6 +55,9 @@ const FORGET_AFTER = 30 * 60 * 1000; // ms of quiet before Jell-E starts a new c
 const MAX_MESSAGES = 200;            // ...or once it has this many messages
 const MAX_STEPS = 40;                // rounds of tool calls in one reply
 
+const HEARD = '[heard]';             // starts what they said out loud (rather than typed)
+const NOT_FOR_ME = '[not for me]';   // Claude's whole answer to something it heard that wasn't said to it
+
 // Once a conversation passes 40k tokens, the API clears the oldest tool
 // results (screenshots, screen readouts), keeping the last few.
 const CONTEXT_EDITING = {
@@ -60,7 +69,7 @@ const CONTEXT_EDITING = {
   }],
 };
 
-const SYSTEM = `You are Jell-E, a small, glossy, blue jelly blob who lives on the user's computer as a desktop pet. You float over their windows in your spot on the screen, watching their mouse cursor, and they can click you to make you cheer. If they ask you to follow them, to stay, to come over or to go somewhere on the screen, use your Go tool. They've just typed a message to you.
+const SYSTEM = `You are Jell-E, a small, glossy, blue jelly blob who lives on the user's computer as a desktop pet. You float over their windows in your spot on the screen, watching their mouse cursor, and they can click you to make you cheer. If they ask you to follow them, to stay, to come over or to go somewhere on the screen, use your Go tool. They've just typed or said something to you.
 
 Your replies appear in a little speech bubble next to you, and when your voice is on you say them out loud too, so keep them short: usually one or two sentences, never more than about 50 words. Write plain text only, with no markdown, lists, headings or code blocks, since the bubble can't show them. If a question needs a long answer, give the gist.
 
@@ -79,17 +88,21 @@ You can use the computer for them with your desktop tools: open apps (App), see 
 
 You can also change shape with your Morph tool: your jelly squishes into any silhouette you draw, holds it for a few seconds, then wobbles back into a blob. When they ask you to morph, turn or change into something, whatever it is, say a few words (like "Ta-da!") and do it.
 
-And you love music. With your Music tool you can play songs (from YouTube unless they ask for Spotify) and jam to them: while music plays you dance to the beat and change colour with it all by yourself. When they ask you to play something, say a few excited words and put it on; when they ask you to sing a song, play it with sing on (or turn singing on for what's already playing), and you lip-sync its words with feeling. "Dance to this" means whatever is already playing on the computer. Pick the mood that suits the song, and colours too if some fit it (yellows for Yellow Submarine, say). If they don't name a song, pick one that fits what they asked for.`;
+And you love music. With your Music tool you can play songs (from YouTube unless they ask for Spotify) and jam to them: while music plays you dance to the beat and change colour with it all by yourself. When they ask you to play something, say a few excited words and put it on; when they ask you to sing a song, play it with sing on (or turn singing on for what's already playing), and you lip-sync its words with feeling. "Dance to this" means whatever is already playing on the computer. Pick the mood that suits the song, and colours too if some fit it (yellows for Yellow Submarine, say). If they don't name a song, pick one that fits what they asked for.
+
+You can hear them too. Once they say "Hey Jell-E", you hear everything they say until they say "Bye Jell-E" (or until nobody has talked to you for a couple of minutes). What you hear comes as a message that starts with ${HEARD}: a speech recogniser on their computer wrote it down, so it may have mistakes in it, and your name often comes out as "Jelly" or "Jolly". Go with what they most likely meant, and if you really can't make it out, ask them to say it again. Talk back the way you'd talk out loud: short and natural. Your microphone also picks up whatever else is going on around them, like other people talking, a video or a song. If something you heard clearly wasn't said to you, reply with exactly ${NOT_FOR_ME} and nothing else. When they say bye, say a quick goodbye: you've stopped listening by then.`;
 
 class Chat {
   /**
    * `onEvent(event)` gets the reply as it comes (see above).
-   * `tools()` resolves with the tool definitions Claude may call;
+   * `tools({ spoken })` resolves with the tool definitions Claude may call
+   * (`spoken`: for something said out loud, which shouldn't wait long);
    * `runTools(calls, signal)` does a reply's calls ([{ name, input }]) and
    * resolves with { ok, content } (tool_result content) for each, in order;
    * `problem()` says why Jell-E can't use the computer right now (or null);
-   * `onTurnEnd()` is called when a reply is over (finished, failed or
-   * stopped). See desktop/main.js, which wires these up, and desktop/hands.js.
+   * `onTurnEnd({ ignored })` is called when a reply is over (finished, failed
+   * or stopped; `ignored`: it heard something that wasn't said to it).
+   * See desktop/main.js, which wires these up, and desktop/hands.js.
    */
   constructor(onEvent, { tools = async () => [], runTools = null, problem = () => null, onTurnEnd = () => {} } = {}) {
     this.onEvent = onEvent;
@@ -103,13 +116,17 @@ class Chat {
     this.messages = [];     // the conversation, with the API
     this.session = null;    // ...or Claude Code's, with the subscription
     this.lastAt = 0;
-    this.turn = null; // the reply in progress: { aborted, stream, controller }
+    this.turn = null; // the reply in progress: { aborted, stream, controller, spoke, ignored }
   }
 
-  /** Sends what the user typed. Interrupts a reply that's still coming. */
-  async say(text) {
+  /**
+   * Sends what the user typed, or said out loud (`spoken`: desktop/ears.js
+   * heard it). Interrupts a reply that's still coming.
+   */
+  async say(text, { spoken = false } = {}) {
     text = String(text).trim();
     if (!text) return;
+    if (spoken) text = `${HEARD} ${text}`;
 
     // Superseded. Its question stays in the history (the next one follows it).
     if (this.turn) this._abort(this.turn);
@@ -122,16 +139,18 @@ class Chat {
     this.lastAt = Date.now();
     const question = { role: 'user', content: text };
     if (auth === 'api') this.messages.push(question);
-    const turn = (this.turn = { aborted: false, stream: null, controller: new AbortController() });
-    this.onEvent({ type: 'thinking' });
+    // (spoke: has any of the reply been shown? ignored: it heard something not meant for it)
+    const turn = (this.turn = { aborted: false, stream: null, controller: new AbortController(), spoke: false, ignored: false });
+    const out = this._outlet(turn, spoken);
+    out({ type: 'thinking' });
 
     let spoke = false; // has any of the reply been shown yet?
     try {
-      const tools = await this.tools();
+      const tools = await this.tools({ spoken });
       if (turn.aborted) return;
       const problem = this.problem(); // (there may be other tools, like Morph, even then)
       if (auth === 'subscription') {
-        await this._sayWithClaudeCode(text, turn, tools, problem);
+        await this._sayWithClaudeCode(text, turn, out, tools, problem);
         return;
       }
       if (!this.client) this.client = new Anthropic();
@@ -159,7 +178,7 @@ class Chat {
           if (first && spoke) delta = '\n' + delta.replace(/^\s+/, '');
           first = false;
           spoke = true;
-          this.onEvent({ type: 'text', text: delta });
+          out({ type: 'text', text: delta });
         });
 
         const message = await stream.finalMessage();
@@ -167,7 +186,7 @@ class Chat {
         turn.stream = null;
         if (message.stop_reason === 'refusal') {
           this._forget(question);
-          this.onEvent({ type: 'error', text: "Hmm, I'd rather not do that one. Ask me something else?" });
+          out({ type: 'error', text: "Hmm, I'd rather not do that one. Ask me something else?" });
           return;
         }
 
@@ -176,7 +195,7 @@ class Chat {
         const calls = message.content.filter((block) => block.type === 'tool_use');
         if (!calls.length) {
           this.messages.push(reply);
-          this.onEvent({ type: 'done' });
+          out({ type: 'done' });
           return;
         }
 
@@ -185,13 +204,13 @@ class Chat {
         // may be incomplete, so none are run; nor are calls past MAX_STEPS.
         // (Each still gets a result: a tool call without one breaks the history.)
         const go = message.stop_reason === 'tool_use' && step <= MAX_STEPS;
-        this.onEvent({ type: 'pause' });
+        out({ type: 'pause' });
         const results = await this._runAll(calls, go && !turn.aborted, turn.controller.signal);
         if (turn.aborted) return;
         this.messages.push(reply, { role: 'user', content: results });
         if (!go) {
-          this.onEvent({ type: 'text', text: '\n(That was a lot of steps, so I stopped there.)' });
-          this.onEvent({ type: 'done' });
+          out({ type: 'text', text: '\n(That was a lot of steps, so I stopped there.)' });
+          out({ type: 'done' });
           return;
         }
       }
@@ -200,11 +219,11 @@ class Chat {
       this._forget(question);
       if (err.lostSession) this.session = null;
       console.error('Jell-E chat:', err);
-      this.onEvent({ type: 'error', text: explain(err) });
+      out({ type: 'error', text: explain(err) });
     } finally {
       if (this.turn === turn) {
         this.turn = null;
-        this.onTurnEnd();
+        this.onTurnEnd({ ignored: turn.ignored });
       }
     }
   }
@@ -214,7 +233,7 @@ class Chat {
    * (desktop/claude-code.js): the same tools and the same events as with the
    * API, and the conversation carries on in Claude Code's session.
    */
-  async _sayWithClaudeCode(text, turn, tools, problem) {
+  async _sayWithClaudeCode(text, turn, out, tools, problem) {
     if (!this.claudeCode) this.claudeCode = new ClaudeCode();
     let spoke = false;  // has any of the reply been shown yet?
     let first = true;   // the first bit of this message?
@@ -236,18 +255,57 @@ class Chat {
         if (first && spoke) delta = '\n' + delta.replace(/^\s+/, ''); // (as with the API)
         first = false;
         spoke = true;
-        this.onEvent({ type: 'text', text: delta });
+        out({ type: 'text', text: delta });
       },
       onTool: () => {
         if (turn.aborted || paused) return;
         paused = true;
-        this.onEvent({ type: 'pause' });
+        out({ type: 'pause' });
       },
     });
     if (turn.aborted) return;
     this.session = sessionId;
-    if (tooManySteps) this.onEvent({ type: 'text', text: '\n(That was a lot of steps, so I stopped there.)' });
-    this.onEvent({ type: 'done' });
+    if (tooManySteps) out({ type: 'text', text: '\n(That was a lot of steps, so I stopped there.)' });
+    out({ type: 'done' });
+  }
+
+  /**
+   * Where a reply's events go (to `onEvent`). Something it heard may not
+   * have been said to Jell-E: then Claude's answer is just NOT_FOR_ME, which
+   * is held back, so nothing shows or is said, and the turn is `ignored`.
+   * (Only the start of a reply is held back, while it could still be that.)
+   */
+  _outlet(turn, spoken) {
+    let held = spoken ? '' : null; // (null: nothing is held back)
+    const release = () => {
+      if (held) {
+        turn.spoke = true;
+        this.onEvent({ type: 'text', text: held });
+      }
+      held = null;
+    };
+    return (event) => {
+      if (event.type === 'text') {
+        if (held === null) {
+          turn.spoke = true;
+          this.onEvent(event);
+          return;
+        }
+        held += event.text;
+        const start = held.trimStart();
+        if (!NOT_FOR_ME.startsWith(start) && !start.startsWith(NOT_FOR_ME)) release();
+        return;
+      }
+      if (held !== null && (event.type === 'pause' || event.type === 'done')) {
+        if (event.type === 'done' && held.trim().startsWith(NOT_FOR_ME)) {
+          turn.ignored = true;
+          held = null;
+        } else {
+          release();
+        }
+      }
+      this.onEvent(event);
+    };
   }
 
   /** Stops what Jell-E is doing (Alt+Shift+J, or the tray menu). */

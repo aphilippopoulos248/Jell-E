@@ -34,7 +34,7 @@ your cursor. It's a small [Electron](https://www.electronjs.org/) app
 around the same code (tested on Windows 11). You need [Node.js](https://nodejs.org/).
 
 ```
-npm install     # once, downloads Electron
+npm install     # once (and after updating), downloads Electron and the rest
 npm link        # once, adds the `jelle` command
 ```
 
@@ -54,17 +54,20 @@ jelle sub          # think with your Claude subscription (through Claude Code)
 jelle api          # think with the API key (ANTHROPIC_API_KEY in .env)
 jelle voice on     # say replies out loud (ElevenLabs)
 jelle voice off    # keep quiet: nothing goes to ElevenLabs
+jelle listen on    # listen for "Hey Jell-E" (the microphone)
+jelle listen off   # don't listen: the microphone stays off
 
 jelle help         # list these commands
 ```
 
 `jelle` returns straight away and Jell-E keeps running without a terminal.
-"Off" quits it completely. `sub`, `api` and `voice` change a setting: it's
-saved in `.env` (`JELLE_AUTH`, `JELLE_SPEAK`), so it sticks, and a running
-Jell-E switches straight away, from its next message (they don't start
+"Off" quits it completely. `sub`, `api`, `voice` and `listen` change a
+setting: it's saved in `.env` (`JELLE_AUTH`, `JELLE_SPEAK`, `JELLE_LISTEN`),
+so it sticks, and a running Jell-E switches straight away (they don't start
 Jell-E if it's off). The tray menu has the same switches. See
-[Using your Claude subscription](#using-your-claude-subscription-instead-for-testing)
-and [Giving Jell-E a voice](#giving-jell-e-a-voice). The music commands do
+[Using your Claude subscription](#using-your-claude-subscription-instead-for-testing),
+[Giving Jell-E a voice](#giving-jell-e-a-voice) and
+[Talking to Jell-E out loud](#talking-to-jell-e-out-loud). The music commands do
 what you'd ask Jell-E for, without Claude (so without any API use), and start
 it if it's off: see [Jamming to music](#jamming-to-music). (`npm start` also starts it, attached to the
 terminal, which is handy for seeing its logs while working on it.)
@@ -87,8 +90,8 @@ terminal, which is handy for seeing its logs while working on it.)
   Jell-E: **click it** for a cheer. It never takes the keyboard focus.
 - Its **tray icon** (a little blue blob by the clock; it may be hidden under
   the `^`) lets you talk to it, have it follow the cursor, let it use your
-  mouse, turn its voice off, hide it or quit. Left-click the icon to hide or
-  show it.
+  mouse, turn its voice or its ears off, hide it or quit. Left-click the
+  icon to hide or show it.
 
 ### Talking to Jell-E
 
@@ -178,6 +181,78 @@ Jell-E can say its replies out loud, in a voice from
   its bubble, once, and carries on without it until it's restarted.
 - How loud it speaks and how wide its mouth opens are `voice` in
   `js/config.js`.
+
+### Talking to Jell-E out loud
+
+Jell-E can hear you. Say **"Hey Jell-E"** and it listens: talk to it the way
+you'd type to it, and it answers (out loud too, with its voice on). Say
+**"Bye Jell-E"** when you're done, and it stops listening.
+
+- The first time it starts, Jell-E downloads its ears: a speech recogniser
+  that runs on your computer (about 110 MB, once). It says in its bubble when
+  it can hear you.
+- **Nothing you say leaves your computer until you've said "Hey Jell-E".**
+  Until then it only listens out for its name: the speech recognition runs on
+  your computer, and nothing is kept. After "Hey Jell-E", what you say goes
+  to Claude like a typed message (and costs the same).
+- "Hey Jell-E" (or "hi", "hello", "okay Jell-E") wakes it: a little chime, a
+  happy wiggle, and a caption beside it that says it's listening. Carry on in
+  the same breath ("Hey Jell-E, what's the time?") and it answers that
+  straight away.
+- As you talk, your words show in the caption, and Jell-E looks at you with
+  its head tilted, nodding along. When you pause, what you said goes to it.
+- "Bye Jell-E" (or "goodbye Jell-E", or "stop listening") ends the
+  conversation: Jell-E says bye and stops listening. It also stops by itself
+  after two minutes with nobody talking to it.
+- **Interrupting it**: while Jell-E is talking or there's music on, the
+  microphone hears that too, so then it only listens for its name: "Jell-E,
+  stop". The same goes while it's answering or using the computer, so an
+  "okay" or "hmm" from you doesn't cut it off. Its own music goes quieter
+  while you talk to it.
+- The microphone hears everything around you, like other people or a video.
+  Jell-E ignores what clearly wasn't said to it (Claude decides that, so it
+  costs a request, but nothing shows).
+- It doesn't keep you waiting for its hands: if Windows-MCP (for using the
+  computer) is still starting up after a quiet spell, which takes 5 to 10
+  seconds, Jell-E answers without it after 2 seconds. Ask again in a moment
+  for something on the computer. (Typed messages still wait for it.)
+- It understands English, and it may mishear you now and then: the caption
+  shows what it heard. It often hears its name as "Jelly", which is fine.
+- It doesn't listen while your computer is locked or asleep, while Jell-E is
+  hidden, or once nobody has touched the keyboard or mouse for five minutes
+  (an open microphone keeps a computer from going to sleep). Move the mouse
+  and it listens again.
+- `jelle listen off` turns its ears off (the microphone stays off) and
+  `jelle listen on` turns them back on, saved in `.env` (`JELLE_LISTEN`).
+  *Listen for "Hey Jell-E"* in the tray menu does the same.
+- Windows shows a microphone icon in the taskbar while Jell-E listens. If it
+  says it can't use the microphone, check Settings, Privacy & security,
+  Microphone ("Let desktop apps access your microphone").
+- If your default microphone is a Bluetooth headset's, Windows switches the
+  headset to call quality while any app listens: pick your computer's own
+  microphone as the default in Windows' sound settings, or turn Jell-E's
+  ears off.
+- Its ears take about 300 MB of memory, and next to no processor time while
+  nobody talks.
+- How loud the chime is (0 for none) is `ears` in `js/config.js`.
+
+How it works: the page captures the microphone (`js/ui/ears.js`) at 16 kHz,
+with Chromium's echo cancelling and noise suppression, and hands it to the
+app a tenth of a second at a time, marked when Jell-E's own sound was
+playing. The app (`desktop/ears.js`) passes it on to a process of its own
+(`desktop/ears-worker.js`, an Electron utility process) running
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx): a voice detector
+(Silero VAD) notices when someone speaks, and when they pause for 0.6
+seconds, a speech recogniser (NVIDIA's Parakeet TDT, 110M) writes down what
+they said, in about a tenth of a second at most. During a conversation it also
+writes down what they've said so far every 0.4 seconds, for the caption
+(`js/ui/caption.js`). `desktop/ears.js` looks for "Hey Jell-E" and "Bye
+Jell-E" in those words (allowing for the ways a recogniser writes the name:
+Jelly, Jolly...) and, in a conversation, sends the rest to Jell-E
+(`desktop/chat.js`) marked as heard, which tells Claude it may have been
+misheard, or not meant for it at all. The models come from sherpa-onnx's
+releases on GitHub, checked against their hashes, and are kept in
+`%APPDATA%\jell-e\ears`.
 
 ### Changing shape
 
@@ -454,7 +529,7 @@ Jell-E/
 │   └── style.css           full-screen canvas, corner caption, fallback message, speech bubble
 ├── desktop/                the desktop pet (Electron)
 │   ├── main.js             the overlay window, cursor feed, click-through, tray icon, chat box; puts the parts below together
-│   ├── cli.js              the `jelle` command (on and off, sub/api, voice on/off, music; `jelle help`)
+│   ├── cli.js              the `jelle` command (on and off, sub/api, voice on/off, listen on/off, music; `jelle help`)
 │   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
 │   ├── pet.html            page for the overlay: the same scripts as index.html, plus the pet's own
 │   ├── settings.js         reads .env: the API keys, which model, which tools, which voice; saves the switches
@@ -463,6 +538,8 @@ Jell-E/
 │   ├── claude-code.js      the same through Claude Code, on your Claude subscription (`jelle sub`), with Jell-E's tools
 │   ├── claude-code-pipe.js the tool server Claude Code starts: a pipe back to Jell-E
 │   ├── voice.js            Jell-E saying it out loud: has ElevenLabs speak each sentence, sends the sound to the page
+│   ├── ears.js             Jell-E hearing you: "Hey Jell-E" and "Bye Jell-E", what you say goes to chat.js; downloads its ears
+│   ├── ears-worker.js      the speech recognition (sherpa-onnx), in a process of its own
 │   ├── music.js            the Music tool: songs from YouTube (yt-dlp), Spotify, what's playing; `jelle play`/`sing`/`jam`/`stop`
 │   ├── lyrics.js           a song's words, timed line by line (from LRCLIB), for singing along
 │   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, buds on the buttons it presses, stopping
@@ -502,7 +579,9 @@ Jell-E/
     ├── ui/
     │   ├── speech.js       desktop pet: the speech bubble that follows Jell-E
     │   ├── voice.js        desktop pet: plays what Jell-E says out loud, and how loud it is right now (for the mouth)
-    │   └── music.js        desktop pet: plays songs, listens to the computer's sound, feeds groove.js
+    │   ├── music.js        desktop pet: plays songs, listens to the computer's sound, feeds groove.js
+    │   ├── ears.js         desktop pet: the microphone, sent to the app at 16 kHz; how loud you are; the chimes
+    │   └── caption.js      desktop pet: the caption beside Jell-E with what it hears you say
     └── shaders/
         ├── fullscreen.js   shared vertex shader
         ├── background.js   procedural swirl of blue silk sheets

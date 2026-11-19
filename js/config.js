@@ -89,6 +89,7 @@
       lookShift: 0.22,        // how far the face slides toward where it looks (blob radii)
       exciteSpeed: 0.9,       // speed (screen heights / s) for full "wheee"
       blinkDuration: 0.16,    // seconds
+      listenTilt: 0.12,       // radians: how far it tilts its head while it listens to you (desktop pet)
     },
 
     droplets: {
@@ -139,6 +140,13 @@
     voice: {
       volume: 0.8,            // how loud it speaks (0 silent .. 1 as loud as the voice comes)
       mouth: 6,               // how wide the mouth opens for how loud it's speaking
+    },
+
+    // Desktop pet: hearing you, once you've said "Hey Jell-E" (js/ui/ears.js,
+    // js/ui/caption.js). The rest (when it listens) is in desktop/ears.js.
+    ears: {
+      chime: 0.12,            // how loud the little chime is when it starts and stops listening (0: no chime)
+      meter: 6,               // how much the caption's meter (and Jell-E's nodding) moves for how loud you are
     },
 
     // Desktop pet: music (js/ui/music.js) and dancing to it (js/sim/dance.js).

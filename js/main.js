@@ -15,7 +15,8 @@
  * (js/sim/morph.js), its speech bubble (js/ui/speech.js), its voice
  * (js/ui/voice.js), and music: playing it and listening (js/ui/music.js,
  * js/sim/groove.js), dancing (js/sim/dance.js) and singing along
- * (js/sim/sing.js).
+ * (js/sim/sing.js). And its ears: the microphone (js/ui/ears.js) and the
+ * caption of what it hears you say (js/ui/caption.js).
  */
 (function (J) {
   'use strict';
@@ -85,6 +86,15 @@
   const dance = pet ? new J.Dance(cfg.dance) : null;
   const singer = pet ? new J.Singer() : null;
 
+  // Desktop pet: hearing you. Say "Hey Jell-E" and it listens (desktop/ears.js
+  // in the app): the microphone (js/ui/ears.js), and a caption under it with
+  // what it hears (js/ui/caption.js).
+  const ears = pet ? new J.Ears(cfg.ears, {
+    send: (samples, own) => desktop.earsAudio(samples, own),
+    report: (state) => desktop.earsMic(state),
+  }) : null;
+  const caption = pet ? new J.Caption(document.getElementById('caption')) : null;
+
   window.addEventListener('resize', () => {
     renderer.resize();
     if (budViews) budViews.resize();
@@ -132,6 +142,7 @@
   // ---- desktop pet ----------------------------------------------------------
 
   let chatting = false; // the chat box is open under Jell-E: it stays put
+  let chatRoom = 0;     // ...taking this much room under it (CSS px)
   let working = false;  // using the computer (desktop/hands.js): it can't be clicked
   let entering = null;  // the window has moved to another screen: come in ({ id, side, at, size, since }, see enter())
   // The window covers the whole screen, taskbar included (so buds can go and
@@ -225,7 +236,7 @@
     if (Math.abs(pointer.x - lastPX) + Math.abs(pointer.y - lastPY) > 1e-4) pointerMovedAt = time;
     lastPX = pointer.x;
     lastPY = pointer.y;
-    if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking || dance.active) return true;
+    if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking || dance.active || caption.hearing) return true;
     if (Math.hypot(creature.headVx, creature.headVy) > 0.03) return true;
     if (Math.abs(creature.stretch) > 0.05 || creature.jiggle > 0.05) return true;
     for (const L of creature.lobes) if (Math.hypot(L.vx, L.vy) > 0.05) return true;
@@ -299,6 +310,7 @@
 
     desktop.onChat((state) => {
       chatting = !!state.open;
+      chatRoom = chatting ? state.room + CHAT_GAP : 0;
       if (chatting) {
         placeChat(state.room);
         budViews.warm(); // (you might be about to ask for something)
@@ -315,6 +327,17 @@
       }
     });
     desktop.onVoice((event) => voice.handle(event));
+
+    // Hearing you (desktop/ears.js). "Hey Jell-E": a chime, a happy wiggle,
+    // and it's all ears until "Bye Jell-E".
+    desktop.onEars((event) => {
+      ears.handle(event);
+      caption.handle(event);
+      if (event.type === 'mode') {
+        if (event.talking) face.cheer();
+        creature.poke(event.talking ? 0.35 : 0.2);
+      }
+    });
 
     // Doing things (desktop/tasks.js). Asked to open an app, Jell-E goes over
     // to the app's desktop icon and splits off a bud that hops onto it while
@@ -426,7 +449,7 @@
    * moves go into where it's heading, and its face into how it looks.
    */
   function jam(now, dt) {
-    const heard = music.update(now, voice.speaking);
+    const heard = music.update(now, voice.speaking || caption.hearing); // (its own music goes quieter while it talks or listens)
     dance.setDancing(heard.dancing);
     // (it stays put under the chat box, and doesn't dance off while it's busy)
     dance.update(dt, heard.state, heard.t, !chatting && !working && !travel.busy);
@@ -523,6 +546,11 @@
     if (voice) {
       voice.update();
       face.talk = voice.level;
+      // Listening to you: its own sound (talking, music) may be what the microphone hears.
+      const own = voice.speaking || (music.active && !music.paused);
+      ears.update(now, own);
+      face.listen = caption.talking && !voice.speaking;
+      face.hear = caption.talking && !ears.hearsItself ? ears.level : 0;
     }
     if (pointer.hasMoved) face.update(dt, creature, pointer.x, pointer.y, focus);
     else face.update(dt, creature, tx, ty, focus);
@@ -532,6 +560,7 @@
       lively = isLively();
       if (voice.speaking) speech.keep(now + BUBBLE_AFTER_VOICE);
       if (speech.update(now)) speech.place(blobOnScreen(), chatting, inset);
+      if (caption.update(now, dt, ears.level, ears.hearsItself)) caption.place(blobOnScreen(), speech.box, chatRoom, inset);
     }
     renderer.render(time, creature, blobs, face);
     if (budViews) budViews.render(time, buds);

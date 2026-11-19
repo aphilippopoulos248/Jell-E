@@ -14,12 +14,20 @@
     <div class="speech__text"></div>
   </div>
 
+  <!-- What Jell-E hears you say, once you've said "Hey Jell-E" (js/ui/caption.js) -->
+  <div id="caption" class="caption" aria-live="polite">
+    <span class="caption__bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <span class="caption__text"></span>
+  </div>
+
   <!-- The same scripts as index.html (keep the two lists in step), plus the
        desktop pet's own: the buds Jell-E splits off to do things (more
        canvases for them get added after #scene as needed:
        js/render/bud-views.js), changing shape, where it goes, music
-       (listening, dancing, singing along), the speech bubble and its voice. main.js sees window.jelleDesktop (from
-       desktop/preload.js) and runs as a desktop pet. -->
+       (listening, dancing, singing along), the speech bubble and its voice,
+       and its ears (the microphone, and the caption of what it hears).
+       main.js sees window.jelleDesktop (from desktop/preload.js) and runs as
+       a desktop pet. -->
   <script src="../js/config.js"></script>
 
   <script src="../js/core/math.js"></script>
@@ -47,6 +55,8 @@
   <script src="../js/ui/speech.js"></script>
   <script src="../js/ui/voice.js"></script>
   <script src="../js/ui/music.js"></script>
+  <script src="../js/ui/ears.js"></script>
+  <script src="../js/ui/caption.js"></script>
   <script src="../js/main.js"></script>
 </body>
 </html>

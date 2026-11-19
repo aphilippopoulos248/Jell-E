@@ -276,3 +276,79 @@ html.pet .bud {
   border-bottom: 0;
   border-left: 0;
 }
+
+/* ---- desktop pet: what Jell-E hears you say (js/ui/caption.js) ------ */
+
+/* A little pill under Jell-E while it listens: a meter that moves with your
+   voice, and your words as you say them. */
+.caption {
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  padding: 5px 12px 6px 10px;
+  border: 1px solid #b9cdf5;
+  border-radius: 14px;
+  background: #f5f9ff;
+  box-shadow: 0 4px 14px rgba(4, 18, 70, 0.24);
+  color: #13214a;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.35;
+  pointer-events: none;
+  user-select: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.35s ease, visibility 0s linear 0.35s;
+  will-change: transform;
+}
+
+.caption.is-shown {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.15s ease;
+}
+
+.caption__bars {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+
+.caption__bars i {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: #5b82d6;
+  transform: scaleY(0.22);
+}
+
+.caption__text {
+  max-height: calc(3 * 1.35em);
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* a long one: the newest words stay in view, the first ones fade out at the top */
+.caption__text.is-clipped {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
+}
+
+/* waiting for you to say something */
+.caption[data-state="listening"] .caption__text {
+  color: #6a7ba6;
+  font-style: italic;
+}
+
+/* what you're saying, as you say it */
+.caption[data-state="hearing"] .caption__text {
+  color: #34508f;
+  font-style: italic;
+}
