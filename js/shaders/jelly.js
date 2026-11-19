@@ -307,7 +307,6 @@ vec4 faceInk(vec2 p, float px) {
 
   // ---- mouth
   vec2 m = q - vec2(0.0, -0.06) - feat * 0.8;
-  m.y -= 0.012 * sin(uTime * 3.0);
 
   // ω: two little ∪ arcs side by side
   vec2 mw = vec2(abs(m.x) - 0.072, -(m.y - 0.035));

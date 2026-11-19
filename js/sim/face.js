@@ -5,10 +5,11 @@
  * Expressions
  *   resting      ^ω^  happy closed eyes, cat mouth, joy marks; giggles now and then
  *   idle a while opens its eyes and peeks around, then goes back to ^ω^
- *   moving       eyes wide open (blinking), mouth open — "wheee!"
- *   click        a big cheer: eyes squeezed happy, mouth wide open, joy marks pop
+ *   moving       eyes wide open (blinking) — "wheee!"
+ *   click        a big cheer: eyes squeezed happy, joy marks pop
  *   talking      (desktop pet, saying something out loud: js/ui/voice.js)
- *                the mouth opens and closes with its voice
+ *                the mouth opens and closes with its voice. This is the only
+ *                thing that moves the mouth: otherwise it stays a still ω.
  *   busy         (desktop pet, a piece of it is out doing a task: js/sim/buds.js)
  *                eyes narrowed, concentrating, watching the piece; no giggles
  *                or peeking. It cheers when the piece comes home.
@@ -206,22 +207,19 @@
 
       // ---- expression
       const giggling = this.giggleT >= 0;
-      let eye, mouth, joy;
-      if (this.cheerT > 0) { eye = 0; mouth = 1; joy = 1; }
-      else if (moving) { eye = 1; mouth = 0.25 + 0.6 * this.excite; joy = 0; }
-      else if (busy) { eye = 1; mouth = 0; joy = 0; } // (squinting, below)
-      else if (this.peekT >= 0) { eye = 1; mouth = 0; joy = 0; }
-      else { eye = 0; mouth = 0; joy = idle ? 1 : 0; }
-      if (giggling) {
-        mouth = 0.5 * Math.abs(Math.sin(this.giggleT * Math.PI * 4)); // "he-he-he"
-        joy = 1;
-      }
-      const talking = this.talk > 0;
-      if (talking) mouth = Math.max(mouth, this.talk);
+      let eye, joy;
+      if (this.cheerT > 0) { eye = 0; joy = 1; }
+      else if (moving) { eye = 1; joy = 0; }
+      else if (busy) { eye = 1; joy = 0; } // (squinting, below)
+      else if (this.peekT >= 0) { eye = 1; joy = 0; }
+      else { eye = 0; joy = idle ? 1 : 0; }
+      if (giggling) joy = 1;
+      // Only its voice moves the mouth.
+      const mouth = this.talk;
 
       this.eyeOpen = approach(this.eyeOpen, eye, 12, dt);
       this.squint = approach(this.squint, busy && !moving && this.cheerT === 0 ? 1 : 0, 8, dt);
-      this.mouthOpen = approach(this.mouthOpen, mouth, giggling || talking ? 30 : 10, dt);
+      this.mouthOpen = approach(this.mouthOpen, mouth, mouth > 0 ? 30 : 10, dt);
       this.blush = approach(this.blush, this.cheerT > 0 || giggling ? 1 : 0.7, 6, dt);
 
       // joy marks pop in on a bouncy spring
