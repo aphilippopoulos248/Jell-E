@@ -35,6 +35,10 @@
  * Changing shape: asked to turn into something, Claude draws it and Jell-E
  * squishes into that shape for a moment (desktop/morph.js, js/sim/morph.js).
  *
+ * Music: asked to play a song (from YouTube, or Spotify), Jell-E puts it on
+ * and dances to it, changing colour with the beat, and sings along when
+ * asked (desktop/music.js; js/ui/music.js and js/sim/dance.js on the page).
+ *
  * This file is where the parts are put together (start()). Each part talks
  * to the page over channels of its own ('jelle:...'); desktop/preload.js
  * lists them all, as the page sees them.
@@ -47,6 +51,9 @@
  * subscription or the API key: desktop/settings.js), and `--jelle=voice-on`
  * and `--jelle=voice-off` whether it speaks (ElevenLabs): saved for next
  * time, and the running Jell-E switches too (they don't start one).
+ * `--jelle=play` and `--jelle=sing` (with `--jelle-song=...`), `--jelle=jam`
+ * and `--jelle=stop` are music (MUSIC below): the running Jell-E does them,
+ * starting first if it's off (apart from stop).
  */
 'use strict';
 
@@ -71,9 +78,12 @@ let go = null;     // where Jell-E goes (desktop/go.js)
 let mouse = null;  // whether it may use the user's mouse (desktop/mouse.js)
 let voice = null;  // saying what it says out loud (desktop/voice.js)
 let screens = null; // which screen it's on, and getting to the others (desktop/screens.js)
+let music = null;  // playing music and dancing to it (desktop/music.js)
 
 const arg = process.argv.find((a) => a.startsWith('--jelle='));
 const command = arg ? arg.slice('--jelle='.length) : 'on';
+const songArg = process.argv.find((a) => a.startsWith('--jelle-song='));
+const song = songArg ? songArg.slice('--jelle-song='.length).trim() : '';
 // Says what happened, for the `jelle` command. It stops listening once it has
 // the answer, so a later write could fail: that's fine, never an error box.
 process.stdout.on('error', () => {});
@@ -109,15 +119,26 @@ const SWITCHES = {
 const change = SWITCHES[command];
 if (change) change.save();
 
-if (!app.requestSingleInstanceLock({ command })) {
+// Music commands (`jelle play <song>`, ...): the Music tool's calls, made
+// without Claude. `says` is what the command prints.
+const MUSIC = {
+  play: { call: (s) => ({ action: 'play', song: s }), says: (s) => `Jell-E is putting on "${s}" (from YouTube).` },
+  sing: { call: (s) => ({ action: 'play', song: s, sing: true }), says: (s) => `Jell-E is going to sing "${s}" (from YouTube).` },
+  jam: { call: () => ({ action: 'listen' }), says: () => "Jell-E is dancing to what's playing." },
+  stop: { call: () => ({ action: 'stop' }), says: () => 'Jell-E has stopped the music.' },
+};
+const tune = MUSIC[command];
+
+if (!app.requestSingleInstanceLock({ command, song })) {
   // Already running: that one does what was asked (see 'second-instance').
   if (change) report(`Jell-E now ${change.does}.`);
+  else if (tune) report(tune.says(song));
   else report(command === 'on' ? 'Jell-E is on.' : 'Jell-E is off.');
   app.quit();
 } else if (change) {
   report(`Jell-E is off; when it starts, it ${change.does}.`);
   app.quit();
-} else if (command === 'off') {
+} else if (command === 'off' || command === 'stop') {
   report('Jell-E is already off.');
   app.quit();
 } else {
@@ -126,13 +147,16 @@ if (!app.requestSingleInstanceLock({ command })) {
     if (SWITCHES[asked]) {
       SWITCHES[asked].apply(); // (the new one saved it)
       updateTrayMenu();
+    } else if (MUSIC[asked]) {
+      if (asked !== 'stop') show();
+      playMusic(asked, (data && data.song) || '');
     } else if (asked === 'on') {
       show();
     } else {
       app.quit(); // off, or toggle while it's on
     }
   });
-  report('Jell-E is on.');
+  report(tune ? `Jell-E is on. ${tune.says(song)}` : 'Jell-E is on.');
   app.whenReady().then(start);
 }
 
@@ -148,6 +172,7 @@ function start() {
   const { Hands } = require('./hands');
   const { Morpher } = require('./morph');
   const { Mouse } = require('./mouse');
+  const { Music } = require('./music');
   const { Tasks } = require('./tasks');
   const { Touch } = require('./touch');
   const { Voice } = require('./voice');
@@ -175,7 +200,9 @@ function start() {
     settled: () => screens.settle(),
     changed: () => updateTrayMenu(),
   });
-  const ownTools = [new Morpher(win), go, mouse];
+  // Music: playing songs and listening to what's playing, dancing along.
+  music = new Music(win, helper, { changed: () => updateTrayMenu() });
+  const ownTools = [new Morpher(win), go, mouse, music];
   const own = Object.fromEntries(ownTools.map((t) => [t.tool.name, (input) => t.run(input)]));
 
   // Saying it out loud. When the voice won't work, Jell-E says why in its
@@ -219,9 +246,12 @@ function start() {
   }
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
+    music.stop();
     helper.stop();
     mcp.stop();
   });
+  // Started by a music command (`jelle play ...`): once the page is ready.
+  if (tune) win.webContents.once('did-finish-load', () => playMusic(command, song));
 
   // resolution, scaling or taskbar changed, or a monitor came or went
   screen.on('display-metrics-changed', () => screens.refit());
@@ -372,10 +402,35 @@ ipcMain.on('jelle:say', (_event, text) => {
 
 // ---- doing things (desktop/hands.js) ---------------------------------------
 
-/** Alt+Shift+J or the tray menu: stop whatever Jell-E is doing, and saying. */
+/** Alt+Shift+J or the tray menu: stop whatever Jell-E is doing, and saying (and the music it put on). */
 function stopWorking() {
   voice.hush();
   chat.stop();
+  if (music) music.stop();
+  updateTrayMenu();
+}
+
+// ---- music (desktop/music.js) -----------------------------------------------
+
+/**
+ * A music command (`jelle play <song>`, MUSIC above), done like Claude's
+ * Music calls. What it puts on, or why it couldn't, shows in the bubble.
+ */
+function playMusic(asked, what) {
+  if (!music) return;
+  if (asked !== 'stop' && asked !== 'jam' && !what) {
+    sendTo(win, 'jelle:speech', { type: 'error', text: `What should I ${asked}? (jelle ${asked} <song>)` });
+    return;
+  }
+  music.run(MUSIC[asked].call(what)).then((outcome) => {
+    if (asked === 'stop' || asked === 'jam') return;
+    const now = music.now;
+    const text = outcome.ok && now
+      ? `\u266A ${now.title}${now.artist ? `, by ${now.artist}` : ''}`
+      : outcome.content.map((c) => c.text || '').join(' ');
+    sendTo(win, 'jelle:speech', { type: outcome.ok ? 'text' : 'error', text });
+    if (outcome.ok) sendTo(win, 'jelle:speech', { type: 'done' });
+  });
 }
 
 // ---- tray icon -------------------------------------------------------------
@@ -398,6 +453,7 @@ function updateTrayMenu() {
       click: () => { settings.setAuth(settings.auth === 'subscription' ? 'api' : 'subscription'); updateTrayMenu(); },
     },
     { label: 'Stop what Jell-E is doing', accelerator: STOP_HOTKEY, registerAccelerator: false, click: stopWorking, enabled: !!(chat && chat.turn) },
+    { label: music && music.justListening ? 'Stop dancing' : 'Stop the music', enabled: !!(music && music.playing), click: () => music.stop() },
     { label: win.isVisible() ? 'Hide Jell-E' : 'Show Jell-E', click: toggle },
     { type: 'separator' },
     { label: 'Quit Jell-E', click: () => app.quit() },
@@ -413,6 +469,7 @@ function toggle() {
   if (win.isVisible()) {
     closeChat();
     if (voice) voice.hush();
+    if (music) music.stop();
     win.hide();
   } else {
     win.showInactive();

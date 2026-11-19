@@ -68,6 +68,8 @@
       this.size = 1;           // 1 = whole; smaller while pieces of it are out (js/sim/buds.js)...
       this.sizeTarget = 1;     // ...and this is what it's heading for
       this.morph = null;       // desktop pet: turning into a shape for a moment (js/sim/morph.js)
+      this.steady = 0;         // 0..1: how much it keeps facing the way it is instead of turning as it moves (dancing)
+      this.spin = 0;           // radians per second it turns round on its own (twirling: js/sim/dance.js)
       this.time = 0;
       this.accumulator = 0;
       this.rest = cfg.restLength / (n - 1);
@@ -264,12 +266,13 @@
       this.svx += (bvx / n - this.svx) * kv;
       this.svy += (bvy / n - this.svy) * kv;
       const travel = Math.hypot(this.svx, this.svy);
-      if (travel > c.turnMinSpeed) {
+      if (travel > c.turnMinSpeed && this.steady < 1) {
         let diff = Math.atan2(this.svy, this.svx) - this.heading;
         diff -= Math.round(diff / (2 * Math.PI)) * 2 * Math.PI; // wrap to [-pi, pi]
-        const maxStep = Math.min(c.turnRate, (travel - c.turnMinSpeed) * c.turnGain) * dt;
+        const maxStep = Math.min(c.turnRate, (travel - c.turnMinSpeed) * c.turnGain) * dt * (1 - this.steady);
         this.heading += clamp(diff, -maxStep, maxStep);
       }
+      this.heading += this.spin * dt;
 
       // ---- lobes: masses on springs, so they trail, slosh and jiggle -----
       const lobeDamp = Math.exp(-c.lobeDamping * dt);

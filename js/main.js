@@ -12,8 +12,10 @@
  * Everything the pet adds is wired up in the "desktop pet" part below. The
  * parts themselves live in files of their own: where it goes (js/sim/travel.js),
  * its buds (js/sim/buds.js, js/render/bud-views.js), changing shape
- * (js/sim/morph.js), its speech bubble (js/ui/speech.js) and its voice
- * (js/ui/voice.js).
+ * (js/sim/morph.js), its speech bubble (js/ui/speech.js), its voice
+ * (js/ui/voice.js), and music: playing it and listening (js/ui/music.js,
+ * js/sim/groove.js), dancing (js/sim/dance.js) and singing along
+ * (js/sim/sing.js).
  */
 (function (J) {
   'use strict';
@@ -75,6 +77,13 @@
   const speech = pet ? new J.Speech(document.getElementById('speech')) : null;
   const voice = pet ? new J.Voice(cfg.voice) : null;
   const travel = pet ? new J.Travel(cfg.pet, zoom, { creature, pointer, buds }) : null;
+
+  // Desktop pet: music. It plays songs and listens to the computer's sound
+  // (js/ui/music.js), dances to it (js/sim/dance.js) and sings along
+  // (js/sim/sing.js).
+  const music = pet ? new J.Music(cfg.music, (state) => desktop.musicState(state)) : null;
+  const dance = pet ? new J.Dance(cfg.dance) : null;
+  const singer = pet ? new J.Singer() : null;
 
   window.addEventListener('resize', () => {
     renderer.resize();
@@ -179,11 +188,11 @@
 
   // -- where it goes (js/sim/travel.js)
 
-  /** Where Jell-E heads this frame, with the same little sniff as in the browser. */
+  /** Where Jell-E heads this frame, with the same little sniff as in the browser (and its dance moves). */
   function petTarget(t, dt) {
     const lead = travel.update(t, dt, { chatting, working });
     const [sx, sy] = sniff(t);
-    return [lead.x + sx, lead.y + sy];
+    return [lead.x + sx + dance.offset.x, lead.y + sy + dance.offset.y];
   }
 
   /** Going to another screen (desktop/screens.js): once Jell-E is off this one, the app can move the window over. */
@@ -216,7 +225,7 @@
     if (Math.abs(pointer.x - lastPX) + Math.abs(pointer.y - lastPY) > 1e-4) pointerMovedAt = time;
     lastPX = pointer.x;
     lastPY = pointer.y;
-    if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking) return true;
+    if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking || dance.active) return true;
     if (Math.hypot(creature.headVx, creature.headVy) > 0.03) return true;
     if (Math.abs(creature.stretch) > 0.05 || creature.jiggle > 0.05) return true;
     for (const L of creature.lobes) if (Math.hypot(L.vx, L.vy) > 0.05) return true;
@@ -392,6 +401,60 @@
       droplets.splash(creature, 5);
     };
     morph.onBlob = () => creature.poke(0.45);
+
+    // Music (desktop/music.js): a song to play, or the computer's sound to
+    // listen to, and Jell-E dances along (and sings, when asked).
+    desktop.onMusic((event) => music.handle(event));
+    let lyrics = null;
+    music.onSong = (info) => {
+      dance.setMood(info.mood, info.colors);
+      singer.on = !!info.sing;
+      if (info.lyrics !== lyrics) {
+        lyrics = info.lyrics;
+        singer.setLyrics(lyrics, info.duration);
+      }
+    };
+  }
+
+  // -- dancing and singing along (js/sim/dance.js, js/sim/sing.js)
+
+  const CALM = new Set(['chill', 'tender', 'sad', 'dreamy']);
+  const danceLook = { warp: { sx: 1, sy: 1, lean: 0, px: 0, py: 0 }, tint: null }; // (for the renderer)
+
+  /**
+   * Moves the dance on, and the singing: called before Jell-E moves, so its
+   * moves go into where it's heading, and its face into how it looks.
+   */
+  function jam(now, dt) {
+    const heard = music.update(now, voice.speaking);
+    dance.setDancing(heard.dancing);
+    // (it stays put under the chat box, and doesn't dance off while it's busy)
+    dance.update(dt, heard.state, heard.t, !chatting && !working && !travel.busy);
+    creature.steady = dance.on;
+    creature.spin = dance.spin;
+    face.music = dance.active ? singer.update(dt, heard.songTime, heard.state, dance.face, CALM.has(dance.mood)) : null;
+  }
+
+  /** After Jell-E has moved: the beat's squishes and splashes, the song's words in the bubble, how it's drawn. */
+  function jamLook() {
+    if (dance.poke) creature.poke(dance.poke);
+    if (dance.splash) droplets.splash(creature, dance.splash);
+    if (dance.cheer) face.cheer();
+    speech.sing(dance.active && singer.on ? singer.line : '');
+    if (!dance.active) {
+      renderer.dance = null;
+      return;
+    }
+    // squashing down onto its bottom, leaning from there
+    creature.silhouetteBounds(sil);
+    const w = danceLook.warp;
+    w.sx = dance.warp.sx;
+    w.sy = dance.warp.sy;
+    w.lean = dance.warp.lean;
+    w.px = creature.cx;
+    w.py = sil[1];
+    danceLook.tint = dance.tint;
+    renderer.dance = danceLook;
   }
 
   // ---- main loop ----------------------------------------------------------
@@ -445,6 +508,7 @@
         time - entering.since > 0.4)) {
       enter(entering); // (on the new screen: in it comes)
     }
+    if (pet) jam(now, dt);
     const [tx, ty] = pet ? petTarget(time, dt) : target(time);
     creature.update(dt, tx, ty);
     if (pet) checkCrossing();
@@ -463,6 +527,7 @@
     if (pointer.hasMoved) face.update(dt, creature, pointer.x, pointer.y, focus);
     else face.update(dt, creature, tx, ty, focus);
     if (pet) {
+      jamLook();
       updateClickable();
       lively = isLively();
       if (voice.speaking) speech.keep(now + BUBBLE_AFTER_VOICE);

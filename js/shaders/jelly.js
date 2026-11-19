@@ -8,6 +8,8 @@
  * kink. The droplets are blended in with a polynomial smooth-min so they stay
  * connected by gooey strands. As a desktop pet it can also turn into a shape
  * for a moment (js/sim/morph.js): its field then blends over to the shape's.
+ * Dancing (js/sim/dance.js), the whole of it is squashed, stretched and
+ * leant as it's drawn (uWarp), and its colour turned (uTint).
  *
  * The camera looks straight down the z axis and the shape is symmetric around
  * z = 0, so a pixel is inside the creature exactly when the SDF at z = 0 is
@@ -74,6 +76,16 @@ ${J.shaders.hidden}
 uniform vec4      uFace;               // xy = centre, z = size of one face unit, w = tilt
 uniform vec4      uFaceLook;           // xy = look direction, z = eyes open (0 = ^ ^), w = blink
 uniform vec4      uFaceMood;           // x = mouth open (0 = ω), y = joy marks, z = blush, w = squint (concentrating)
+uniform vec4      uFaceShape;          // x = open mouth's width (-1 narrow .. 1 wide), y = how round it is (an "o"), z = closed eyes calm (‿) rather than happy (^)
+
+// Dancing (js/sim/dance.js): the squash, stretch and lean of the whole body,
+// undone: what's drawn at p is what's at uWarpPivot + mat2(uWarp) * (p - uWarpPivot).
+uniform vec4      uWarp;
+uniform vec2      uWarpPivot;
+// ...and its colour: a turn of hue, a saturation and a brightness (identity
+// otherwise), and how much brighter its glow is.
+uniform mat3      uTint;
+uniform float     uGlow;
 
 const vec2 KEY_DIR = vec2(-0.6, 0.8);          // toward the key light, screen space
 const vec2 SHADOW_OFFSET = vec2(0.016, -0.03);
@@ -288,9 +300,12 @@ vec4 faceInk(vec2 p, float px) {
     float grow = 1.0 + 0.12 * s * look.x;    // the eye on the side it looks toward is nearer
     vec2 e = (q - vec2(s * spread, 0.12) - feat) / grow;
 
-    // happy closed eye: ∩
+    // happy closed eye: ∩, or (feeling a slow song) a calm one: ‿
     float dHappy = sdArc(e + vec2(0.0, 0.07), 1.1, 0.13, 0.034);
-    layer(acc, INK, 0.95 * (1.0 - eyeOpen) * smoothstep(aa, -aa, dHappy));
+    float dCalm = sdArc(vec2(e.x, -e.y) + vec2(0.0, 0.1), 0.85, 0.15, 0.03);
+    float shut = 0.95 * (1.0 - eyeOpen);
+    layer(acc, INK, shut * (1.0 - uFaceShape.z) * smoothstep(aa, -aa, dHappy));
+    layer(acc, INK, shut * uFaceShape.z * smoothstep(aa, -aa, dCalm));
 
     // open eye: a tall dark oval whose pupil glances where it looks
     vec2 ep = e - look * vec2(0.035, 0.025);
@@ -313,16 +328,21 @@ vec4 faceInk(vec2 p, float px) {
   float dW = sdArc(mw, 1.45, 0.072, 0.03);
   layer(acc, INK, 0.95 * (1.0 - smoothstep(0.08, 0.4, mouthOpen)) * smoothstep(aa, -aa, dW));
 
-  // open mouth: a happy bowl that grows with mouthOpen, with a tongue
-  float mh = 0.2 * mouthOpen + 1e-3;
-  float mwid = 0.1 + 0.06 * mouthOpen;
+  // open mouth: a happy bowl that grows with mouthOpen, with a tongue.
+  // Singing, it's wider or narrower for the vowel, and round for an "o".
+  float wide = uFaceShape.x;
+  float roundness = uFaceShape.y;
+  float mh = 0.2 * mouthOpen * (1.0 - 0.3 * max(wide, 0.0)) + 1e-3;
+  float mwid = (0.1 + 0.06 * mouthOpen) * (1.0 + 0.38 * wide);
   vec2 mo = m - vec2(0.0, 0.035);
   float dBowl = max(sdEllipse(mo, vec2(mwid, mh)), mo.y);
+  float dRound = sdEllipse(mo + vec2(0.0, mh * 0.55), vec2(mwid * 0.8, mh * 0.6 + 0.012));
+  dBowl = mix(dBowl, dRound, roundness);
   float aBowl = smoothstep(0.04, 0.2, mouthOpen) * smoothstep(aa, -aa, dBowl - 0.012);
   layer(acc, INK, 0.97 * aBowl);                           // outline
   float aIn = smoothstep(0.04, 0.2, mouthOpen) * smoothstep(aa, -aa, dBowl + 0.012);
   layer(acc, MOUTH, aIn);
-  float dTongue = max(sdEllipse(mo - vec2(0.0, -mh * 0.95), vec2(mwid * 0.62, mh * 0.55)), dBowl + 0.012);
+  float dTongue = max(sdEllipse(mo - vec2(0.0, -mh * 0.95), vec2(mwid * 0.62, mh * 0.55 * (1.0 - 0.5 * roundness))), dBowl + 0.012);
   layer(acc, TONGUE, aIn * smoothstep(aa, -aa, dTongue));
 
   return acc;
@@ -345,7 +365,7 @@ vec4 joyMarks(vec2 p, float px) {
     d = min(d, sdSegment(q, dir * start, dir * (start + len), 0.05 * k));
   }
   float a = k * smoothstep(aa, -aa, d);
-  return vec4(JOY * 2.2 * a, a);
+  return vec4(uTint * JOY * 2.2 * a, a);
 }
 
 vec2 bgUv(vec2 p) { return p * uBgMap.xy + uBgMap.zw; }
@@ -415,6 +435,9 @@ vec3 shadeJelly(vec2 p, vec3 n, float h, float d0, vec4 ink) {
   vec3 H = normalize(normalize(vec3(KEY_DIR * 0.9, 1.0)) + vec3(0.0, 0.0, 1.0));
   col += vec3(4.0) * pow(max(dot(n, H), 0.0), 1200.0);
 
+  // dancing: its colour of the moment (the face keeps its own)
+  col = uTint * col;
+
   // ---- the face sits on top of the gloss, with just a faint sheen over it,
   // so a highlight can never wash out an eye
   col = col * (1.0 - ink.a) + ink.rgb + env * F * ink.a * 0.12;
@@ -438,6 +461,7 @@ vec4 clearJelly(vec3 n) {
 
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) * uView.z + uView.xy;
+  p = uWarpPivot + mat2(uWarp.xy, uWarp.zw) * (p - uWarpPivot); // (dancing: squashed, stretched, leant)
   float px = uView.z;
   bool pet = uPet.x > 0.5;
 
@@ -457,7 +481,7 @@ void main() {
   // ---- around the creature: soft shadow + cyan glow
   float ds = map(vec3(p - SHADOW_OFFSET, 0.0));
   float shadow = smoothstep(0.045, -0.03, ds);
-  vec3 glow = vec3(0.04, 0.22, 1.0) * 0.22 * exp(-max(d0, 0.0) * 38.0);
+  vec3 glow = uTint * vec3(0.04, 0.22, 1.0) * (0.22 * uGlow) * exp(-max(d0, 0.0) * 38.0);
   vec4 outside = pet
     ? vec4(glow, uPet.z * shadow * (1.0 - 0.7 * uClear)) // see-through shadow (fainter under clear jelly), glow is light on top
     : vec4(bg.rgb * (1.0 - 0.5 * shadow) + glow, 1.0);

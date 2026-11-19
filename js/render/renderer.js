@@ -12,6 +12,9 @@
  * creature, sized to fit everything it draws (droplets included): a
  * transparent canvas covering the whole screen costs a lot of GPU time to
  * composite every frame, even with nothing drawn on it.
+ *
+ * While the pet dances (js/sim/dance.js), `dance` squashes, stretches and
+ * leans the whole of it as it's drawn, and turns its colour.
  */
 (function (J) {
   'use strict';
@@ -61,6 +64,11 @@
       this.morphTex = null;    // pet: a shape it's turned into (see _morphTexture)...
       this.morphShape = null;  // ...made from this shape
       this.morphBounds = [0, 0, 0, 0];
+      // Pet, dancing (js/sim/dance.js; js/main.js sets it every frame, null
+      // when it isn't): { warp: { sx, sy, lean, px, py }, tint: { hue, sat, gain, glow } }.
+      this.dance = null;
+      this.tintData = new Float32Array(9);
+      this.warpBounds = [0, 0, 0, 0];
 
       const gl = canvas.getContext('webgl2', {
         alpha: pet,
@@ -367,6 +375,45 @@
       };
     }
 
+    /**
+     * The dance's colour as a 3x3 matrix (column by column, for the shader):
+     * a turn of `hue` radians about the grey axis, a saturation (1: as it
+     * is) and a brightness (`gain`). The identity when there's no tint.
+     */
+    _tintMatrix(tint) {
+      const m = this.tintData;
+      const hue = tint ? tint.hue : 0;
+      const sat = tint ? tint.sat : 1;
+      const gain = tint ? tint.gain : 1;
+      // saturation x rotation = sat cos I + sat sin [u]x + (1 - sat cos) u u^T, u = (1, 1, 1) / sqrt(3)
+      const a = sat * Math.cos(hue);
+      const b = (sat * Math.sin(hue)) / Math.sqrt(3);
+      const d = (1 - a) / 3;
+      const cross = [[0, -b, b], [b, 0, -b], [-b, b, 0]]; // b [u]x, by rows
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 3; col++) m[col * 3 + row] = gain * ((row === col ? a : 0) + cross[row][col] + d);
+      }
+      return m;
+    }
+
+    /** Pet, dancing: `b` ([x0, y0, x1, y1]) as it's drawn, squashed, stretched and leant by `w`. */
+    _warpBounds(b, w) {
+      const out = this.warpBounds;
+      out[0] = out[1] = Infinity;
+      out[2] = out[3] = -Infinity;
+      for (const x of [b[0], b[2]]) {
+        for (const y of [b[1], b[3]]) {
+          const wy = w.sy * (y - w.py);
+          const wx = w.px + w.sx * (x - w.px) + w.lean * wy;
+          out[0] = Math.min(out[0], wx);
+          out[2] = Math.max(out[2], wx);
+          out[1] = Math.min(out[1], w.py + wy);
+          out[3] = Math.max(out[3], w.py + wy);
+        }
+      }
+      return out;
+    }
+
     /** Pet: the texture for a shape it's turned into (from js/sim/morph.js), bound to texture unit 2. */
     _morphTexture(shape) {
       const gl = this.gl;
@@ -474,7 +521,8 @@
       const hideCount = (extra && extra.hideCount) || 0;
 
       const pack = this._packCreature(creature, droplets, face);
-      if (this.pet) this._fitCanvas(pack.bounds, dt); // (may make new targets)
+      const dance = this.dance;
+      if (this.pet) this._fitCanvas(dance ? this._warpBounds(pack.bounds, dance.warp) : pack.bounds, dt); // (may make new targets)
       const { bg, scene, bloom } = this.targets;
 
       // 1 ---- background
@@ -512,10 +560,23 @@
         gl.uniform4f(U.uFace, face.x, face.y, face.scale, face.tilt);
         gl.uniform4f(U.uFaceLook, face.lookX, face.lookY, face.eyeOpen, face.blink);
         gl.uniform4f(U.uFaceMood, face.mouthOpen, face.joy, face.blush, face.squint);
+        gl.uniform4f(U.uFaceShape, face.mouthWide || 0, face.mouthRound || 0, face.eyeCalm || 0, 0);
       } else {
         gl.uniform4f(U.uFace, 1e3, 1e3, 1, 0); // no face: park it far away
         gl.uniform4f(U.uFaceMood, 0, 0, 0, 0);
+        gl.uniform4f(U.uFaceShape, 0, 0, 0, 0);
       }
+      // Dancing: squashed, stretched and leant (the shader gets the way back), and its colour.
+      const w = dance && dance.warp;
+      if (w) {
+        gl.uniform4f(U.uWarp, 1 / w.sx, 0, -w.lean / w.sx, 1 / w.sy);
+        gl.uniform2f(U.uWarpPivot, w.px, w.py);
+      } else {
+        gl.uniform4f(U.uWarp, 1, 0, 0, 1);
+        gl.uniform2f(U.uWarpPivot, 0, 0);
+      }
+      gl.uniformMatrix3fv(U.uTint, false, this._tintMatrix(dance && dance.tint));
+      gl.uniform1f(U.uGlow, dance && dance.tint ? dance.tint.glow : 1);
       if (hideCount) gl.uniform4fv(U.uHide, extra.hide);
       gl.uniform1i(U.uHideCount, hideCount);
       const backdrop = extra && extra.see > 0 ? this._backdrop(extra.backdrop) : null;

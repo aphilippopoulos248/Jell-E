@@ -8,6 +8,10 @@
  * thinks, fills in as the reply arrives, and fades away a while after Jell-E
  * finishes: longer replies stay up longer, and one it's still saying out
  * loud (js/ui/voice.js) stays until it has.
+ *
+ * Singing along to a song (js/sim/sing.js), it shows the line it's singing,
+ * between musical notes (sing()). Something Jell-E says comes first: the
+ * song's words come back once the reply has had its time.
  */
 (function (J) {
   'use strict';
@@ -35,11 +39,14 @@
       this.fadeUntil = 0;      // ...and when it's gone (keep placing it until then)
       this.side = 'above';
       this.placed = '';        // last transform, to skip redundant style writes
+      this.replying = false;   // showing something Jell-E says (rather than a song's words)
+      this.lyric = '';         // the line of the song it's singing, if it is
     }
 
     /** An event from desktop/chat.js: { type: 'thinking' | 'text' | 'done' | 'error', text } (others are ignored). */
     handle(event) {
       const now = performance.now();
+      if (event.type === 'thinking' || event.type === 'text' || event.type === 'error') this.replying = true;
       switch (event.type) {
         case 'thinking':
           this.text = '';
@@ -53,7 +60,7 @@
           break;
         case 'done':
           if (this.text.trim()) this.hideAt = now + linger(this.text);
-          else this._hide(now); // (nothing was said)
+          else this._done(now); // (nothing was said)
           break;
         case 'error':
           this.text = event.text;
@@ -68,9 +75,22 @@
       if (this.shown && this.hideAt < until) this.hideAt = until;
     }
 
+    /**
+     * Singing along: the line of the song it's singing now ('' for none).
+     * It shows unless Jell-E is saying something.
+     */
+    sing(line) {
+      line = line || '';
+      if (line === this.lyric) return;
+      this.lyric = line;
+      if (this.replying) return;
+      if (line) this._show('singing', line);
+      else if (this.shown) this._hide(performance.now());
+    }
+
     /** Call every frame. Returns true while the bubble is on screen (then place() it). */
     update(now) {
-      if (this.shown && now >= this.hideAt) this._hide(now);
+      if (this.shown && now >= this.hideAt) this._done(now);
       return this.shown || now < this.fadeUntil;
     }
 
@@ -126,10 +146,18 @@
       this.el.style.transform = `translate(${x}px, ${y}px)`;
     }
 
-    _show(mode) {
+    /** A reply has had its time: back to the song's words if it's singing, otherwise away. */
+    _done(now) {
+      this.replying = false;
+      if (this.lyric) this._show('singing', this.lyric);
+      else this._hide(now);
+    }
+
+    _show(mode, text = this.text) {
       this.el.dataset.mode = mode;
+      if (mode === 'singing') this.hideAt = Infinity;
       const t = this.textEl;
-      t.textContent = this.text.replace(/^\s+/, '');
+      t.textContent = text.replace(/^\s+/, '');
       // Long replies: keep the newest words in view, fading out the top.
       t.scrollTop = t.scrollHeight;
       t.classList.toggle('is-clipped', t.scrollHeight > t.clientHeight + 1);

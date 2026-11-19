@@ -45,6 +45,11 @@ jelle              # turn Jell-E on, or off if it's already on
 jelle on           # start Jell-E (or show it, if it's hidden)
 jelle off          # quit Jell-E
 
+jelle play <song>  # play a song from YouTube and dance to it
+jelle sing <song>  # ...and sing along
+jelle jam          # dance to whatever the computer is playing (Spotify, ...)
+jelle stop         # stop the music
+
 jelle sub          # think with your Claude subscription (through Claude Code)
 jelle api          # think with the API key (ANTHROPIC_API_KEY in .env)
 jelle voice on     # say replies out loud (ElevenLabs)
@@ -59,7 +64,9 @@ saved in `.env` (`JELLE_AUTH`, `JELLE_SPEAK`), so it sticks, and a running
 Jell-E switches straight away, from its next message (they don't start
 Jell-E if it's off). The tray menu has the same switches. See
 [Using your Claude subscription](#using-your-claude-subscription-instead-for-testing)
-and [Giving Jell-E a voice](#giving-jell-e-a-voice). (`npm start` also starts it, attached to the
+and [Giving Jell-E a voice](#giving-jell-e-a-voice). The music commands do
+what you'd ask Jell-E for, without Claude (so without any API use), and start
+it if it's off: see [Jamming to music](#jamming-to-music). (`npm start` also starts it, attached to the
 terminal, which is handy for seeing its logs while working on it.)
 
 - It's half the size of the browser version. It sits in its **spot** (the
@@ -195,6 +202,84 @@ it), so it's smooth everywhere, with no creases for the highlights to show,
 and thin parts stay low. The shader blends Jell-E's own distance field over to
 the shape's, so it changes shape like a liquid, with a springy overshoot and
 some squash and stretch.
+
+### Jamming to music
+
+Ask Jell-E to play a song, like "play Happy by Pharrell Williams" or "put on
+some Queen", and it puts it on and dances along. Ask it to sing ("sing Happy
+for me", or "sing along" while something plays) and it lip-syncs the words too.
+
+- **It dances to the beat**: it bounces, sways, steps from side to side,
+  shimmies, wiggles, twirls round and jumps, squashing as it lands on each
+  beat and stretching up in between, and picks a new move every couple of
+  bars. How big it dances follows the music: gently in a quiet verse, all out
+  in the chorus. Where there's no clear beat (a slow intro, a ballad) it just
+  sways and floats with it. Playing a song itself, it hears a big moment coming
+  (a drop): it crouches and shivers, then jumps with a splash and a cheer.
+- **Its colour changes with the music**: it goes through a palette with the
+  beat (every beat when the music is lively, every bar when it's calm), flashes
+  brighter on strong beats and glows with the bass. Claude picks the song's
+  mood (happy, hype, chill, tender, sad, fierce, dreamy or groovy), which sets
+  its colours and how it dances, and can pick colours that suit the song.
+- **Singing**: it shapes its mouth for each syllable (wide open for "ah",
+  round for "oh" and "oo", a smile for "ee", lips together for "m", "b" and
+  "p"), opening wider when the singer is louder and closing when they take a
+  breath. And with feeling: eyes closed on long notes, head back on loud high
+  ones, a little nod into each line, a blush at love songs. The line it's
+  singing shows in its speech bubble (something it says to you comes first).
+  The words come from [LRCLIB](https://lrclib.net), a free collection of timed
+  lyrics; for a song it can't find there, it mouths along to the singer's
+  voice instead.
+- **From YouTube** (the default), Jell-E plays the song itself. That needs
+  [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [Deno](https://deno.com),
+  which yt-dlp uses for YouTube: `winget install yt-dlp.yt-dlp` and
+  `winget install DenoLand.Deno`, then restart Jell-E. Finding a song takes
+  about ten seconds. It looks on YouTube Music first, where songs are as
+  they are on the album, so the words line up. Its music goes quieter while
+  it talks. Songs over 15 minutes, and live streams, aren't played. The last
+  dozen songs are kept in `jelle-music` in your temp folder, so an encore is
+  quicker. If YouTube stops working, `winget upgrade yt-dlp.yt-dlp` usually
+  fixes it.
+- **From Spotify** ("play it on Spotify"): Jell-E opens Spotify's search for
+  the song and presses play on the top result with its desktop tools (or asks
+  you to, if it can't use the computer). As soon as it plays, Jell-E dances.
+- **Dancing to anything**: "dance to this" makes it dance to whatever the
+  computer is playing: Spotify, a video, a game. It listens to what goes to
+  your speakers, and it only measures it, on your computer: the sound is never
+  recorded or sent anywhere. Windows says what's playing and where it's got
+  to (what the media controls by the volume show), which is how it knows the
+  words to sing. It stops dancing when the music stops, and starts again when
+  it comes back.
+- Stop the music by asking, with *Stop the music* in the tray menu, or with
+  **Alt+Shift+J**. Hiding Jell-E stops it too. "Pause", "carry on",
+  "louder" and "quieter" work as well (the volume only for songs it plays
+  itself; on Spotify it pauses and plays the Spotify app).
+- **Without Claude** (no API use at all): `jelle play <song>`,
+  `jelle sing <song>` (from YouTube), `jelle jam` (dance to what's playing)
+  and `jelle stop`. They start Jell-E if it's off.
+
+How it works: Claude calls the Music tool (`desktop/music.js`). For YouTube it
+runs yt-dlp, which fetches the song's sound file, and LRCLIB gives its words
+(`desktop/lyrics.js`); both go to the page (`js/ui/music.js`), which plays the
+song in an `<audio>` element. To dance to it, the page decodes a second copy at
+a low sample rate and works through it a few seconds ahead of what you hear
+(`js/sim/groove.js`): every 10 ms of sound becomes a spectrum, and how much
+louder each band just got (spectral flux) marks the drums and new notes. The
+tempo is how those onsets repeat, scored at one, two, three and four beats
+later (a real beat repeats at all of them; a syncopated riff doesn't) and
+smoothed over time, and the phase is where a pulse at that tempo lines up best
+with them. A beat clock carries on from there, nudged a little at a time, so
+the beats come evenly. Looking ahead, it's on the beat from the very first
+one. For Spotify and the rest, Chromium captures what goes to the speakers
+(loopback) and an audio worklet hands it to the same code as it plays, so it
+takes a few seconds to find the beat. The singer's voice is the part of the
+middle frequencies that's in the centre of the stereo mix and sounds like
+notes rather than noise. `js/sim/dance.js` turns the beat into moves, a
+squash, stretch and lean of the whole body (which the shader applies as it
+draws), colours (a turn of hue from Jell-E's blue, with saturation and
+brightness) and its face; `js/sim/sing.js` splits each line of the words into
+syllables, spreads them over the time the line takes, and shapes the mouth for
+each vowel.
 
 ### Asking Jell-E to use the computer
 
@@ -369,7 +454,7 @@ Jell-E/
 │   └── style.css           full-screen canvas, corner caption, fallback message, speech bubble
 ├── desktop/                the desktop pet (Electron)
 │   ├── main.js             the overlay window, cursor feed, click-through, tray icon, chat box; puts the parts below together
-│   ├── cli.js              the `jelle` command (on and off, sub/api, voice on/off; `jelle help`)
+│   ├── cli.js              the `jelle` command (on and off, sub/api, voice on/off, music; `jelle help`)
 │   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
 │   ├── pet.html            page for the overlay: the same scripts as index.html, plus the pet's own
 │   ├── settings.js         reads .env: the API keys, which model, which tools, which voice; saves the switches
@@ -378,6 +463,8 @@ Jell-E/
 │   ├── claude-code.js      the same through Claude Code, on your Claude subscription (`jelle sub`), with Jell-E's tools
 │   ├── claude-code-pipe.js the tool server Claude Code starts: a pipe back to Jell-E
 │   ├── voice.js            Jell-E saying it out loud: has ElevenLabs speak each sentence, sends the sound to the page
+│   ├── music.js            the Music tool: songs from YouTube (yt-dlp), Spotify, what's playing; `jelle play`/`sing`/`jam`/`stop`
+│   ├── lyrics.js           a song's words, timed line by line (from LRCLIB), for singing along
 │   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, buds on the buttons it presses, stopping
 │   ├── mouse.js            the Mouse tool: whether Jell-E may use your mouse (not unless you say so)
 │   ├── touch.js            clicking, typing and scrolling without the mouse
@@ -387,7 +474,7 @@ Jell-E/
 │   ├── screens.js          which monitor Jell-E is on (its window covers it, taskbar and all), and travelling between them
 │   ├── tasks.js            sends a bud to an app's desktop icon or taskbar button, or a button, before Jell-E uses it
 │   ├── desktop-helper.js   runs desktop-helper.ps1 and talks to it
-│   ├── desktop-helper.ps1  where icons, taskbar buttons, windows and text fields are; pressing and scrolling things without the mouse
+│   ├── desktop-helper.ps1  where icons, taskbar buttons, windows and text fields are; pressing and scrolling things without the mouse; what's playing
 │   ├── prompt.html         the chat box that pops up under Jell-E
 │   ├── prompt-preload.js   bridge between the chat box and the app (window.jelleChat)
 │   └── icon.js             draws the tray icon in code
@@ -397,20 +484,25 @@ Jell-E/
     ├── core/
     │   ├── math.js         small maths helpers (clamp, smoothstep, …)
     │   ├── gl.js           WebGL 2 helpers (shader programs, render targets)
-    │   └── pointer.js      mouse / touch position in world units
+    │   ├── pointer.js      mouse / touch position in world units
+    │   └── fft.js          fast Fourier transform (for listening to music)
     ├── sim/
     │   ├── creature.js     soft-body physics of the blob (spring head, Verlet body, lobes)
     │   ├── face.js         where the face sits, where it looks, and its expressions
     │   ├── droplets.js     splash droplets (emit, cohesion, evaporation)
     │   ├── buds.js         desktop pet: the pieces Jell-E splits off to do tasks
     │   ├── morph.js        desktop pet: turning into a shape (outline → distance field + balloon-like puff)
-    │   └── travel.js       desktop pet: where Jell-E goes (its spot, following, trips to tasks, crossing screens)
+    │   ├── travel.js       desktop pet: where Jell-E goes (its spot, following, trips to tasks, crossing screens)
+    │   ├── groove.js       desktop pet: hearing music: the beat (tempo and phase), how loud it is, the singer's voice
+    │   ├── dance.js        desktop pet: dancing to it: the moves, squash and stretch, colours, its face
+    │   └── sing.js         desktop pet: singing along: syllables, mouth shapes, feeling
     ├── render/
     │   ├── renderer.js     render passes: background → jelly → bloom → screen
     │   └── bud-views.js    desktop pet: a small canvas for each bud that's away from Jell-E
     ├── ui/
     │   ├── speech.js       desktop pet: the speech bubble that follows Jell-E
-    │   └── voice.js        desktop pet: plays what Jell-E says out loud, and how loud it is right now (for the mouth)
+    │   ├── voice.js        desktop pet: plays what Jell-E says out loud, and how loud it is right now (for the mouth)
+    │   └── music.js        desktop pet: plays songs, listens to the computer's sound, feeds groove.js
     └── shaders/
         ├── fullscreen.js   shared vertex shader
         ├── background.js   procedural swirl of blue silk sheets
@@ -627,3 +719,7 @@ Everything lives in `js/config.js`. Some fun ones:
 | `morph.size` / `morph.maxSize` | desktop pet: how big the shapes it turns into are |
 | `morph.height` | desktop pet: how puffed up those shapes get |
 | `morph.damping` / `morph.wobbleDamping` | desktop pet: lower = more boing as it changes shape / more jiggle once it has |
+| `music.volume` | desktop pet: how loud the songs it plays itself are |
+| `music.latency` | desktop pet: if its dancing looks early or late against the music you hear, shift it (seconds, + = later) |
+| `dance.hop` / `dance.sway` | desktop pet: how high it hops and how far it sways to the music |
+| `dance.squash` / `dance.lean` | desktop pet: how much it squashes on the beat / leans into a sway |

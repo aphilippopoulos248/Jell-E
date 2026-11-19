@@ -17,14 +17,15 @@
   <!-- The same scripts as index.html (keep the two lists in step), plus the
        desktop pet's own: the buds Jell-E splits off to do things (more
        canvases for them get added after #scene as needed:
-       js/render/bud-views.js), changing shape, where it goes, the speech
-       bubble and its voice. main.js sees window.jelleDesktop (from
+       js/render/bud-views.js), changing shape, where it goes, music
+       (listening, dancing, singing along), the speech bubble and its voice. main.js sees window.jelleDesktop (from
        desktop/preload.js) and runs as a desktop pet. -->
   <script src="../js/config.js"></script>
 
   <script src="../js/core/math.js"></script>
   <script src="../js/core/gl.js"></script>
   <script src="../js/core/pointer.js"></script>
+  <script src="../js/core/fft.js"></script>
 
   <script src="../js/sim/creature.js"></script>
   <script src="../js/sim/droplets.js"></script>
@@ -32,6 +33,9 @@
   <script src="../js/sim/buds.js"></script>
   <script src="../js/sim/morph.js"></script>
   <script src="../js/sim/travel.js"></script>
+  <script src="../js/sim/groove.js"></script>
+  <script src="../js/sim/dance.js"></script>
+  <script src="../js/sim/sing.js"></script>
 
   <script src="../js/shaders/fullscreen.js"></script>
   <script src="../js/shaders/background.js"></script>
@@ -42,6 +46,7 @@
   <script src="../js/render/bud-views.js"></script>
   <script src="../js/ui/speech.js"></script>
   <script src="../js/ui/voice.js"></script>
+  <script src="../js/ui/music.js"></script>
   <script src="../js/main.js"></script>
 </body>
 </html>

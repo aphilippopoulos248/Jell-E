@@ -102,6 +102,11 @@
       if (i >= 0) this.trips.splice(i, 1);
     }
 
+    /** Is it off somewhere: on the way to a task, waiting for a bud, or going to (or coming from) another screen? */
+    get busy() {
+      return this.trips.length > 0 || !!this.parked || !!this.crossing || this.comingIn;
+    }
+
     // ---- every frame ----------------------------------------------------------
 
     /**

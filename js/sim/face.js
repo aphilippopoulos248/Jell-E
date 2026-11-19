@@ -16,6 +16,12 @@
  *   morphed      (desktop pet, turned into a shape: js/sim/morph.js) it cheers
  *                as it changes, and the face moves to where the shape has
  *                room for it, shrinking if it has to
+ *   music        (desktop pet, dancing or singing along: js/sim/dance.js,
+ *                js/sim/sing.js) the music says how it looks (`music`): its
+ *                eyes (open, squeezed shut, or calmly closed ‿ ‿ when it's
+ *                feeling a slow song), where it looks as it nods and sways,
+ *                and, singing, the shape of its mouth for each vowel. Its
+ *                voice still moves the mouth when it talks.
  *
  * Looking
  *   The face looks the way the blob is travelling: it slides that way and the
@@ -50,6 +56,10 @@
       this.blink = 0;          // 0 = open, 1 = shut
       this.mouthOpen = 0;      // 0 = ω, 1 = wide open
       this.talk = 0;           // 0..1, how loud it's speaking right now (set by js/main.js)
+      this.music = null;       // dancing or singing along, how it looks (set by js/main.js; see js/sim/dance.js), or null
+      this.mouthWide = 0;      // -1 narrow .. 1 wide: the open mouth's shape (singing a vowel)
+      this.mouthRound = 0;     // 0..1: how round the open mouth is (an "o")
+      this.eyeCalm = 0;        // 0: closed eyes are happy ^ ^ arcs; 1: calm ‿ ‿ ones
       this.joy = 0;            // joy marks (springy, may overshoot)
       this.joyVel = 0;
       this.blush = 0.7;
@@ -122,7 +132,8 @@
       const ex = clamp(speed / c.exciteSpeed, 0, 1);
       this.excite = approach(this.excite, ex, ex > this.excite ? 8 : 2.5, dt);
       const moving = this.excite > 0.25;
-      const idle = !moving && this.idleTime > 1.2;
+      const m = this.music;
+      const idle = !moving && this.idleTime > 1.2 && !m; // (no giggling or peeking around while dancing)
 
       // ---- little scripted moments
       this.cheerT = Math.max(0, this.cheerT - dt);
@@ -199,6 +210,11 @@
         tx = this.peekX;
         ty = this.peekY;
       }
+      // The music: it looks the way it sways, and nods.
+      if (m && m.look > 0 && !(busy && !moving)) {
+        tx += (m.lookX - tx) * m.look;
+        ty += (m.lookY - ty) * m.look;
+      }
       // turn toward a new direction quickly, drift back to the front slowly
       const turning = Math.hypot(tx, ty) > Math.hypot(this.lookX, this.lookY);
       const lookRate = turning ? 10 : 2.5;
@@ -214,13 +230,21 @@
       else if (this.peekT >= 0) { eye = 1; joy = 0; }
       else { eye = 0; joy = idle ? 1 : 0; }
       if (giggling) joy = 1;
-      // Only its voice moves the mouth.
-      const mouth = this.talk;
+      if (m && this.cheerT === 0 && !busy) {
+        eye = m.eyes;
+        joy = Math.max(joy, m.joy);
+      }
+      // Only its voice moves the mouth, or singing along when it isn't talking.
+      const talking = this.talk > 0.02 || !m;
+      const mouth = talking ? this.talk : m.mouth;
+      this.mouthWide = approach(this.mouthWide, talking ? 0 : m.wide, 16, dt);
+      this.mouthRound = approach(this.mouthRound, talking ? 0 : m.round, 16, dt);
+      this.eyeCalm = approach(this.eyeCalm, m && eye === 0 ? m.calm : 0, 10, dt);
 
       this.eyeOpen = approach(this.eyeOpen, eye, 12, dt);
-      this.squint = approach(this.squint, busy && !moving && this.cheerT === 0 ? 1 : 0, 8, dt);
+      this.squint = approach(this.squint, busy && !moving && this.cheerT === 0 ? 1 : m ? m.squint : 0, 8, dt);
       this.mouthOpen = approach(this.mouthOpen, mouth, mouth > 0 ? 30 : 10, dt);
-      this.blush = approach(this.blush, this.cheerT > 0 || giggling ? 1 : 0.7, 6, dt);
+      this.blush = approach(this.blush, this.cheerT > 0 || giggling || (m && m.blush) ? 1 : 0.7, 6, dt);
 
       // joy marks pop in on a bouncy spring
       this.joyVel += ((joy - this.joy) * 160 - this.joyVel * 12) * dt;
@@ -287,7 +311,7 @@
       this.y += this.vy * dt;
 
       // lean into the motion
-      this.tilt = approach(this.tilt, clamp(-cr.svx * 0.22, -0.3, 0.3), 6, dt);
+      this.tilt = approach(this.tilt, clamp(-cr.svx * 0.22 + (m ? m.tilt : 0), -0.4, 0.4), m ? 12 : 6, dt);
     }
   }
 

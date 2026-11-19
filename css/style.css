@@ -161,6 +161,28 @@ html.pet .bud {
   color: #4a1f13;
 }
 
+/* singing along: the line it's singing, between notes (js/sim/sing.js) */
+.speech[data-mode="singing"] {
+  --bubble: #fbf7ff;
+  --bubble-edge: #d6c3f2;
+  color: #34205a;
+  font-style: italic;
+}
+
+.speech[data-mode="singing"] .speech__text::before,
+.speech[data-mode="singing"] .speech__text::after {
+  color: #9b74d9;
+  font-style: normal;
+}
+
+.speech[data-mode="singing"] .speech__text::before {
+  content: "\266A\00a0 ";
+}
+
+.speech[data-mode="singing"] .speech__text::after {
+  content: " \00a0\266B";
+}
+
 .speech__text {
   max-height: min(40vh, 320px);
   overflow: hidden;

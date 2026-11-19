@@ -5,7 +5,9 @@
  * and README.md).
  *
  * The settings it switches (sub/api, voice on/off) are saved in .env and
- * switch a running Jell-E straight away; they don't start one.
+ * switch a running Jell-E straight away; they don't start one. The music
+ * commands (play, sing, jam, stop) go to the running Jell-E, which starts
+ * first if it's off (except to stop).
  *
  * Set it up once with `npm link` in the project folder (see README.md).
  *
@@ -26,6 +28,11 @@ const HELP = `usage: jelle [command]
   jelle on           start Jell-E (or show it, if it's hidden)
   jelle off          quit Jell-E
 
+  jelle play <song>  play a song from YouTube and dance to it
+  jelle sing <song>  play a song from YouTube and sing along
+  jelle jam          dance to whatever the computer is playing (Spotify, ...)
+  jelle stop         stop the music
+
   jelle sub          think with your Claude subscription (through Claude Code)
   jelle api          think with the API key (ANTHROPIC_API_KEY in .env)
   jelle voice on     say replies out loud (ElevenLabs)
@@ -41,18 +48,26 @@ const COMMANDS = {
   sub: 'sub', subscription: 'sub', api: 'api',
   'voice on': 'voice-on', 'voice off': 'voice-off',
 };
-const typed = process.argv.slice(2).join(' ').trim().toLowerCase().replace(/\s+/g, ' ');
+const words = process.argv.slice(2).join(' ').trim().replace(/\s+/g, ' ');
+const typed = words.toLowerCase();
 if (['help', '-h', '--help'].includes(typed)) {
   console.log(HELP);
   process.exit(0);
 }
-const command = COMMANDS[typed];
+// The music commands: `play <song>` and `sing <song>` (the song as typed), `jam`, `stop`.
+const tune = /^(play|sing)(?:\s+(.*))?$/i.exec(words);
+const song = tune ? (tune[2] || '').trim() : '';
+const command = tune ? tune[1].toLowerCase() : typed === 'jam' || typed === 'stop' ? typed : COMMANDS[typed];
 if (!command) {
   console.log(`jelle: unknown command "${typed}"\n\n${HELP}`);
   process.exit(1);
 }
+if (tune && !song) {
+  console.log(`jelle: say what to ${command}, like: jelle ${command} happy by pharrell williams`);
+  process.exit(1);
+}
 
-const child = spawn(electron, [path.join(__dirname, '..'), `--jelle=${command}`], {
+const child = spawn(electron, [path.join(__dirname, '..'), `--jelle=${command}`, ...(song ? [`--jelle-song=${song}`] : [])], {
   detached: true,                    // keeps running after this command returns
   stdio: ['ignore', 'pipe', 'ignore'],
   windowsHide: true,

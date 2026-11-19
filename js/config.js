@@ -141,6 +141,19 @@
       mouth: 6,               // how wide the mouth opens for how loud it's speaking
     },
 
+    // Desktop pet: music (js/ui/music.js) and dancing to it (js/sim/dance.js).
+    music: {
+      volume: 0.7,            // how loud the songs it plays itself are (0 silent .. 1 as loud as they come)
+      latency: 0.0,           // seconds: dance this much later (more than 0) or earlier (less) than it hears the beat
+    },
+    dance: {
+      hop: 0.035,             // how high it hops on the beat (world units; bigger for lively moods)
+      sway: 0.045,            // how far it sways from side to side
+      squash: 0.13,           // how much it squashes landing on a beat (and stretches between)
+      lean: 0.22,             // how far it leans into a sway
+      lead: 0.07,             // seconds ahead its moves are worked out, for its wobbly jelly to land on the beat
+    },
+
     // Desktop pet: the buds Jell-E splits off to do tasks, like opening an app
     // or pressing a button (js/sim/buds.js). In the pet's world units (see
     // `pet` above).

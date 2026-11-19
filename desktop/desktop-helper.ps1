@@ -89,6 +89,20 @@
         (moved = false: it was at the end already), or "scrolled":null if
         nothing there scrolls.
 
+    {"id":17,"op":"media"}
+        What's playing, from Windows' media controls (the ones Spotify,
+        browsers and music apps report to, which the volume flyout shows):
+        {"id":17,"media":[{"app","title","artist","album","status","position",
+        "duration","updated","current"}, ...]}. app = the app's ID (e.g.
+        "Spotify.exe"), status = "playing", "paused", "stopped", ...;
+        position and duration in seconds, position being where it was at
+        `updated` (ms since 1970); current = the one Windows puts first.
+
+    {"id":18,"op":"mediaControl","app":"Spotify.exe","action":"pause"}
+        Asks that app's media session to "play", "pause", "toggle", "stop",
+        "next" or "previous": {"id":18,"done":true} (false: it said no, or
+        there's no such session).
+
   Errors come back as {"id":n,"error":"..."}.
 
   Desktop icons are read through the Shell's own interface for the desktop's
@@ -1030,6 +1044,74 @@ public static class JelleAutomation {
   [Console]::Error.WriteLine("UI Automation isn't available: $($_.Exception.Message)")
 }
 
+# ---- what's playing: Windows' media controls (WinRT), set up when first asked
+
+$script:mediaManager = $null
+$script:asTask = $null
+
+# Waits for a WinRT IAsyncOperation<type> and returns its result.
+function Wait-Media($operation, [Type]$type, [int]$ms = 2000) {
+  $task = $script:asTask.MakeGenericMethod($type).Invoke($null, @($operation))
+  if (-not $task.Wait($ms)) { throw "Windows' media controls didn't answer" }
+  return $task.Result
+}
+
+function Get-MediaManager {
+  if ($null -eq $script:mediaManager) {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $script:asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() |
+      Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } |
+      Select-Object -First 1
+    $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+    $script:mediaManager = Wait-Media ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+  }
+  return $script:mediaManager
+}
+
+function Get-Media {
+  $manager = Get-MediaManager
+  $current = $manager.GetCurrentSession()
+  $list = @()
+  foreach ($session in $manager.GetSessions()) {
+    $playback = $session.GetPlaybackInfo()
+    $timeline = $session.GetTimelineProperties()
+    $props = $null
+    try {
+      $props = Wait-Media ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) 1500
+    } catch { }
+    $title = ''; $artist = ''; $album = ''
+    if ($null -ne $props) { $title = [string]$props.Title; $artist = [string]$props.Artist; $album = [string]$props.AlbumTitle }
+    $list += @{
+      app = [string]$session.SourceAppUserModelId
+      title = $title
+      artist = $artist
+      album = $album
+      status = ([string]$playback.PlaybackStatus).ToLower()
+      position = $timeline.Position.TotalSeconds
+      duration = ($timeline.EndTime - $timeline.StartTime).TotalSeconds
+      updated = $timeline.LastUpdatedTime.ToUnixTimeMilliseconds()
+      current = ($null -ne $current -and $current.SourceAppUserModelId -eq $session.SourceAppUserModelId)
+    }
+  }
+  return ,$list
+}
+
+function Set-Media([string]$app, [string]$action) {
+  $manager = Get-MediaManager
+  $session = $manager.GetSessions() | Where-Object { $_.SourceAppUserModelId -eq $app } | Select-Object -First 1
+  if ($null -eq $session) { return $false }
+  $operation = switch ($action) {
+    'play' { $session.TryPlayAsync() }
+    'pause' { $session.TryPauseAsync() }
+    'toggle' { $session.TryTogglePlayPauseAsync() }
+    'stop' { $session.TryStopAsync() }
+    'next' { $session.TrySkipNextAsync() }
+    'previous' { $session.TrySkipPreviousAsync() }
+    default { throw "unknown media action: $action" }
+  }
+  return [bool](Wait-Media $operation ([bool]))
+}
+
 [JelleDesktop]::Init()
 [Console]::Out.WriteLine('{"ready":true}')
 [Console]::Out.Flush()
@@ -1098,6 +1180,12 @@ while ($true) {
         $png = [JelleDesktop]::Screen([int]$req.x, [int]$req.y, [int]$req.w, [int]$req.h)
         if ($null -eq $png) { throw "couldn't get a picture of the screen" }
         $out = @{ id = $id; png = $png }
+      }
+      'media' {
+        $out = @{ id = $id; media = (Get-Media) }
+      }
+      'mediaControl' {
+        $out = @{ id = $id; done = (Set-Media ([string]$req.app) ([string]$req.action)) }
       }
       default { $out = @{ id = $id; error = "unknown op: $($req.op)" } }
     }
