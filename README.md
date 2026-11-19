@@ -29,8 +29,8 @@ desktop browser has.
 
 ## Desktop pet
 
-Jell-E can also float over your desktop and your other windows, following
-your cursor around. It's a small [Electron](https://www.electronjs.org/) app
+Jell-E can also float over your desktop and your other windows, watching
+your cursor. It's a small [Electron](https://www.electronjs.org/) app
 around the same code (tested on Windows 11). You need [Node.js](https://nodejs.org/).
 
 ```
@@ -50,16 +50,20 @@ jelle off
 "Off" quits it completely. (`npm start` also starts it, attached to the
 terminal, which is handy for seeing its logs while working on it.)
 
-- It's half the size of the browser version and keeps a little distance:
-  it stays put while your cursor is nearby (and watches it), and trails
-  behind it when you move further away. So it never covers what you're
-  pointing at.
+- It's half the size of the browser version. It sits in its **spot** (the
+  bottom-right corner to begin with) and watches your cursor.
+- It only **follows your cursor** when you ask it to ("follow me"), or tick
+  *Follow the cursor* in the tray menu. Then it keeps a little distance: it
+  stays put while your cursor is nearby and trails behind it when you move
+  further away, so it never covers what you're pointing at. It follows your
+  cursor onto other monitors too. "Stay" or "stop following me" stops it.
+- You can also ask it to **come here** (to your cursor) or to go somewhere,
+  like "go to the top left corner". Wherever it goes becomes its spot.
 - Clicks go straight through to whatever is underneath, except right on
   Jell-E: **click it** for a cheer. It never takes the keyboard focus.
-- It follows your cursor onto other monitors.
 - Its **tray icon** (a little blue blob by the clock; it may be hidden under
-  the `^`) lets you talk to it, hide it or quit. Left-click the icon to hide
-  or show it.
+  the `^`) lets you talk to it, have it follow the cursor, hide it or quit.
+  Left-click the icon to hide or show it.
 
 ### Talking to Jell-E
 
@@ -77,6 +81,7 @@ Jell-E can chat. It thinks with Claude, through the
    answers in a speech bubble. Esc (or clicking anywhere else) closes the box.
 
 - Jell-E stays put while the chat box is open, so the box stays right under it.
+  (When it sets off somewhere, the box closes.)
 - Replies stream into the bubble as they're written, with a little wobble as
   the words come out. The bubble fades away a while after Jell-E finishes.
 - Jell-E remembers the conversation until it has been quiet for 30 minutes
@@ -124,14 +129,15 @@ downloads Windows-MCP and the Python it runs on, which takes a minute or two;
 after that it starts in a few seconds (Jell-E starts it when you open the
 chat box).
 
-- While Jell-E works, a little piece of it, its **hand**, rides on the mouse
-  cursor and presses down with every click and keystroke. Jell-E stays put,
-  narrows its eyes and watches its hand. When it's done, the hand flies home
-  and melts back in.
-- When it opens an app that has an icon on your desktop you can see, another
-  piece hops onto the icon first. That piece is like a **glass bead** (you see
-  the icon through it) and lives **on the desktop**: windows in front of the
-  desktop hide it.
+- Jell-E **goes over to the job**. When it starts working it glides over
+  near the cursor, and a little piece of it, its **hand**, splits off and
+  rides on the mouse cursor, pressing down with every click and keystroke.
+  Jell-E stays near its hand, narrows its eyes and watches it. When it's
+  done, the hand flies home, melts back in, and Jell-E goes back to its spot.
+- When it opens an app that has an icon on your desktop you can see, it
+  glides over to the icon first and then a piece of it hops onto the icon.
+  That piece is like a **glass bead** (you see the icon through it) and lives
+  **on the desktop**: windows in front of the desktop hide it.
 - Jell-E says what it's doing in its speech bubble, and what it did when it's
   done.
 - **Stop it** at any time with **Alt+Shift+J**, from the tray menu, or by
@@ -205,6 +211,7 @@ Jell-E/
 │   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, the hand, stopping
 │   ├── windows-mcp.js      runs Windows-MCP (with uv) and talks to it as an MCP client
 │   ├── morph.js            the Morph tool: Claude draws a shape for Jell-E to turn into
+│   ├── go.js               the Go tool: following the cursor, staying, going somewhere
 │   ├── tasks.js            sends a bud to an app's desktop icon when Jell-E opens it
 │   ├── desktop-helper.js   runs desktop-helper.ps1 and talks to it
 │   ├── desktop-helper.ps1  desktop icons and windows: where they are, pictures of the desktop, opening apps via Explorer
@@ -356,7 +363,11 @@ Everything lives in `js/config.js`. Some fun ones:
 | `render.bloomStrength` | glow intensity |
 | `render.pixelRatioCap` | max render resolution (lower = faster) |
 | `pet.scale` | desktop pet: its size compared with the browser version |
-| `pet.leash` | desktop pet: how far the cursor can get before it follows (it rests this far away) |
+| `pet.home` | desktop pet: its spot to begin with (`[1, -1]` = bottom-right corner) |
+| `pet.leash` | desktop pet, following the cursor: how far the cursor can get before it follows (it rests this far away) |
+| `pet.travelSpeed` | desktop pet: how fast it glides somewhere |
+| `pet.taskReach` | desktop pet: how close it goes to an app's icon before a bud hops the rest of the way |
+| `pet.workLeash` | desktop pet: how close it stays to its hand while it uses the computer |
 | `pet.opacity` | desktop pet: below 1 the desktop shows faintly through the jelly |
 | `pet.shadow` | desktop pet: how dark its shadow on the desktop is |
 | `pet.maxFps` / `pet.restFps` | desktop pet: frame rate caps while moving / resting (lower = less GPU) |

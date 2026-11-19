@@ -22,6 +22,9 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
   /** Right-click on Jell-E: pop up the chat box. */
   openChat: () => ipcRenderer.send('jelle:open-chat'),
 
+  /** Jell-E is off somewhere: close the chat box (it would be left behind). */
+  closeChat: () => ipcRenderer.send('jelle:close-chat'),
+
   /**
    * The chat box opens ({ open: true, room }: it needs `room` CSS pixels
    * below Jell-E; answer with chatAnchor) or closes ({ open: false }).
@@ -61,6 +64,16 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
    * { active: false } it's done.
    */
   onAgent: (listener) => ipcRenderer.on('jelle:agent', (_event, state) => listener(state)),
+
+  // ---- where Jell-E goes (desktop/go.js) ----
+
+  /**
+   * Asked to go somewhere: { follow } follow the cursor around (true) or
+   * stop and stay put (false); { spot: [x, y] } go to a place on the screen
+   * (-1..1 each way, +y up) and stay there; { cursor: true } come to the
+   * cursor and stay there.
+   */
+  onGo: (listener) => ipcRenderer.on('jelle:go', (_event, order) => listener(order)),
 
   // ---- changing shape (desktop/morph.js) ----
 

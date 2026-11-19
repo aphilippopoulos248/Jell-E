@@ -4,11 +4,10 @@
  * show while it does.
  *
  * While Claude is at work (from its first tool call to the end of its reply):
- *   - a bud of Jell-E's rides on the cursor, which Windows-MCP moves around,
- *     and taps with every click, keystroke and scroll (the page:
- *     js/sim/buds.js, 'jelle:agent');
- *   - Jell-E stays put and can't be clicked, so it never catches a click
- *     meant for an app;
+ *   - Jell-E goes over near the cursor, which Windows-MCP moves around, and
+ *     a bud of it splits off to ride on the cursor and tap with every click,
+ *     keystroke and scroll (the page: js/main.js, js/sim/buds.js, 'jelle:agent');
+ *   - Jell-E can't be clicked, so it never catches a click meant for an app;
  *   - Jell-E's windows are left out of screenshots, so they never hide what
  *     Claude needs to see (or confuse it).
  * Opening an app also sends a bud to the app's desktop icon, if you can see

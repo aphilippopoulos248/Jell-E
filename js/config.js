@@ -116,7 +116,16 @@
     // just smaller.
     pet: {
       scale: 0.5,             // size compared with the browser version in a full-screen window
-      leash: 0.3,             // it stays put until the cursor is this far away, then trails behind it
+      home: [1, -1],          // its spot to begin with: [-1 left .. 1 right, -1 bottom .. 1 top] of the screen
+      leash: 0.3,             // following the cursor: it stays put until the cursor is this far away, then trails behind it
+      come: 0.22,             // "come here": it comes this close to the cursor
+      travelSpeed: 2.0,       // how fast it glides somewhere (world units / s)...
+      followSpeed: 4.0,       // ...or catches up with the cursor it's following
+      travelBrake: 5,         // how hard it slows down to arrive
+      travelGrip: 6,          // how quickly it gets up to speed (per second)
+      taskReach: 0.32,        // for a task at a desktop icon, it stops this far from the icon and sends a bud the rest of the way...
+      tripTimeout: 5,         // ...giving up on getting there after this many seconds
+      workLeash: 0.45,        // using the computer, it stays this close to its hand (the cursor)
       edgeMargin: 0.2,        // keeps the blob this far inside the screen edges
       opacity: 1.0,           // below 1 the desktop shows faintly through the jelly
       shadow: 0.35,           // darkness of its drop shadow on the desktop

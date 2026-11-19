@@ -4,8 +4,10 @@
  * Runs in two places:
  *   - the browser (index.html): Jell-E sits on your cursor over its swirly wallpaper
  *   - the desktop pet (desktop/pet.html, inside the Electron app): Jell-E floats
- *     over your other windows on a transparent overlay and follows your cursor
- *     at a little distance. The app's preload script provides window.jelleDesktop.
+ *     over your other windows on a transparent overlay, sits in its spot and
+ *     watches your cursor (or follows it at a little distance, when asked),
+ *     and goes over to do things. The app's preload script provides
+ *     window.jelleDesktop.
  */
 (function (J) {
   'use strict';
@@ -107,29 +109,135 @@
     return [ax * Math.sin(s), 0.2 * Math.sin(s * 2.0)];
   }
 
-  // ---- desktop pet ------------------------------------------------------
+  // ---- desktop pet: where Jell-E goes -------------------------------------
 
-  // Sitting right on the cursor would cover whatever you're pointing at, so
-  // the pet keeps its distance: it stays put while the cursor is within
-  // `leash`, and is towed along behind it, as if on a lead, when it goes further.
-  const lead = { x: 0, y: 0 };
-  function petTarget(t) {
+  // Jell-E sits in its spot (`home`) and watches the cursor. It only follows
+  // the cursor around when asked to (the Go tool, desktop/go.js, or the tray
+  // menu), and then keeps its distance, so it never covers what you're
+  // pointing at: it stays put while the cursor is within `leash`, and is
+  // towed along behind it, as if on a lead, when it goes further.
+  //
+  // To do a task at a desktop icon it glides over to the icon first, stops a
+  // little way off and sends a bud the rest of the way (js/sim/buds.js).
+  // Using the computer, it goes over near the cursor before its hand splits
+  // off, and stays near its hand. When it's all done, it goes back to its spot.
+  const lead = { x: 0, y: 0, vx: 0, vy: 0 }; // where Jell-E is headed right now (world units)
+  let home = { spot: cfg.pet.home }; // its spot: { spot: [-1..1, -1..1] } (a place on the screen), { x, y } or { cursor: true }
+  let placed = false;   // (it starts out at home)
+  let following = false;
+  let towing = false;   // following, and caught up with the cursor: towed along directly
+  const trips = [];     // icon tasks to go to, in turn: { id, target, since, x, y }
+  let parked = null;    // where it waits while a bud is out on a task: { x, y }
+
+  /** How far from the middle of the screen Jell-E's centre may go: [x, y] (world units). */
+  function reach() {
     const p = cfg.pet;
+    const aspect = window.innerWidth / window.innerHeight;
+    return [Math.max(0.5 * aspect * zoom - p.edgeMargin, 0), Math.max(0.5 * zoom - p.edgeMargin, 0)];
+  }
+
+  function onScreen(x, y) {
+    const [hx, hy] = reach();
+    return { x: clamp(x, -hx, hx), y: clamp(y, -hy, hy) };
+  }
+
+  /** The point `dist` short of the cursor, coming from where Jell-E is (or where it is, if it's that close already). */
+  function nearCursor(dist) {
     const dx = pointer.x - lead.x;
     const dy = pointer.y - lead.y;
     const d = Math.hypot(dx, dy);
-    // (It stays put under the chat box, and while it uses the computer: then
-    // the cursor is its hand's to move.)
-    if (d > p.leash && !chatting && !working) {
-      lead.x += (dx / d) * (d - p.leash);
-      lead.y += (dy / d) * (d - p.leash);
+    if (d <= dist) return { x: lead.x, y: lead.y };
+    return onScreen(lead.x + (dx / d) * (d - dist), lead.y + (dy / d) * (d - dist));
+  }
+
+  function homePoint() {
+    if (home.cursor) home = nearCursor(cfg.pet.come); // ("come here": that's its spot now)
+    const [hx, hy] = reach();
+    return home.spot ? { x: home.spot[0] * hx, y: home.spot[1] * hy } : onScreen(home.x, home.y);
+  }
+
+  /** Where to stop to do a task at an icon (world units): `taskReach` short of it, coming from where Jell-E is. */
+  function taskSpot(icon) {
+    const p = cfg.pet;
+    const dx = lead.x - icon.x;
+    const dy = lead.y - icon.y;
+    const d = Math.hypot(dx, dy);
+    if (d <= p.taskReach * 1.2) return { x: lead.x, y: lead.y }; // (close enough already)
+    return onScreen(icon.x + (dx / d) * p.taskReach, icon.y + (dy / d) * p.taskReach);
+  }
+
+  /** Moves the lead toward (gx, gy): it speeds up, cruises at `speed` and slows down to arrive. */
+  function glide(dt, gx, gy, speed) {
+    const p = cfg.pet;
+    const dx = gx - lead.x;
+    const dy = gy - lead.y;
+    const d = Math.hypot(dx, dy);
+    const want = d > 1e-6 ? Math.min(speed, Math.sqrt(2 * p.travelBrake * d)) / d : 0;
+    const k = 1 - Math.exp(-p.travelGrip * dt);
+    lead.vx += (dx * want - lead.vx) * k;
+    lead.vy += (dy * want - lead.vy) * k;
+    if (Math.hypot(lead.vx, lead.vy) * dt >= d) { // (there: never past it)
+      lead.x = gx;
+      lead.y = gy;
+      lead.vx = lead.vy = 0;
+      return;
     }
-    // ...and never leaves the screen.
-    const aspect = window.innerWidth / window.innerHeight;
-    const hx = Math.max(0.5 * aspect * zoom - p.edgeMargin, 0);
-    const hy = Math.max(0.5 * zoom - p.edgeMargin, 0);
-    lead.x = clamp(lead.x, -hx, hx);
-    lead.y = clamp(lead.y, -hy, hy);
+    lead.x += lead.vx * dt;
+    lead.y += lead.vy * dt;
+  }
+
+  /** Has Jell-E got to (x, y) and settled there? */
+  function arrived(x, y) {
+    return Math.hypot(lead.x - x, lead.y - y) < 0.01 &&
+      Math.hypot(creature.cx - x, creature.cy - y) < 0.05 &&
+      Math.hypot(creature.headVx, creature.headVy) < 0.3;
+  }
+
+  function petTarget(t, dt) {
+    const p = cfg.pet;
+    if (!placed) {
+      Object.assign(lead, homePoint());
+      placed = true;
+    }
+    if (parked && !trips.length && !buds.tasksOut()) parked = null; // (its buds are home)
+
+    // A task at an icon: go there, then send a bud the rest of the way.
+    const trip = trips[0];
+    if (trip && !chatting) {
+      if (trip.x === undefined) Object.assign(trip, taskSpot(trip.target));
+      if (arrived(trip.x, trip.y) || time - trip.since > p.tripTimeout) {
+        trips.shift();
+        parked = { x: trip.x, y: trip.y };
+        buds.start(trip.id, trip.target, creature);
+      }
+    }
+
+    // Where to now? (It stays put under the chat box.)
+    const wasTowing = towing;
+    towing = false;
+    let goal = null;
+    let speed = p.travelSpeed;
+    if (chatting) goal = null;
+    else if (trips.length) goal = trips[0];
+    else if (parked) goal = parked;
+    else if (working) goal = nearCursor(p.workLeash); // (near its hand)
+    else if (following) {
+      goal = nearCursor(p.leash);
+      speed = p.followSpeed; // (catching up)
+      towing = wasTowing || Math.hypot(goal.x - lead.x, goal.y - lead.y) < 0.02;
+    } else goal = homePoint();
+
+    if (towing) {
+      // Caught up with the cursor: towed along directly, right behind it.
+      lead.vx = (goal.x - lead.x) / Math.max(dt, 1e-3);
+      lead.vy = (goal.y - lead.y) / Math.max(dt, 1e-3);
+      Object.assign(lead, goal);
+    } else if (goal) {
+      glide(dt, goal.x, goal.y, speed);
+    } else {
+      lead.vx = lead.vy = 0;
+    }
+    Object.assign(lead, onScreen(lead.x, lead.y)); // (never off the screen)
 
     const [sx, sy] = sniff(t);
     return [lead.x + sx, lead.y + sy];
@@ -233,28 +341,53 @@
 
   // ---- doing things (desktop pet; see desktop/tasks.js) --------------------
 
-  // Asked to open an app, Jell-E splits off a bud that goes and sits on the
-  // app's desktop icon while it opens, then comes home (js/sim/buds.js).
-  // Away from Jell-E it lives on the desktop: it hides behind windows.
+  // Asked to open an app, Jell-E goes over to the app's desktop icon and
+  // splits off a bud that hops onto it while the app opens, then comes home
+  // (js/sim/buds.js). Away from Jell-E the bud lives on the desktop: it hides
+  // behind windows. (No icon to see: the bud just stays at Jell-E's side.)
   if (pet) {
     desktop.onTask((task) => {
-      if (task.type === 'start') buds.start(task.id, task.target && iconToWorld(task.target), creature);
-      else if (task.type === 'done') buds.finish(task.id, task.ok);
+      if (task.type === 'start') {
+        const target = task.target && iconToWorld(task.target);
+        if (!target) {
+          buds.start(task.id, null, creature);
+          return;
+        }
+        trips.push({ id: task.id, target, since: time }); // (see petTarget)
+        if (chatting) desktop.closeChat(); // (it's off: the box would be left behind)
+      } else if (task.type === 'done') {
+        const i = trips.findIndex((trip) => trip.id === task.id);
+        if (i >= 0) trips.splice(i, 1); // (it never got there)
+        buds.finish(task.id, task.ok);
+      }
     });
     desktop.onCovers((covers) => buds.setCovers(covers.map(rectToWorld)));
 
-    // Using the computer (desktop/hands.js): a bud rides on the cursor as its
-    // hand and taps with every click and keystroke, and Jell-E stays put.
+    // Using the computer (desktop/hands.js): Jell-E goes over near the
+    // cursor, and a bud splits off to ride on it as its hand, tapping with
+    // every click and keystroke (see startHand below). Jell-E stays near it.
     desktop.onAgent((state) => {
       if (state.active === true) {
         working = true;
-        buds.startHand(creature);
-        creature.poke(0.3);
+        if (chatting) desktop.closeChat();
       } else if (state.active === false) {
         working = false;
         buds.endHand();
       }
       if (state.act) buds.tap();
+    });
+
+    // Asked to follow the cursor, to stay, to come over or to go somewhere
+    // (desktop/go.js): { follow, spot, cursor }.
+    desktop.onGo((order) => {
+      if (order.follow === true) following = true;
+      if (order.follow === false) {
+        following = false;
+        home = { x: lead.x, y: lead.y }; // (it stays where it is)
+      }
+      if (order.spot) home = { spot: order.spot };
+      if (order.cursor) home = { cursor: true };
+      if (chatting) desktop.closeChat();
     });
     buds.onArrive = (bud) => desktop.taskArrived(bud.id); // (now the app starts)
     buds.onMelt = () => creature.poke(0.35);
@@ -286,6 +419,14 @@
       droplets.splash(creature, 5);
     };
     morph.onBlob = () => creature.poke(0.45);
+  }
+
+  /** Using the computer: once Jell-E is near the cursor, its hand splits off. */
+  function startHand() {
+    if (!working || buds.hand || trips.length) return;
+    if (Math.hypot(pointer.x - creature.cx, pointer.y - creature.cy) > cfg.pet.workLeash + 0.1) return;
+    buds.startHand(creature);
+    creature.poke(0.3);
   }
 
   /**
@@ -355,10 +496,11 @@
       setTimeout(() => hud.classList.add('is-faded'), 2500);
     }
 
-    const [tx, ty] = pet ? petTarget(time) : target(time);
+    const [tx, ty] = pet ? petTarget(time, dt) : target(time);
     creature.update(dt, tx, ty);
     if (morph) morph.update(dt, creature);
     if (buds) {
+      startHand();
       buds.update(dt, creature, pointer); // (the hand rides on the cursor)
       creature.sizeTarget = buds.bodySize(); // (a little smaller for each bud that's out)
     }

@@ -6,8 +6,9 @@
  *      via the desktop helper (desktop/desktop-helper.js), and take a picture
  *      of the desktop around it, so the bud can show the icon through itself
  *      like a glass bead.
- *   2. Tell the page ('jelle:task' start): Jell-E splits off a bud that flies
- *      to the icon and covers it (js/sim/buds.js).
+ *   2. Tell the page ('jelle:task' start): Jell-E goes over to the icon, and
+ *      splits off a bud that hops onto it and covers it (js/main.js,
+ *      js/sim/buds.js).
  *   3. Once it has landed ('jelle:task-arrived'), the app is started.
  *   4. When that's done, tell the page ('jelle:task' done): the bud comes
  *      home and melts back into Jell-E.
@@ -20,7 +21,7 @@
 
 const { screen } = require('electron');
 
-const ARRIVE_TIMEOUT = 2500; // ms to wait for the bud to land before going ahead anyway
+const ARRIVE_TIMEOUT = 8000; // ms to wait for Jell-E to get there and the bud to land before going ahead anyway
 const BACKDROP = 3;          // the picture of the desktop around an icon is this many icons wide
 const COVERS_POLL = 200;     // ms between looks at where the windows are, while buds are out
 const COVERS_LINGER = 4000;  // ...and for this long after the last one is done (it's on its way home)

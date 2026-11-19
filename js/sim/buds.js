@@ -2,9 +2,10 @@
  * Buds: the little pieces Jell-E splits off to do things for you (desktop pet;
  * the tasks themselves run in the app, see desktop/tasks.js).
  *
- * Asked to open an app, Jell-E bulges out on the side facing the app's
- * desktop icon. The bulge pinches off into a bud that hops over to the icon,
- * splats down on it and covers it, churning away while the app starts. Once
+ * Asked to open an app, Jell-E goes over to the app's desktop icon (see
+ * js/main.js) and bulges out on the side facing it. The bulge pinches off
+ * into a bud that hops onto the icon, splats down on it and covers it,
+ * churning away while the app starts. Once
  * the app's window is up, the bud lifts off, flies home and melts back into
  * Jell-E. Several tasks at once: several buds. Jell-E gets a little smaller
  * for each bud that's out, and grows back as they come home.
@@ -186,6 +187,11 @@
     /** Is anything going on? */
     busy() {
       return this.list.length > 0;
+    }
+
+    /** Are any buds out doing tasks (not counting the hand)? */
+    tasksOut() {
+      return this.list.some((b) => !b.hand);
     }
 
     /** `pointer` is where the cursor is (world units): the hand rides on it. */

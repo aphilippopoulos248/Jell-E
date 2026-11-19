@@ -9,10 +9,12 @@
  * keyboard focus.
  *
  * Because the window never sees the mouse, the page (desktop/pet.html, the
- * same code as index.html) asks for the cursor position every frame. If the
- * cursor moves to another monitor, the window follows it there.
+ * same code as index.html) asks for the cursor position every frame: Jell-E
+ * watches it. Jell-E sits in its spot and only follows the cursor around when
+ * asked to (desktop/go.js); then, if the cursor moves to another monitor,
+ * the window follows it there.
  *
- * A tray icon lets you hide Jell-E, talk to it or quit.
+ * A tray icon lets you hide Jell-E, talk to it, have it follow the cursor or quit.
  *
  * Talking: Alt+J, right-clicking Jell-E or the tray menu pops up a small chat
  * box under Jell-E (a window of its own, since the pet's window never takes
@@ -20,9 +22,10 @@
  * answer streams into a speech bubble on the pet's page.
  *
  * Doing things: Jell-E can use the computer for you, in any app or browser,
- * through Windows-MCP (desktop/hands.js, desktop/windows-mcp.js). A piece of
- * it rides on the cursor while it works, and hops onto an app's desktop icon
- * when it opens one (desktop/tasks.js, and js/sim/buds.js on the page).
+ * through Windows-MCP (desktop/hands.js, desktop/windows-mcp.js). It goes over
+ * to where it's working: a piece of it rides on the cursor while it works,
+ * and to open an app it goes to the app's desktop icon and a piece hops onto
+ * it (desktop/tasks.js, and js/sim/buds.js on the page).
  * Alt+Shift+J (or the tray menu) stops it.
  *
  * Changing shape: asked to turn into something, Claude draws it and Jell-E
@@ -49,6 +52,7 @@ let tray = null;
 let chat = null;
 let helper = null; // Jell-E's eyes on the desktop (desktop/desktop-helper.js)
 let hands = null;  // Jell-E using the computer (desktop/hands.js)
+let go = null;     // where Jell-E goes (desktop/go.js)
 let displayId = null;
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
@@ -91,19 +95,29 @@ function start() {
   const { MORPH_TOOL, Morpher } = require('./morph');
   helper = new DesktopHelper();
   hands = new Hands(new WindowsMcp(), new Tasks(helper, win), () => [win, promptWin]);
+  const { GO_TOOL, Go } = require('./go');
   const morpher = new Morpher(() => win);
+  go = new Go(() => win, {
+    toCursorScreen: () => {
+      const display = cursorDisplay();
+      if (display.id === displayId) return;
+      closeChat();
+      fitToDisplay(display);
+    },
+    changed: () => updateTrayMenu(),
+  });
+  // Changing shape and moving around are Jell-E's own; the rest is Windows-MCP.
+  const own = { [MORPH_TOOL.name]: (input) => morpher.run(input), [GO_TOOL.name]: (input) => go.run(input) };
   chat = new Chat((event) => win.webContents.send('jelle:speech', event), {
-    // Changing shape is Jell-E's own trick; everything else is Windows-MCP.
-    tools: async () => [MORPH_TOOL, ...(await hands.tools())],
-    runTool: (name, input, signal) => (name === MORPH_TOOL.name
-      ? morpher.run(input)
-      : hands.run(name, input, signal)),
+    tools: async () => [MORPH_TOOL, GO_TOOL, ...(await hands.tools())],
+    runTool: (name, input, signal) => (own[name] ? own[name](input) : hands.run(name, input, signal)),
     problem: () => hands.problem,
     onTurnEnd: () => {
       hands.end();
       updateTrayMenu();
     },
   });
+  updateTrayMenu(); // (now with "Follow the cursor")
   if (!globalShortcut.register(CHAT_HOTKEY, toggleChat)) {
     console.warn(`Jell-E: ${CHAT_HOTKEY} is taken by another app. Right-click Jell-E or use the tray icon to talk.`);
   }
@@ -210,7 +224,9 @@ function createPromptWindow() {
 ipcMain.on('jelle:cursor', (event) => {
   const p = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(p);
-  if (display.id !== displayId) {
+  // Jell-E goes to the cursor's screen when it's following the cursor, and
+  // when it's using the computer (where its hand is); otherwise it stays put.
+  if (display.id !== displayId && ((go && go.following) || (hands && hands.working))) {
     closeChat(); // (it would be left behind on the other screen)
     fitToDisplay(display);
   }
@@ -296,6 +312,7 @@ function createTray() {
 function updateTrayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Talk to Jell-E', accelerator: CHAT_HOTKEY, registerAccelerator: false, click: openChat },
+    { label: 'Follow the cursor', type: 'checkbox', checked: !!(go && go.following), enabled: !!go, click: () => go.setFollowing(!go.following) },
     { label: 'Stop what Jell-E is doing', accelerator: STOP_HOTKEY, registerAccelerator: false, click: stopWorking, enabled: !!(chat && chat.turn) },
     { label: win.isVisible() ? 'Hide Jell-E' : 'Show Jell-E', click: toggle },
     { type: 'separator' },
