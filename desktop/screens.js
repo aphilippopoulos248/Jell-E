@@ -13,12 +13,12 @@
 'use strict';
 
 const { ipcMain, screen } = require('electron');
+const { clamp, sendTo } = require('./util');
 
 const CROSS_TIMEOUT = 8000; // ms for Jell-E to get off the screen before the window moves anyway
 const MIN_SHARED = 60;      // px of edge two screens must share to cross there (otherwise: anywhere on that side)
 const OPPOSITE = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
 
-const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const find = (id) => screen.getAllDisplays().find((d) => d.id === id) || null;
 
 class Screens {
@@ -119,7 +119,7 @@ class Screens {
   }
 
   _send(channel, message) {
-    if (!this.win.isDestroyed()) this.win.webContents.send(channel, message);
+    sendTo(this.win, channel, message);
   }
 }
 

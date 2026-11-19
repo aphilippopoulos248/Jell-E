@@ -43,10 +43,7 @@
 (function (J) {
   'use strict';
 
-  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-  const lerp = (a, b, t) => a + (b - a) * t;
-  const smooth = (t) => t * t * (3 - 2 * t);
-  const smoothstepRange = (a, b, v) => smooth(clamp((v - a) / (b - a), 0, 1));
+  const { clamp, lerp, smooth, smoothstep } = J.math;
   const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const EMPTY = new Float32Array(0);
   const SPHERES = 4; // per bud
@@ -314,7 +311,7 @@
         const bd = b.target && b.target.backdrop;
         if (bd && !attached) {
           const half = Math.min(bd.x1 - bd.x0, bd.y1 - bd.y0) / 2;
-          b.see = 1 - smoothstepRange(0.25 * half, 0.6 * half, Math.hypot(b.x - b.target.x, b.y - b.target.y));
+          b.see = 1 - smoothstep(0.25 * half, 0.6 * half, Math.hypot(b.x - b.target.x, b.y - b.target.y));
         } else {
           b.see = 0;
         }

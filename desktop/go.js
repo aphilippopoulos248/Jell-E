@@ -10,6 +10,8 @@
  */
 'use strict';
 
+const { toolResult: result, sendTo } = require('./util');
+
 // Places on the screen, as [x, y]: -1..1 from the left / bottom edge to the right / top edge.
 const SPOTS = {
   'top-left': [-1, 1], top: [0, 1], 'top-right': [1, 1],
@@ -38,13 +40,14 @@ const GO_TOOL = {
 
 class Go {
   /**
-   * `window()` returns the pet's window; `toCursorScreen()` takes Jell-E to
-   * the screen the cursor is on (and makes that its spot's screen);
-   * `settled()` says its spot is on the screen it's on now; `changed()` is
-   * called when following turns on or off.
+   * `win` is the pet's window; `toCursorScreen()` takes Jell-E to the
+   * screen the cursor is on (and makes that its spot's screen); `settled()`
+   * says its spot is on the screen it's on now; `changed()` is called when
+   * following turns on or off.
    */
-  constructor(window, { toCursorScreen = () => {}, settled = () => {}, changed = () => {} } = {}) {
-    this.window = window;
+  constructor(win, { toCursorScreen = () => {}, settled = () => {}, changed = () => {} } = {}) {
+    this.tool = GO_TOOL; // (one of Jell-E's own tools: see desktop/main.js)
+    this.win = win;
     this.toCursorScreen = toCursorScreen;
     this.settled = settled;
     this.changed = changed;
@@ -96,11 +99,8 @@ class Go {
   }
 
   _send(order) {
-    const win = this.window();
-    if (win && !win.isDestroyed()) win.webContents.send('jelle:go', order);
+    sendTo(this.win, 'jelle:go', order);
   }
 }
 
-const result = (ok, text) => ({ ok, content: [{ type: 'text', text }] });
-
-module.exports = { GO_TOOL, Go };
+module.exports = { Go };

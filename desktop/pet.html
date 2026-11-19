@@ -14,12 +14,15 @@
     <div class="speech__text"></div>
   </div>
 
-  <!-- The same scripts as index.html, plus the speech bubble and the buds
-       Jell-E splits off to do things (more canvases for them get added
-       after #scene as needed: js/render/bud-views.js). main.js sees
-       window.jelleDesktop (from desktop/preload.js) and runs as a desktop pet. -->
+  <!-- The same scripts as index.html (keep the two lists in step), plus the
+       desktop pet's own: the buds Jell-E splits off to do things (more
+       canvases for them get added after #scene as needed:
+       js/render/bud-views.js), changing shape, where it goes and the speech
+       bubble. main.js sees window.jelleDesktop (from desktop/preload.js) and
+       runs as a desktop pet. -->
   <script src="../js/config.js"></script>
 
+  <script src="../js/core/math.js"></script>
   <script src="../js/core/gl.js"></script>
   <script src="../js/core/pointer.js"></script>
 
@@ -28,6 +31,7 @@
   <script src="../js/sim/face.js"></script>
   <script src="../js/sim/buds.js"></script>
   <script src="../js/sim/morph.js"></script>
+  <script src="../js/sim/travel.js"></script>
 
   <script src="../js/shaders/fullscreen.js"></script>
   <script src="../js/shaders/background.js"></script>

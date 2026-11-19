@@ -18,7 +18,7 @@
   const SIDES = ['above', 'right', 'left', 'below'];
   const FADE_MS = 400;      // (matches the fade-out in css/style.css, plus a little)
 
-  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const { clamp } = J.math;
 
   /** How long a finished reply stays up, in ms. */
   const linger = (text) => Math.min(3500 + 55 * text.length, 25000);

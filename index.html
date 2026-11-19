@@ -19,9 +19,12 @@
     <p id="fallback-detail" class="fallback__detail"></p>
   </div>
 
-  <!-- Classic scripts (not modules) so the page also works when opened straight from disk. -->
+  <!-- Classic scripts (not modules) so the page also works when opened straight from disk.
+       The order matters: each one uses the ones above it. desktop/pet.html loads the
+       same list plus the desktop pet's scripts, so add new ones in both. -->
   <script src="js/config.js"></script>
 
+  <script src="js/core/math.js"></script>
   <script src="js/core/gl.js"></script>
   <script src="js/core/pointer.js"></script>
 

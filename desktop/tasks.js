@@ -26,7 +26,8 @@
  */
 'use strict';
 
-const { screen } = require('electron');
+const { ipcMain, screen } = require('electron');
+const { clamp, sleep, sendTo } = require('./util');
 
 const ARRIVE_TIMEOUT = 8000; // ms to wait for Jell-E to get there and the bud to land before going ahead anyway
 const BACKDROP = 3;          // the picture around an icon or button is this many of them wide
@@ -37,9 +38,6 @@ const MAX_COVERS = 16;       // (see MAX_HIDE in js/shaders/fullscreen.js)
 
 const FOLLOW_POLL = 15;       // ms between looks at what's been typed so far, while it types (a key goes in every 40 ms)
 const SINGLE_LINE = 72;       // a text field this tall or less (CSS px) holds one line
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 
 /**
  * Where a typing bud sits ({ x, y, size }, physical px), from what's in the
@@ -59,7 +57,7 @@ function caretSpot(caret, px, py, scale) {
 class Tasks {
   /**
    * `helper` is a DesktopHelper; `win` the pet's window; `crossTo(display,
-   * toward)` takes Jell-E over to another screen (desktop/main.js) and
+   * toward)` takes Jell-E over to another screen (desktop/screens.js) and
    * resolves once it's there.
    */
   constructor(helper, win, { crossTo = async () => {} } = {}) {
@@ -72,6 +70,7 @@ class Tasks {
     this.coversTimer = null;
     this.coversUntil = 0;
     this.coversSent = '';
+    ipcMain.on('jelle:task-arrived', (_event, id) => this.arrived(id)); // a bud has landed
   }
 
   /**
@@ -280,11 +279,11 @@ class Tasks {
     const json = JSON.stringify(covers);
     if (json === this.coversSent) return;
     this.coversSent = json;
-    this.win.webContents.send('jelle:covers', covers);
+    sendTo(this.win, 'jelle:covers', covers);
   }
 
   _send(task) {
-    if (!this.win.isDestroyed()) this.win.webContents.send('jelle:task', task);
+    sendTo(this.win, 'jelle:task', task);
   }
 }
 

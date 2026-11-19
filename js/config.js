@@ -92,7 +92,7 @@
     },
 
     droplets: {
-      max: 16,                // max 16, see js/shaders/jelly.js
+      max: 16,                // at most MAX_DROPS (24), see js/shaders/jelly.js
       emitSpeed: 0.3,         // tail speed at which it starts to splash
       emitRate: 16,           // drops per second per unit of extra speed
       maxRate: 16,

@@ -24,10 +24,7 @@
 (function (J) {
   'use strict';
 
-  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-  const rand = (a, b) => a + Math.random() * (b - a);
-  // Frame-rate independent exponential approach.
-  const approach = (v, target, rate, dt) => v + (target - v) * (1 - Math.exp(-rate * dt));
+  const { clamp, rand, approach } = J.math;
 
   class Face {
     constructor(cfg, creatureCfg) {

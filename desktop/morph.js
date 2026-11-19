@@ -10,6 +10,7 @@
 'use strict';
 
 const { ipcMain } = require('electron');
+const { toolResult, sendTo } = require('./util');
 
 const DEFAULT_SECONDS = 4;
 const MAX_SECONDS = 30;
@@ -53,9 +54,10 @@ Draw the shape as SVG path data (the d attribute of an SVG <path>) in a 100 by 1
 };
 
 class Morpher {
-  /** `window()` returns the pet's window. */
-  constructor(window) {
-    this.window = window;
+  /** `win` is the pet's window. */
+  constructor(win) {
+    this.tool = MORPH_TOOL; // (one of Jell-E's own tools: see desktop/main.js)
+    this.win = win;
     this.waiting = new Map(); // request id -> its finish(answer)
     this.lastId = 0;
     ipcMain.on('jelle:morph-done', (_event, answer) => {
@@ -72,8 +74,7 @@ class Morpher {
     } catch (err) {
       return failed(err.message);
     }
-    const win = this.window();
-    if (!win || win.isDestroyed()) return failed("You can't change shape right now.");
+    if (this.win.isDestroyed()) return failed("You can't change shape right now.");
 
     const id = ++this.lastId;
     const answer = await new Promise((resolve) => {
@@ -84,13 +85,10 @@ class Morpher {
       };
       const timer = setTimeout(() => finish({ ok: false, error: "Your body didn't respond. Try again?" }), ANSWER_TIMEOUT);
       this.waiting.set(id, finish);
-      win.webContents.send('jelle:morph', { id, ...request });
+      sendTo(this.win, 'jelle:morph', { id, ...request });
     });
     if (!answer.ok) return failed(answer.error || "That didn't work.");
-    return {
-      ok: true,
-      content: [{ type: 'text', text: `Done: you're in that shape for ${request.seconds} seconds, then you'll wobble back into a blob.` }],
-    };
+    return toolResult(true, `Done: you're in that shape for ${request.seconds} seconds, then you'll wobble back into a blob.`);
   }
 }
 
@@ -115,6 +113,6 @@ function checked({ paths, holes = [], face = null, seconds = DEFAULT_SECONDS }) 
   return { paths, holes, face, seconds };
 }
 
-const failed = (text) => ({ ok: false, content: [{ type: 'text', text }] });
+const failed = (text) => toolResult(false, text);
 
-module.exports = { MORPH_TOOL, Morpher };
+module.exports = { Morpher };

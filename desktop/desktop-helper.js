@@ -1,7 +1,8 @@
 /*
  * Jell-E's eyes on the Windows desktop (main process): runs
- * desktop/desktop-helper.ps1 and asks it where desktop icons are and which
- * app windows are open.
+ * desktop/desktop-helper.ps1 and asks it where desktop icons, windows and
+ * text fields are, and for pictures of what's on the screen (the requests
+ * are listed at the top of that script; desktop/tasks.js makes them).
  *
  * The helper is a PowerShell process that takes about a second to start, so
  * it's started ahead of time when the chat box opens (warm()), and quits

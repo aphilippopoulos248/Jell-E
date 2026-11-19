@@ -238,14 +238,16 @@ Jell-E/
 ├── index.html              page shell, loads the scripts in order
 ├── README.md
 ├── package.json            for the desktop pet (`npm start`)
-├── .env.example            settings for talking to Jell-E (copy to .env, add your API key)
+├── .env.example            settings for the desktop pet (copy to .env, add your API key)
 ├── css/
 │   └── style.css           full-screen canvas, corner caption, fallback message, speech bubble
 ├── desktop/                the desktop pet (Electron)
-│   ├── main.js             the overlay window, cursor feed, click-through, tray icon, chat box
+│   ├── main.js             the overlay window, cursor feed, click-through, tray icon, chat box; puts the parts below together
 │   ├── cli.js              the `jelle` command (turns the pet on and off)
 │   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
-│   ├── pet.html            page for the overlay: the same scripts as index.html
+│   ├── pet.html            page for the overlay: the same scripts as index.html, plus the pet's own
+│   ├── settings.js         reads .env: the API key, which model, which tools
+│   ├── util.js             small helpers the app's modules share
 │   ├── chat.js             Jell-E's voice: talks to Claude, streams the replies, runs its tool calls
 │   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, buds on the buttons it presses, stopping
 │   ├── windows-mcp.js      runs Windows-MCP (with uv) and talks to it as an MCP client
@@ -254,7 +256,7 @@ Jell-E/
 │   ├── screens.js          which monitor Jell-E is on, and travelling between them
 │   ├── tasks.js            sends a bud to an app's desktop icon, or a button, before Jell-E uses it
 │   ├── desktop-helper.js   runs desktop-helper.ps1 and talks to it
-│   ├── desktop-helper.ps1  desktop icons and windows: where they are, pictures of the desktop, opening apps via Explorer
+│   ├── desktop-helper.ps1  desktop icons, windows and text fields: where they are, and pictures of what's on screen
 │   ├── prompt.html         the chat box that pops up under Jell-E
 │   ├── prompt-preload.js   bridge between the chat box and the app (window.jelleChat)
 │   └── icon.js             draws the tray icon in code
@@ -262,6 +264,7 @@ Jell-E/
     ├── config.js           ★ every tunable number (size, stretch, face, bloom…)
     ├── main.js             entry point: wires input → simulation → renderer, runs the loop
     ├── core/
+    │   ├── math.js         small maths helpers (clamp, smoothstep, …)
     │   ├── gl.js           WebGL 2 helpers (shader programs, render targets)
     │   └── pointer.js      mouse / touch position in world units
     ├── sim/
@@ -269,7 +272,8 @@ Jell-E/
     │   ├── face.js         where the face sits, where it looks, and its expressions
     │   ├── droplets.js     splash droplets (emit, cohesion, evaporation)
     │   ├── buds.js         desktop pet: the pieces Jell-E splits off to do tasks
-    │   └── morph.js        desktop pet: turning into a shape (outline → distance field + balloon-like puff)
+    │   ├── morph.js        desktop pet: turning into a shape (outline → distance field + balloon-like puff)
+    │   └── travel.js       desktop pet: where Jell-E goes (its spot, following, trips to tasks, crossing screens)
     ├── render/
     │   ├── renderer.js     render passes: background → jelly → bloom → screen
     │   └── bud-views.js    desktop pet: a small canvas for each bud that's away from Jell-E
@@ -284,8 +288,50 @@ Jell-E/
 
 The scripts are plain (non-module) scripts sharing one `window.JellE` namespace,
 so the page also works when opened straight from disk (`file://`).
-The desktop pet runs the very same scripts; `js/main.js` notices the app's
-`window.jelleDesktop` bridge and switches to pet mode.
+The desktop pet runs the very same scripts, plus a few of its own; `js/main.js`
+notices the app's `window.jelleDesktop` bridge and switches to pet mode.
+
+## Working on it
+
+There are two halves. `js/` is the page: it runs in the browser and in the
+pet's window, so it can't use Node. `desktop/` is the Electron app around it
+(plain Node modules), which is where the API key, Windows-MCP and anything
+else that reaches outside the page lives. They only talk through the bridge
+in `desktop/preload.js`. `npm start` runs the pet attached to the terminal,
+so you see its logs.
+
+Where things go:
+
+- **A new page script**: a file in `js/` under what it is (`core`, `sim`,
+  `render`, `ui`, `shaders`), wrapped like the others, adding itself to
+  `window.JellE`. Add its `<script>` tag to **both** `index.html` and
+  `desktop/pet.html`, above the scripts that use it (the order matters;
+  pet-only scripts go in `pet.html` alone). `js/main.js` only wires things
+  together: behaviour belongs in a file of its own.
+- **Numbers you might tune** go in `js/config.js`. A number that's part of
+  how something works stays a named constant at the top of its file.
+- **Shared helpers**: `J.math` (`js/core/math.js`) on the page and
+  `desktop/util.js` in the app, rather than another copy of `clamp`.
+- **A limit shared with a shader** (like `MAX_DROPS`) is written once, in
+  the shader's `.js` file, and pasted into the GLSL from there.
+- **A message between the app and the page**: a `jelle:…` channel. Add it
+  to `desktop/preload.js` (that file is the list of them all, with what
+  each carries), send or listen for it in the module whose feature it is,
+  and handle it on the page in `js/main.js`.
+- **A new tool of Jell-E's own** (like Morph and Go): a module in `desktop/`
+  with a class that has `tool` (the definition Claude gets) and
+  `run(input)` (does a call and resolves with `{ ok, content }`, see
+  `toolResult` in `desktop/util.js`). Add it to `ownTools` in
+  `desktop/main.js`; if Claude needs telling when to use it, say so in the
+  system prompt in `desktop/chat.js`.
+- **A new setting**: a line in `.env.example`, read in `desktop/settings.js`.
+- **Something new to ask about the desktop**: a case in the switch at the
+  bottom of `desktop/desktop-helper.ps1`, a few lines in the list at its
+  top, and a call from `desktop/tasks.js`. The helper only looks; whatever
+  Jell-E does on the computer goes through Windows-MCP.
+- **A newer Windows-MCP**: `VERSION` and the tool lists in
+  `desktop/windows-mcp.js`, and the tool names `desktop/hands.js` goes by
+  (`POINTED`, `TYPING`, `ACTS`), in case any were renamed.
 
 ## How it's made
 
@@ -370,6 +416,16 @@ canvas covering the whole screen costs a lot of GPU time just to composite
 each frame, even with nothing on it. On a laptop's integrated GPU, the small
 canvas plus the frame rate caps took the pet from about 75% GPU use to about
 6% while resting (around 25% while racing around with droplets flying).
+
+**Getting around** (`js/sim/travel.js`): the pet doesn't chase the cursor
+like the browser version does. Each frame it works out the point Jell-E is
+heading for (its spot, a little way behind the cursor it's following, or
+just short of the next button to press) and glides that point along: up to
+speed, cruising, then braking to arrive. The blob's head is pulled toward
+the point as usual, so Jell-E stretches as it sets off and wobbles to a stop.
+To get to another monitor it heads past the edge the two share, the app
+moves the window over once it's out of sight, and it comes in from the
+matching edge.
 
 **Buds** (`js/sim/buds.js`, `js/render/bud-views.js`): a bud is a core sphere
 plus three lumps that churn around it, and trail behind it like a teardrop

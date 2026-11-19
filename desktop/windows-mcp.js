@@ -12,21 +12,24 @@
  * starts in a few seconds, so it's started ahead of time when the chat box
  * opens (warm()) and quits after a while without being used.
  *
- * Settings (.env):
- *   JELLE_TOOLS   which of its tools Jell-E may use, comma-separated, or
- *                 "all". The default (SAFE_TOOLS) leaves out the ones that
- *                 reach past the screen: PowerShell, FileSystem, Process,
- *                 Registry and Notification.
+ * Which of its tools Jell-E may use is a setting (JELLE_TOOLS in .env, see
+ * desktop/settings.js): tool names with commas between, or "all". The
+ * default (SAFE_TOOLS) leaves out the ones that reach past the screen
+ * (OTHER_TOOLS).
  */
 'use strict';
 
 const { screen } = require('electron');
+const settings = require('./settings');
+const pkg = require('../package.json');
 
 const VERSION = '0.8.5'; // the Windows-MCP release Jell-E is tested with
 const SAFE_TOOLS = [
   'App', 'Snapshot', 'Screenshot', 'Click', 'Type', 'Scroll', 'Move', 'Shortcut',
   'Wait', 'WaitFor', 'Scrape', 'MultiSelect', 'MultiEdit', 'Clipboard', 'DisplayInventory',
 ];
+// ...and the ones that reach past the screen: only when asked for by name, or with "all".
+const OTHER_TOOLS = ['PowerShell', 'FileSystem', 'Process', 'Registry', 'Notification'];
 const START_TIMEOUT = 3 * 60 * 1000; // ms; the very first start downloads it
 const CALL_TIMEOUT = 2 * 60 * 1000;  // ms for one tool call
 const IDLE_QUIT = 15 * 60 * 1000;    // ms without calls before it quits
@@ -108,7 +111,7 @@ class WindowsMcp {
         env: serverEnv(),
         stderr: 'ignore',
       });
-      const client = new Client({ name: 'jell-e', version: '1.0.0' });
+      const client = new Client({ name: pkg.name, version: pkg.version });
       transport.onclose = () => {
         if (this.client === client) this.stop(); // (it quit: start afresh next time)
       };
@@ -134,11 +137,9 @@ class WindowsMcp {
 
 /** The tools Jell-E may use (JELLE_TOOLS in .env, or SAFE_TOOLS). */
 function toolList() {
-  const asked = process.env.JELLE_TOOLS?.trim();
+  const asked = settings.tools;
   if (!asked) return SAFE_TOOLS;
-  if (asked.toLowerCase() === 'all') {
-    return [...SAFE_TOOLS, 'PowerShell', 'FileSystem', 'Process', 'Registry', 'Notification'];
-  }
+  if (asked.toLowerCase() === 'all') return [...SAFE_TOOLS, ...OTHER_TOOLS];
   return asked.split(',').map((s) => s.trim()).filter(Boolean);
 }
 

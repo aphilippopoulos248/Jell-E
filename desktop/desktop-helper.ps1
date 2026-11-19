@@ -1,9 +1,14 @@
 <#
-  Jell-E's eyes and hands on the Windows desktop: a small helper process that
-  the app (desktop/desktop-helper.js) keeps running while Jell-E is doing tasks.
+  Jell-E's eyes on the Windows desktop: a small helper process that the app
+  (desktop/desktop-helper.js) keeps running while Jell-E is doing tasks. It
+  only looks (where icons, windows and text fields are, and what's on the
+  screen around a bud): everything Jell-E does on the computer goes through
+  Windows-MCP (desktop/windows-mcp.js).
 
   It answers one request per line on stdin with one line of JSON on stdout.
-  Everything is in physical screen pixels (the app converts them).
+  Everything is in physical screen pixels (the app converts them). The app
+  asks for these from desktop/tasks.js. A new request needs a case in the
+  switch at the bottom and a few lines here.
 
     {"id":1,"op":"icon","names":["Google Chrome"],"ignorePid":123}
         Finds a desktop icon by its label: the same name (ignoring case) is
@@ -14,15 +19,6 @@
         path = the file behind it (e.g. the .lnk). visible = the desktop shows
         there: no window covers it (windows of process ignorePid, Jell-E
         itself, don't count).
-
-    {"id":2,"op":"windows","procs":["chrome"]}
-        The app windows those processes have open (minimized ones too), and
-        the foreground window:
-        {"id":2,"windows":[{"hwnd","minimized"}, ...],"foreground":hwnd}
-
-    {"id":6,"op":"show","hwnd":12345}
-        Restores that window if it's minimized and brings it to the front:
-        {"id":6,"ok":true} (ok = it's in front now)
 
     {"id":3,"op":"covers","ignorePid":123,"max":16}
         The windows in front of the desktop, topmost first (the same ones that
@@ -57,11 +53,6 @@
         A picture of what's on the screen in that rectangle, windows and all
         (for a bud on a button): {"id":7,"png":"<base64>"}
 
-    {"id":5,"op":"open","file":"C:\\...\\Discord.lnk","args":""}
-        Opens it the way double-clicking it on the desktop would: Explorer
-        itself starts it, so the app gets Explorer's environment and doesn't
-        inherit Jell-E's (like your API key). {"id":5,"ok":true}
-
   Errors come back as {"id":n,"error":"..."}.
 
   Desktop icons are read through the Shell's own interface for the desktop's
@@ -76,7 +67,6 @@ Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -92,11 +82,6 @@ public class JelleIcon {
 
 public class JelleRect {
   public int x, y, w, h;
-}
-
-public class JelleWindow {
-  public long hwnd;
-  public bool minimized;
 }
 
 public class JelleActive {
@@ -119,19 +104,12 @@ public static class JelleDesktop {
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
-  [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr hwnd);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
   [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
-  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref POINT pt);
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
-  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
-  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
-  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);
-  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
-  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT value, int size);
@@ -141,13 +119,11 @@ public static class JelleDesktop {
   const int WS_EX_TRANSPARENT = 0x20;
   const int WS_EX_LAYERED = 0x80000;
   const uint LWA_ALPHA = 0x2;
-  const uint GW_OWNER = 4;
   const uint PW_RENDERFULLCONTENT = 2;
   const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
   const int DWMWA_CLOAKED = 14;
   const uint SIGDN_NORMALDISPLAY = 0;
   const uint SIGDN_FILESYSPATH = 0x80058000;
-  const uint SVGIO_BACKGROUND = 0;
   const uint SVGIO_ALLVIEW = 2;
 
   // ---- the Shell's view of the desktop (COM) --------------------------------
@@ -173,14 +149,6 @@ public static class JelleDesktop {
     [PreserveSig] int QueryActiveShellView([MarshalAs(UnmanagedType.IUnknown)] out object view);
   }
 
-  [ComImport, Guid("000214E3-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IShellView {
-    void _GetWindow(); void _ContextSensitiveHelp(); void _TranslateAccelerator(); void _EnableModeless();
-    void _UIActivate(); void _Refresh(); void _CreateViewWindow(); void _DestroyViewWindow();
-    void _GetCurrentInfo(); void _AddPropertySheetPages(); void _SaveViewState(); void _SelectItem();
-    [PreserveSig] int GetItemObject(uint item, ref Guid iid, [MarshalAs(UnmanagedType.IDispatch)] out object obj);
-  }
-
   [ComImport, Guid("CDE725B0-CCC9-4519-917E-325D72FAB4CE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IFolderView {
     void _GetCurrentViewMode(); void _SetCurrentViewMode(); void _GetFolder();
@@ -193,7 +161,6 @@ public static class JelleDesktop {
   static readonly Guid CLSID_ShellWindows = new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39");
   static readonly Guid SID_STopLevelBrowser = new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837");
   static readonly Guid IID_IShellBrowser = new Guid("000214E2-0000-0000-C000-000000000046");
-  static readonly Guid IID_IDispatch = new Guid("00020400-0000-0000-C000-000000000046");
   const int SWC_DESKTOP = 8;
   const int SWFO_NEEDDISPATCH = 1;
 
@@ -217,19 +184,6 @@ public static class JelleDesktop {
     object view;
     if (((IShellBrowser)browser).QueryActiveShellView(out view) != 0) return null;
     return view;
-  }
-
-  /**
-   * The desktop's scripting object (IShellFolderViewDual), which lives in
-   * Explorer: its .Application.ShellExecute() runs the file from Explorer,
-   * just like double-clicking it.
-   */
-  public static object DesktopAutomation() {
-    object view = DesktopShellView();
-    if (view == null) return null;
-    Guid iid = IID_IDispatch;
-    object automation;
-    return ((IShellView)view).GetItemObject(SVGIO_BACKGROUND, ref iid, out automation) == 0 ? automation : null;
   }
 
   /** The window the desktop's icons live in. */
@@ -406,38 +360,6 @@ public static class JelleDesktop {
   }
 
   /**
-   * The app windows of the processes with these names: visible, unowned,
-   * titled, and not tiny (unless minimized: then they're down in the taskbar).
-   */
-  public static JelleWindow[] AppWindows(string[] processNames) {
-    var pids = new HashSet<uint>();
-    foreach (string name in processNames) {
-      foreach (Process p in Process.GetProcessesByName(name)) {
-        pids.Add((uint)p.Id);
-        p.Dispose();
-      }
-    }
-    var found = new List<JelleWindow>();
-    if (pids.Count == 0) return found.ToArray();
-    EnumWindows(delegate (IntPtr h, IntPtr l) {
-      uint pid;
-      GetWindowThreadProcessId(h, out pid);
-      if (!pids.Contains(pid) || !IsWindowVisible(h) || IsCloaked(h)) return true;
-      if (GetWindow(h, GW_OWNER) != IntPtr.Zero || GetWindowTextLength(h) == 0) return true;
-      bool minimized = IsIconic(h);
-      RECT r = BoundsOf(h);
-      if (!minimized && (r.Right - r.Left < 150 || r.Bottom - r.Top < 100)) return true;
-      found.Add(new JelleWindow { hwnd = h.ToInt64(), minimized = minimized });
-      return true;
-    }, IntPtr.Zero);
-    return found.ToArray();
-  }
-
-  public static long Foreground() {
-    return GetForegroundWindow().ToInt64();
-  }
-
-  /**
    * The foreground window (unless it's one of process ignorePid's, or
    * minimized): its visible frame and about where its close button is (the
    * usual caption buttons are 46 x 32 at 100% scale, in the top-right corner).
@@ -456,25 +378,6 @@ public static class JelleDesktop {
       x = r.Left, y = r.Top, w = r.Right - r.Left, h = r.Bottom - r.Top,
       closeX = r.Right - (int)Math.Round(23 * s), closeY = r.Top + (int)Math.Round(16 * s),
     };
-  }
-
-  /** Restores a window if it's minimized and brings it to the front. Is it in front now? */
-  public static bool BringUp(long hwnd) {
-    IntPtr h = new IntPtr(hwnd);
-    ShowWindow(h, IsIconic(h) ? 9 /* SW_RESTORE */ : 5 /* SW_SHOW */);
-    if (SetForegroundWindow(h)) return true;
-    // Windows only lets the app you're using put another window in front.
-    // Borrow its say for a moment by sharing its input.
-    uint ignored;
-    uint theirs = GetWindowThreadProcessId(GetForegroundWindow(), out ignored);
-    uint mine = GetCurrentThreadId();
-    bool attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
-    try {
-      BringWindowToTop(h);
-      return SetForegroundWindow(h);
-    } finally {
-      if (attached) AttachThreadInput(mine, theirs, false);
-    }
   }
 
   // ---- pictures of the desktop -------------------------------------------------
@@ -725,9 +628,6 @@ while ($true) {
         $icon = [JelleDesktop]::FindIcon([string[]]@($req.names), [uint32]$req.ignorePid)
         $out = @{ id = $id; icon = $icon }
       }
-      'windows' {
-        $out = @{ id = $id; windows = @([JelleDesktop]::AppWindows([string[]]@($req.procs))); foreground = [JelleDesktop]::Foreground() }
-      }
       'covers' {
         $out = @{ id = $id; rects = @([JelleDesktop]::Covers([uint32]$req.ignorePid, [int]$req.max)) }
       }
@@ -758,16 +658,6 @@ while ($true) {
         $png = [JelleDesktop]::Screen([int]$req.x, [int]$req.y, [int]$req.w, [int]$req.h)
         if ($null -eq $png) { throw "couldn't get a picture of the screen" }
         $out = @{ id = $id; png = $png }
-      }
-      'show' {
-        $out = @{ id = $id; ok = [JelleDesktop]::BringUp([long]$req.hwnd) }
-      }
-      'open' {
-        $desktop = [JelleDesktop]::DesktopAutomation()
-        if ($null -eq $desktop) { throw "couldn't reach the desktop (is Explorer running?)" }
-        $arguments = if ($req.args) { [string]$req.args } else { '' }
-        $desktop.Application.ShellExecute([string]$req.file, $arguments, '', 'open', 1)
-        $out = @{ id = $id; ok = $true }
       }
       default { $out = @{ id = $id; error = "unknown op: $($req.op)" } }
     }

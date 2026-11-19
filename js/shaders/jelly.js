@@ -23,7 +23,8 @@
   'use strict';
   J.shaders = J.shaders || {};
 
-  J.shaders.MAX_BODY = 32;
+  // The most the shader takes of each (pasted into it below, so they're only written here).
+  J.shaders.MAX_BODY = 32;  // spheres along the spine: its nodes plus one between each pair
   J.shaders.MAX_LOBES = 8;
   J.shaders.MAX_DROPS = 24; // droplets, plus the desktop pet's buds that are near it (js/sim/buds.js)
 
@@ -33,9 +34,9 @@ precision highp float;
 in vec2 vUv;
 out vec4 fragColor;
 
-#define MAX_BODY 32
-#define MAX_LOBES 8
-#define MAX_DROPS 24
+#define MAX_BODY ${J.shaders.MAX_BODY}
+#define MAX_LOBES ${J.shaders.MAX_LOBES}
+#define MAX_DROPS ${J.shaders.MAX_DROPS}
 #define TAU 6.28318530718
 
 uniform vec2      uResolution;

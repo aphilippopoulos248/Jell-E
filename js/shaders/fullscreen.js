@@ -9,7 +9,7 @@
   'use strict';
   J.shaders = J.shaders || {};
 
-  J.shaders.MAX_HIDE = 16;
+  J.shaders.MAX_HIDE = 16; // windows a bud can hide behind (pasted into the GLSL below)
 
   J.shaders.fullscreenVert = /* glsl */ `#version 300 es
 layout(location = 0) in vec2 aPosition;
@@ -22,7 +22,7 @@ void main() {
 `;
 
   J.shaders.hidden = /* glsl */ `
-#define MAX_HIDE 16
+#define MAX_HIDE ${J.shaders.MAX_HIDE}
 uniform vec4 uHide[MAX_HIDE];   // windows in front of the desktop: xy = min, zw = max (world units)
 uniform int  uHideCount;
 

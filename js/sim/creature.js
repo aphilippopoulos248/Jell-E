@@ -27,8 +27,7 @@
   const STEP = 1 / 120;      // fixed physics step, independent of frame rate
   const MAX_STEPS = 12;
 
-  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-  const smooth = (t) => t * t * (3 - 2 * t);
+  const { clamp, smooth } = J.math;
 
   function sampleProfile(profile, t) {
     for (let i = 0; i < profile.length - 1; i++) {

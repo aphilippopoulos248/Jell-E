@@ -5,8 +5,8 @@
 'use strict';
 
 const { nativeImage } = require('electron');
+const { clamp } = require('./util');
 
-const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
 const TOP = [0.55, 0.88, 1.0];     // light cyan at the top...

@@ -25,6 +25,8 @@
  */
 'use strict';
 
+const { sleep, toolResult: result, sendTo } = require('./util');
+
 // Tools that act at a point on the screen (`loc`: [x, y], or the `label` of
 // an element in the latest Snapshot): a bud goes and sits there first...
 const POINTED = new Set(['Click', 'Type', 'Scroll', 'Move']);
@@ -46,18 +48,17 @@ const LAUNCH_WAIT = 12000;
 const launching = (call) => call.name === 'App' && (call.input.mode || 'launch') === 'launch' && !!call.input.name;
 const closing = (call) => call.name === 'Shortcut' && CLOSE.test(String(call.input.shortcut || ''));
 const stopped = (signal) => !!(signal && signal.aborted);
-const result = (ok, text) => ({ ok, content: [{ type: 'text', text }] });
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class Hands {
   /**
    * `mcp` is the WindowsMcp, `tasks` the Tasks (buds on the desktop),
-   * `windows()` returns Jell-E's windows (the pet's and the chat box).
+   * `windows` Jell-E's own windows: the pet's first, then the chat box.
    */
   constructor(mcp, tasks, windows) {
     this.mcp = mcp;
     this.tasks = tasks;
     this.windows = windows;
+    this.pet = windows[0];
     this.working = false;
     this.launches = new Set(); // apps still opening in the background (_launch)
     this.news = [];            // how those went, for Claude's next results
@@ -78,16 +79,11 @@ class Hands {
     return this.mcp.problem;
   }
 
-  /** Runs one tool call. Resolves with { ok, content } (tool_result content). */
-  async run(name, input = {}, signal) {
-    const [outcome] = await this.runAll([{ name, input }], signal);
-    return outcome;
-  }
-
   /**
    * Runs the tool calls from one of Claude's replies ([{ name, input }]) and
    * resolves with { ok, content } (tool_result content) for each, in order.
-   * `own` has Jell-E's own tools (Morph, Go), by name.
+   * `own` has Jell-E's own tools (Morph, Go: see desktop/main.js) by name,
+   * each a function of the call's input that resolves the same way.
    *
    * Things on the screen happen one at a time and in order: there's one
    * mouse and one keyboard. But Jell-E doesn't wait for one to be finished
@@ -302,21 +298,20 @@ class Hands {
     if (this.working) return;
     this.working = true;
     this._protect(true);
-    const [pet] = this.windows();
-    if (pet && !pet.isDestroyed()) pet.setIgnoreMouseEvents(true); // (see 'jelle:clickable' in main.js)
+    if (!this.pet.isDestroyed()) this.pet.setIgnoreMouseEvents(true); // (see 'jelle:clickable' in main.js)
     this._send({ active: true });
   }
 
   /** Leaves Jell-E's windows out of screenshots (or puts them back). */
   _protect(on) {
-    for (const w of this.windows()) {
-      if (w && !w.isDestroyed()) w.setContentProtection(on);
+    for (const w of this.windows) {
+      if (!w.isDestroyed()) w.setContentProtection(on);
     }
   }
 
+  /** Tells the page what it's up to ('jelle:agent': see onAgent in desktop/preload.js). */
   _send(state) {
-    const [pet] = this.windows();
-    if (pet && !pet.isDestroyed()) pet.webContents.send('jelle:agent', state);
+    sendTo(this.pet, 'jelle:agent', state);
   }
 }
 

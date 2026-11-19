@@ -23,13 +23,17 @@
  *
  * Doing things: Jell-E can use the computer for you, in any app or browser,
  * through Windows-MCP (desktop/hands.js, desktop/windows-mcp.js). It goes over
- * to where it's working: a piece of it rides on the cursor while it works,
- * and to open an app it goes to the app's desktop icon and a piece hops onto
- * it (desktop/tasks.js, and js/sim/buds.js on the page).
+ * to where it's working: before each button it presses, a piece of it hops
+ * onto the button, and to open an app, onto the app's desktop icon
+ * (desktop/tasks.js, and js/sim/buds.js on the page).
  * Alt+Shift+J (or the tray menu) stops it.
  *
  * Changing shape: asked to turn into something, Claude draws it and Jell-E
  * squishes into that shape for a moment (desktop/morph.js, js/sim/morph.js).
+ *
+ * This file is where the parts are put together (start()). Each part talks
+ * to the page over channels of its own ('jelle:...'); desktop/preload.js
+ * lists them all, as the page sees them.
  *
  * Turning it on and off: `--jelle=on` (the default), `--jelle=off` or
  * `--jelle=toggle` (what the `jelle` command, desktop/cli.js, passes). Only one
@@ -42,6 +46,7 @@ const { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, screen 
 const path = require('path');
 const { trayIcon } = require('./icon');
 const { Screens } = require('./screens');
+const { clamp, sendTo } = require('./util');
 
 const CHAT_HOTKEY = 'Alt+J';                 // opens the chat box from anywhere
 const STOP_HOTKEY = 'Alt+Shift+J';           // stops whatever Jell-E is doing
@@ -55,8 +60,6 @@ let helper = null; // Jell-E's eyes on the desktop (desktop/desktop-helper.js)
 let hands = null;  // Jell-E using the computer (desktop/hands.js)
 let go = null;     // where Jell-E goes (desktop/go.js)
 let screens = null; // which screen it's on, and getting to the others (desktop/screens.js)
-
-const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
 const arg = process.argv.find((a) => a.startsWith('--jelle='));
 const command = arg ? arg.slice('--jelle='.length) : 'on';
@@ -90,16 +93,23 @@ function start() {
   // (loaded here: only the running Jell-E talks and does things)
   const { Chat } = require('./chat');
   const { DesktopHelper } = require('./desktop-helper');
+  const { Go } = require('./go');
+  const { Hands } = require('./hands');
+  const { Morpher } = require('./morph');
   const { Tasks } = require('./tasks');
   const { WindowsMcp } = require('./windows-mcp');
-  const { Hands } = require('./hands');
-  const { MORPH_TOOL, Morpher } = require('./morph');
+
+  // Using the computer: Windows-MCP's tools, with buds going to where it acts.
   helper = new DesktopHelper();
-  const crossTo = (display, toward) => screens.crossTo(display, toward);
-  hands = new Hands(new WindowsMcp(), new Tasks(helper, win, { crossTo }), () => [win, promptWin]);
-  const { GO_TOOL, Go } = require('./go');
-  const morpher = new Morpher(() => win);
-  go = new Go(() => win, {
+  const mcp = new WindowsMcp();
+  const tasks = new Tasks(helper, win, { crossTo: (display, toward) => screens.crossTo(display, toward) });
+  hands = new Hands(mcp, tasks, [win, promptWin]);
+
+  // Jell-E's own tools: moving around and changing shape. Each is an object
+  // with `tool` (the definition Claude gets) and `run(input)`, which does a
+  // call and resolves with { ok, content } (see toolResult in
+  // desktop/util.js). A new one only needs adding to `ownTools`.
+  go = new Go(win, {
     // "come here": over to the cursor's screen, which is where its spot is now
     toCursorScreen: () => {
       screens.crossTo(cursorDisplay(), screen.getCursorScreenPoint()).then(() => screens.settle());
@@ -107,10 +117,11 @@ function start() {
     settled: () => screens.settle(),
     changed: () => updateTrayMenu(),
   });
-  // Changing shape and moving around are Jell-E's own; the rest is Windows-MCP.
-  const own = { [MORPH_TOOL.name]: (input) => morpher.run(input), [GO_TOOL.name]: (input) => go.run(input) };
-  chat = new Chat((event) => win.webContents.send('jelle:speech', event), {
-    tools: async () => [MORPH_TOOL, GO_TOOL, ...(await hands.tools())],
+  const ownTools = [new Morpher(win), go];
+  const own = Object.fromEntries(ownTools.map((t) => [t.tool.name, (input) => t.run(input)]));
+
+  chat = new Chat((event) => sendTo(win, 'jelle:speech', event), {
+    tools: async () => [...ownTools.map((t) => t.tool), ...(await hands.tools())],
     runTools: (calls, signal) => hands.runAll(calls, signal, own),
     problem: () => hands.problem,
     onTurnEnd: () => {
@@ -129,7 +140,7 @@ function start() {
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
     helper.stop();
-    hands.mcp.stop();
+    mcp.stop();
   });
 
   // resolution, scaling or taskbar changed, or a monitor came or went
@@ -249,13 +260,13 @@ function openChat() {
   hands.warm();
   // The page holds Jell-E still (making room below it if needed) and answers
   // with where the box goes: 'jelle:chat-anchor'.
-  win.webContents.send('jelle:chat', { open: true, room: CHAT_BOX.height });
+  sendTo(win, 'jelle:chat', { open: true, room: CHAT_BOX.height });
 }
 
 function closeChat() {
   if (!promptWin.isVisible()) return;
   promptWin.hide();
-  win.webContents.send('jelle:chat', { open: false });
+  sendTo(win, 'jelle:chat', { open: false });
 }
 
 /** Shows the chat box centred below `at`, a point in the pet's window (CSS pixels). */
@@ -268,7 +279,7 @@ ipcMain.on('jelle:chat-anchor', (_event, at) => {
   promptWin.setBounds({ x, y, width, height });
   promptWin.show();
   promptWin.focus();
-  promptWin.webContents.send('jelle:chat-shown');
+  sendTo(promptWin, 'jelle:chat-shown');
 });
 
 ipcMain.on('jelle:open-chat', openChat);   // right-click on Jell-E
@@ -279,8 +290,6 @@ ipcMain.on('jelle:say', (_event, text) => {
 });
 
 // ---- doing things (desktop/hands.js) ---------------------------------------
-
-ipcMain.on('jelle:task-arrived', (_event, id) => hands.tasks.arrived(id)); // a bud has landed
 
 /** Alt+Shift+J or the tray menu: stop whatever Jell-E is doing. */
 function stopWorking() {

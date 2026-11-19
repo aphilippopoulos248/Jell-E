@@ -38,11 +38,7 @@
     [-0.18, -0.02, 0.14], [0.18, -0.02, 0.14],
   ];
 
-  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-  const smoothstep = (a, b, v) => {
-    const t = clamp((v - a) / (b - a), 0, 1);
-    return t * t * (3 - 2 * t);
-  };
+  const { clamp, smoothstep } = J.math;
 
   class Morph {
     /** `faceUnit`: the face's usual size (world units per face unit; see js/sim/face.js). */

@@ -15,12 +15,7 @@
 
   const SHRINK_TIME = 0.2; // seconds for a droplet that's going away early to shrink to nothing
 
-  const rand = (a, b) => a + Math.random() * (b - a);
-  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-  const smoothstep = (a, b, v) => {
-    const t = clamp((v - a) / (b - a), 0, 1);
-    return t * t * (3 - 2 * t);
-  };
+  const { clamp, rand, smoothstep } = J.math;
 
   class Droplets {
     constructor(cfg) {

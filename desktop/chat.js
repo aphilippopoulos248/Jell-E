@@ -2,12 +2,8 @@
  * Jell-E's voice: talks to Claude (the Anthropic API) for the desktop pet.
  *
  * Runs in the app's main process (desktop/main.js), so the API key never
- * reaches the page. Settings come from the .env file in the project folder
- * (see .env.example):
- *
- *   ANTHROPIC_API_KEY   your Claude API key (empty: the SDK looks for other
- *                       credentials, such as an `ant auth login` profile)
- *   JELLE_MODEL         which Claude model Jell-E thinks with
+ * reaches the page. The key and the model to use come from the .env file in
+ * the project folder (desktop/settings.js).
  *
  * Replies stream in as they're written. Each one is reported to `onEvent` as
  *   { type: 'thinking' }             a message went off; waiting for the reply
@@ -30,19 +26,8 @@
  */
 'use strict';
 
-const path = require('path');
 const Anthropic = require('@anthropic-ai/sdk');
-
-try {
-  // (Variables already set in the environment win over the file.)
-  process.loadEnvFile(path.join(__dirname, '..', '.env'));
-} catch {
-  // No .env file: the key may be set some other way.
-}
-// An empty key would stop the SDK from looking for other credentials.
-if (!process.env.ANTHROPIC_API_KEY?.trim()) delete process.env.ANTHROPIC_API_KEY;
-
-const MODEL = process.env.JELLE_MODEL?.trim() || 'claude-opus-5-5';
+const { model: MODEL } = require('./settings'); // (also reads .env, where the API key is)
 
 // Models that can pass a request their safety checks decline on to another
 // model (the API's server-side fallbacks) instead of just stopping.
@@ -85,19 +70,18 @@ You can also change shape with your Morph tool: your jelly squishes into any sil
 
 class Chat {
   /**
+   * `onEvent(event)` gets the reply as it comes (see above).
    * `tools()` resolves with the tool definitions Claude may call;
    * `runTools(calls, signal)` does a reply's calls ([{ name, input }]) and
-   * resolves with { ok, content } (tool_result content) for each, in order
-   * (without it, `runTool(name, input, signal)` does them one by one);
+   * resolves with { ok, content } (tool_result content) for each, in order;
    * `problem()` says why Jell-E can't use the computer right now (or null);
    * `onTurnEnd()` is called when a reply is over (finished, failed or
-   * stopped). See desktop/hands.js.
+   * stopped). See desktop/main.js, which wires these up, and desktop/hands.js.
    */
-  constructor(onEvent, { tools = async () => [], runTools = null, runTool = null, problem = () => null, onTurnEnd = () => {} } = {}) {
+  constructor(onEvent, { tools = async () => [], runTools = null, problem = () => null, onTurnEnd = () => {} } = {}) {
     this.onEvent = onEvent;
     this.tools = tools;
     this.runTools = runTools;
-    this.runTool = runTool;
     this.problem = problem;
     this.onTurnEnd = onTurnEnd;
     this.client = null;
@@ -220,27 +204,19 @@ class Chat {
     if (turn.stream) turn.stream.abort();
   }
 
-  /** Does one tool call and returns its tool_result block. */
-  /** Does a reply's tool calls and returns their tool_result blocks, in order. */
+  /**
+   * Does a reply's tool calls (if `go`: otherwise none of them are run) and
+   * returns their tool_result blocks, in order.
+   */
   async _runAll(calls, go, signal) {
     const block = (call, ok, content) => ({ type: 'tool_result', tool_use_id: call.id, content, ...(!ok && { is_error: true }) });
-    if (!go || !(this.runTools || this.runTool)) {
+    if (!go || !this.runTools) {
       return calls.map((call) => block(call, false, 'Not done: stopped, or too many steps in one reply.'));
     }
     const asked = calls.map((call) => ({ name: call.name, input: call.input || {} }));
     let outcomes = [];
     try {
-      if (this.runTools) {
-        outcomes = await this.runTools(asked, signal);
-      } else {
-        for (const { name, input } of asked) {
-          try {
-            outcomes.push(await this.runTool(name, input, signal));
-          } catch (err) {
-            outcomes.push({ ok: false, content: `Failed: ${err.message}` });
-          }
-        }
-      }
+      outcomes = await this.runTools(asked, signal);
     } catch (err) {
       outcomes = calls.map(() => ({ ok: false, content: `Failed: ${err.message}` }));
     }
@@ -283,4 +259,4 @@ function explain(err) {
   return `Something went wrong: ${err.message}`;
 }
 
-module.exports = { Chat, MODEL };
+module.exports = { Chat };
