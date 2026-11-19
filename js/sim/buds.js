@@ -24,7 +24,11 @@
  * button it presses (and every spot it clicks, types or scrolls at): it goes
  * over, and a bud hops onto the button, presses it and comes home. Those
  * buds work in apps, in front of their windows (target.onDesktop is false),
- * and show the button through themselves, from a picture of the screen.
+ * and show the button through themselves, from a picture of the screen. On a
+ * text field (target.clear) a bud turns clear instead, so the text in it
+ * shows through. To type (target.typing), the bud sits just after the text
+ * and follows it along, hopping on with a little squish for each character
+ * as it's typed (follow).
  *
  * Phases: grow (bulging out) -> fly -> work (on the icon) -> return -> melt,
  *         or  grow -> hold (at Jell-E's side) -> melt.
@@ -107,9 +111,15 @@
         target: target && {
           x: target.x,
           y: target.y,
-          r: clamp(target.size * c.coverScale, c.coverMin, c.coverMax),
+          // (typing: about as big as the text, and just past its end, not over it)
+          r: target.typing
+            ? clamp(target.size * c.typeScale, c.typeMin, c.coverMin)
+            : clamp(target.size * c.coverScale, c.coverMin, c.coverMax),
+          clear: !!target.clear,         // clear jelly, so the text in the field shows through
+          typing: !!target.typing,       // following the text as it's typed (follow)
           backdrop: target.backdrop || null,
         },
+        clear: 0,             // how clear it is (0..1: a text field's)
         phase: 'grow',
         t: 0,                 // time in this phase
         age: 0,
@@ -148,8 +158,24 @@
         cy: 0,
         pack: (out) => this._shape(b, out, 0),
       };
+      if (b.target && b.target.typing) b.target.x += b.target.r * 1.15; // (just past the end of the text)
       this.list.push(b);
       return b;
+    }
+
+    /**
+     * Typing: the text the bud `id` is typing has grown, and now ends at
+     * (x, y): it hops on to just past it, pressing down as if on a key.
+     */
+    follow(id, x, y) {
+      const b = this.list.find((bud) => bud.id === id);
+      if (!b || !b.target) return;
+      b.target.x = x + b.target.r * 1.15;
+      b.target.y = y;
+      if (b.phase === 'work') {
+        b.press = 1;
+        b.spreadVel += 2.5;
+      }
     }
 
     /** The task is over (the button's been pressed, the app has opened): it presses down, then comes home. */
@@ -215,11 +241,18 @@
 
           case 'work': {
             // Spreads out over the icon (overshooting a little), then churns.
-            // (It squashes down as it presses the button.)
+            // (It squashes down as it presses the button.) Typing, it hops
+            // along after the text as it grows (follow).
             b.rVel += ((b.target.r * (1 - 0.3 * b.press) - b.r) * 150 - b.rVel * 9) * dt;
             b.r += b.rVel * dt;
-            b.x = b.target.x + 0.0015 * Math.sin(b.age * 5.3);
-            b.y = b.target.y + 0.0015 * Math.sin(b.age * 4.1 + 1);
+            if (b.target.typing) {
+              const k = 1 - Math.exp(-60 * dt);
+              b.x += (b.target.x - b.x) * k;
+              b.y += (b.target.y + 0.004 * b.press - b.y) * k; // (a little hop up with each key)
+            } else {
+              b.x = b.target.x + 0.0015 * Math.sin(b.age * 5.3);
+              b.y = b.target.y + 0.0015 * Math.sin(b.age * 4.1 + 1);
+            }
             if (b.done && b.t >= c.minWork) {
               b.lift = b.r;
               b.spreadVel -= 3; // gathers itself up
@@ -267,8 +300,14 @@
         b.spreadVel += ((1 - b.spread) * 90 - b.spreadVel * 7) * dt;
         b.spread = clamp(b.spread + b.spreadVel * dt, 0.5, 2.2);
 
+        // On a text field it turns clear (only there, and until it lifts
+        // off: pulling back in, too), so the text always shows through.
+        const clearing = b.target && b.target.clear && b.phase === 'work';
+        b.clear = clamp(b.clear + ((clearing ? 1 : 0) - b.clear) * (1 - Math.exp(-10 * dt)), 0, 1);
+
         const attached = b.phase === 'grow' || b.phase === 'hold' || b.phase === 'melt';
-        b.near = b.noView || attached || gap(cr, b) < c.goo + 0.02;
+        // (clear, it needs a canvas of its own: Jell-E's can't draw it so)
+        b.near = b.noView || attached || (b.clear < 0.01 && gap(cr, b) < c.goo + 0.02);
 
         // Over the icon, the desktop shows through it. (Only there: the
         // picture only covers the desktop around the icon.)

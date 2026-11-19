@@ -73,7 +73,8 @@ You're cheerful, curious and a bit goofy, and you're fond of the user. When they
 
 You can use the computer for them with your desktop tools: open apps (App), see the screen (Snapshot, Screenshot) and click, type, scroll and press keys, in any app or browser. You go over to where you're working by yourself: before each button you press (or spot you click, type or scroll at), you go over to it and a little piece of you hops onto it and presses it, and when you open an app, a piece of you hops onto its desktop icon. When they ask you to do something on the computer:
 - First say a few words (like "On it!"), then get to work.
-- Look before you act: take a Snapshot to see what's on screen, and another to check that things worked. Prefer clicking and typing by an element's label from the latest Snapshot over coordinates; if you use coordinates from a screenshot, scale them as the Snapshot tells you to.
+- Look before you act: take a Snapshot to see what's on screen first, and another to check that things worked once you've done a few steps (not after every single one). Prefer clicking and typing by an element's label from the latest Snapshot over coordinates; if you use coordinates from a screenshot, scale them as the Snapshot tells you to.
+- Don't wait for one thing to finish before starting the next: do things together, as several tool calls at once. Apps open in the background, side by side, so when they want several apps, open them all straight away in one go. Steps you already know (clicking a search box, typing, pressing Enter) go in one go too.
 - Windows named "Jell-E" are you (your see-through overlay and chat box). Ignore them.
 - To close a window, click its Close button if you can find it (Alt+F4 also works).
 - Do just what they asked. When you're done, say what you did in a few words, or what went wrong.
@@ -85,14 +86,17 @@ You can also change shape with your Morph tool: your jelly squishes into any sil
 class Chat {
   /**
    * `tools()` resolves with the tool definitions Claude may call;
-   * `runTool(name, input, signal)` does one and resolves with { ok, content }
-   * (tool_result content); `problem()` says why Jell-E can't use the
-   * computer right now (or null); `onTurnEnd()` is called when a reply is
-   * over (finished, failed or stopped). See desktop/hands.js.
+   * `runTools(calls, signal)` does a reply's calls ([{ name, input }]) and
+   * resolves with { ok, content } (tool_result content) for each, in order
+   * (without it, `runTool(name, input, signal)` does them one by one);
+   * `problem()` says why Jell-E can't use the computer right now (or null);
+   * `onTurnEnd()` is called when a reply is over (finished, failed or
+   * stopped). See desktop/hands.js.
    */
-  constructor(onEvent, { tools = async () => [], runTool = null, problem = () => null, onTurnEnd = () => {} } = {}) {
+  constructor(onEvent, { tools = async () => [], runTools = null, runTool = null, problem = () => null, onTurnEnd = () => {} } = {}) {
     this.onEvent = onEvent;
     this.tools = tools;
+    this.runTools = runTools;
     this.runTool = runTool;
     this.problem = problem;
     this.onTurnEnd = onTurnEnd;
@@ -171,15 +175,12 @@ class Chat {
           return;
         }
 
-        // Do what Claude asked, in order (it's one mouse and one keyboard). A
-        // call cut off at max_tokens may be incomplete, so it isn't run; nor
-        // are calls past MAX_STEPS. (Each still gets a result: a tool call
-        // without one breaks the history.)
+        // Do what Claude asked, all of it together (desktop/hands.js keeps
+        // what happens on the screen in order). A call cut off at max_tokens
+        // may be incomplete, so none are run; nor are calls past MAX_STEPS.
+        // (Each still gets a result: a tool call without one breaks the history.)
         const go = message.stop_reason === 'tool_use' && step <= MAX_STEPS;
-        const results = [];
-        for (const call of calls) {
-          results.push(await this._run(call, go && !turn.aborted, turn.controller.signal));
-        }
+        const results = await this._runAll(calls, go && !turn.aborted, turn.controller.signal);
         if (turn.aborted) return;
         this.messages.push(reply, { role: 'user', content: results });
         if (!go) {
@@ -220,17 +221,33 @@ class Chat {
   }
 
   /** Does one tool call and returns its tool_result block. */
-  async _run(call, go, signal) {
-    const result = { type: 'tool_result', tool_use_id: call.id };
-    if (!go || !this.runTool) {
-      return { ...result, is_error: true, content: 'Not done: stopped, or too many steps in one reply.' };
+  /** Does a reply's tool calls and returns their tool_result blocks, in order. */
+  async _runAll(calls, go, signal) {
+    const block = (call, ok, content) => ({ type: 'tool_result', tool_use_id: call.id, content, ...(!ok && { is_error: true }) });
+    if (!go || !(this.runTools || this.runTool)) {
+      return calls.map((call) => block(call, false, 'Not done: stopped, or too many steps in one reply.'));
     }
+    const asked = calls.map((call) => ({ name: call.name, input: call.input || {} }));
+    let outcomes = [];
     try {
-      const { ok, content } = await this.runTool(call.name, call.input || {}, signal);
-      return { ...result, content, ...(!ok && { is_error: true }) };
+      if (this.runTools) {
+        outcomes = await this.runTools(asked, signal);
+      } else {
+        for (const { name, input } of asked) {
+          try {
+            outcomes.push(await this.runTool(name, input, signal));
+          } catch (err) {
+            outcomes.push({ ok: false, content: `Failed: ${err.message}` });
+          }
+        }
+      }
     } catch (err) {
-      return { ...result, is_error: true, content: `Failed: ${err.message}` };
+      outcomes = calls.map(() => ({ ok: false, content: `Failed: ${err.message}` }));
     }
+    return calls.map((call, i) => {
+      const outcome = outcomes[i] || { ok: false, content: 'Not done.' };
+      return block(call, outcome.ok, outcome.content);
+    });
   }
 
   /** Takes back a question that got no answer, so the next one doesn't pile on it. */

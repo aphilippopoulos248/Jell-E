@@ -43,10 +43,13 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
    * A task starts ({ type: 'start', id, target }: go over and send a bud to
    * `target`, an app's icon or a button, as { x, y, size } in CSS pixels,
    * with `onDesktop` (true: an icon, the bud hides behind windows; false: a
-   * button in an app) and `backdrop`, a picture of what's around it,
-   * { url, x, y, w, h }; or keep it close when target is null. Answer with
-   * taskArrived once it's there) or is over ({ type: 'done', id, ok }: the
-   * bud presses down and comes home).
+   * button in an app), `clear` (a text field: clear jelly), `typing` (it's
+   * about to type there: the bud sits just past the text) and `backdrop`, a
+   * picture of what's around it, { url, x, y, w, h }; or keep it close when
+   * target is null. Answer with taskArrived once it's there), the text it's
+   * typing has grown ({ type: 'move', id, x, y }: now it ends there, so the
+   * bud hops on), or it's over ({ type: 'done', id, ok }: the bud presses
+   * down and comes home).
    */
   onTask: (listener) => ipcRenderer.on('jelle:task', (_event, task) => listener(task)),
 

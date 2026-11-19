@@ -148,8 +148,25 @@ chat box).
 - Those pieces are like **glass beads**: you see the button or icon through
   them. A piece on a desktop icon lives **on the desktop**, so windows in
   front of the desktop hide it.
-- Going over first makes each click take a moment longer (about a second or
-  two, depending on how far Jell-E has to go).
+- When it **types**, the piece sits just after the text in the field and
+  **follows each character** as it goes in, with a little hop for every key.
+  (Long text gets typed in short bits, so it goes in a key at a time rather
+  than all at once, and the piece can follow it.) Clicking into a field and
+  typing there share one piece. A piece clicking into a text field without
+  typing is clear jelly, so the text there shows through.
+- **Several things at once**: when Claude asks for a few steps together
+  (click the search box, type, press Search; or open three apps), Jell-E
+  splits off a piece for each straight away, without travelling to each in
+  turn. The steps still happen in order (there's one mouse and one
+  keyboard), each the moment its piece has landed.
+- **Apps open in the background**: Jell-E doesn't wait for an app to finish
+  opening before getting on with the next thing (its piece stays on the
+  icon until the app is up), so several apps open side by side, even when
+  Claude asks for them one at a time. Anything else on the screen (a click,
+  typing, a look at the screen) waits for apps still opening first, since a
+  window popping up would take the keyboard and mouse.
+- Going over first makes a click take a moment longer (about a second or
+  two, depending on how far Jell-E has to go), but not each click in a batch.
 - Jell-E says what it's doing in its speech bubble, and what it did when it's
   done.
 - **Stop it** at any time with **Alt+Shift+J**, from the tray menu, or by
@@ -184,17 +201,23 @@ Things to know:
 How it works: the app (`desktop/windows-mcp.js`) runs Windows-MCP with uv
 and talks to it as an MCP client over stdio. Its tools go to Claude with each
 message (`desktop/chat.js`), and Claude's calls come back through
-`desktop/hands.js`, which runs them one at a time and tells the page when
-Jell-E starts and stops working. Before a click (or typing, scrolling or
-moving the mouse), it works out where that is: the call's coordinates, or,
-for an element picked by its label in the Snapshot, by asking Windows-MCP to
-hover over it (a click with no clicks), which answers with where it is.
-Then `desktop/tasks.js` sends a bud there, and only once it has landed does
-the click happen. When Claude opens an app, `desktop/tasks.js` sends a bud
-to its desktop icon the same way. Both use a small PowerShell helper
+`desktop/hands.js`, which gets all of a reply's calls at once and tells the
+page when Jell-E starts and stops working. Before a click (or typing,
+scrolling or moving the mouse), it works out where that is: the call's
+coordinates, or, for an element picked by its label in the Snapshot, by
+asking Windows-MCP to hover over it (a click with no clicks), which answers
+with where it is. Then `desktop/tasks.js` sends buds to all those places at
+once, and each click happens once its bud has landed (and the one before it
+is done). When Claude opens an app, `desktop/tasks.js` sends a bud to its
+desktop icon the same way. Both use a small PowerShell helper
 (`desktop/desktop-helper.ps1`) that asks the Windows Shell where the
-desktop's icons are, checks whether a window covers them, and takes a picture
-of what's around the icon or button for the bud to refract.
+desktop's icons are, checks whether a window covers them, takes a picture of
+what's around the icon or button for the bud to refract, and asks UI
+Automation what's in the text field being typed into and where its last
+character is (every 15 ms while it types, for the bud to follow). Some
+antivirus (Norton, for one) may flag that script: if it disappears,
+exclude the Jell-E folder in your antivirus and restore it with
+`git checkout -- desktop/desktop-helper.ps1`.
 
 One more detail: Chrome (and apps built on it) stop drawing a window they
 think is hidden behind others. While your cursor is over Jell-E, its window
@@ -384,6 +407,8 @@ Everything lives in `js/config.js`. Some fun ones:
 | `pet.leash` | desktop pet, following the cursor: how far the cursor can get before it follows (it rests this far away) |
 | `pet.travelSpeed` | desktop pet: how fast it glides somewhere |
 | `pet.taskReach` | desktop pet: how close it goes to an app's icon or a button before a bud hops the rest of the way |
+| `pet.taskRange` | desktop pet: how near a task has to be for Jell-E to send a bud without moving (it sends buds to everything within twice this at once) |
+| `buds.typeScale` | desktop pet: how big the bud that follows the text it types is, next to the text |
 | `pet.opacity` | desktop pet: below 1 the desktop shows faintly through the jelly |
 | `pet.shadow` | desktop pet: how dark its shadow on the desktop is |
 | `pet.maxFps` / `pet.restFps` | desktop pet: frame rate caps while moving / resting (lower = less GPU) |

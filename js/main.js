@@ -165,14 +165,36 @@
     return home.spot ? { x: home.spot[0] * hx, y: home.spot[1] * hy } : onScreen(home.x, home.y);
   }
 
-  /** Where to stop to do a task at an icon or button (world units): `taskReach` short of it, coming from where Jell-E is. */
-  function taskSpot(icon) {
+  /** How far (x, y) (Jell-E, by default) is from a task's target, in world units. */
+  function gapTo(t, x = lead.x, y = lead.y) {
+    return Math.hypot(x - t.x, y - t.y);
+  }
+
+  /**
+   * Where to stop to do a task at an icon, button or text field (world
+   * units): right where it is if that's near enough already (but not on top
+   * of it); otherwise `taskReach` short of it, coming from where it is. To
+   * type, it waits below or above the text, out of the way of its bud as it
+   * follows the text along.
+   */
+  function taskSpot(t) {
     const p = cfg.pet;
-    const dx = lead.x - icon.x;
-    const dy = lead.y - icon.y;
+    const gap = gapTo(t);
+    if (t.typing) {
+      if (gap <= p.taskRange && Math.abs(lead.y - t.y) >= p.taskReach * 0.6) return { x: lead.x, y: lead.y };
+      const side = lead.y < t.y ? -1 : 1; // (the side it's coming from, if there's room there)
+      for (const s of [side, -side]) {
+        const spot = onScreen(t.x, t.y + s * p.taskReach);
+        if (Math.abs(spot.y - t.y) >= p.taskReach * 0.6) return spot;
+      }
+    }
+    if (gap <= p.taskRange && gap >= p.taskReach * 0.6) return { x: lead.x, y: lead.y };
+    const dx = lead.x - t.x;
+    const dy = lead.y - t.y;
     const d = Math.hypot(dx, dy);
-    if (d <= p.taskReach * 1.2) return { x: lead.x, y: lead.y }; // (close enough already)
-    return onScreen(icon.x + (dx / d) * p.taskReach, icon.y + (dy / d) * p.taskReach);
+    const ux = d > 1e-3 ? dx / d : 0.7;
+    const uy = d > 1e-3 ? dy / d : -0.7;
+    return onScreen(t.x + ux * p.taskReach, t.y + uy * p.taskReach);
   }
 
   /** Moves the lead toward (gx, gy): it speeds up, cruises at `speed` and slows down to arrive. */
@@ -195,11 +217,20 @@
     lead.y += lead.vy * dt;
   }
 
+  /** The next task to go to, with where it stops for it worked out (once it is the next one), or undefined. */
+  function nextTrip() {
+    const trip = trips[0];
+    if (trip && trip.x === undefined) {
+      Object.assign(trip, taskSpot(trip.target));
+      trip.since = time; // (its time limit counts from now)
+    }
+    return trip;
+  }
+
   /** Has Jell-E got to (x, y) and settled there? */
   function arrived(x, y) {
-    return Math.hypot(lead.x - x, lead.y - y) < 0.01 &&
-      Math.hypot(creature.cx - x, creature.cy - y) < 0.05 &&
-      Math.hypot(creature.headVx, creature.headVy) < 0.3;
+    // (It needn't have stopped wobbling: buds split off as it comes to a stop.)
+    return Math.hypot(lead.x - x, lead.y - y) < 0.02 && Math.hypot(creature.cx - x, creature.cy - y) < 0.12;
   }
 
   function petTarget(t, dt) {
@@ -210,14 +241,24 @@
     }
     if (parked && !trips.length && !buds.busy()) parked = null; // (its buds are home)
 
-    // A task at an icon or button: go there, then send a bud the rest of the way.
-    const trip = trips[0];
+    // A task at an icon, button or text field: go there, then send a bud the
+    // rest of the way. Several waiting: it doesn't go to each in turn, but
+    // splits off buds for all it can reach from there at once.
+    const trip = nextTrip();
     if (trip && !chatting) {
-      if (trip.x === undefined) Object.assign(trip, taskSpot(trip.target));
       if (arrived(trip.x, trip.y) || time - trip.since > p.tripTimeout) {
         trips.shift();
-        parked = { x: trip.x, y: trip.y };
         buds.start(trip.id, trip.target, creature);
+        for (let i = 0; i < trips.length;) {
+          const other = trips[i];
+          if (gapTo(other.target) > 2 * p.taskRange) {
+            i++; // (too far: it goes there next)
+            continue;
+          }
+          trips.splice(i, 1);
+          buds.start(other.id, other.target, creature);
+        }
+        parked = { x: lead.x, y: lead.y };
       }
     }
 
@@ -227,7 +268,7 @@
     let goal = null;
     let speed = p.travelSpeed;
     if (chatting) goal = null;
-    else if (trips.length) goal = trips[0];
+    else if (trips.length) goal = nextTrip();
     else if (parked) goal = parked;
     else if (crossing) {
       goal = crossing.gone ? null : crossing.out; // (off the edge, then it waits for the window to move)
@@ -443,6 +484,12 @@
         }
         trips.push({ id: task.id, target, since: time }); // (see petTarget)
         if (chatting) desktop.closeChat(); // (it's off: the box would be left behind)
+      } else if (task.type === 'move') {
+        // Typing: the text has grown; the bud follows it along.
+        const at = cssToWorld(task.x, task.y);
+        const trip = trips.find((t) => t.id === task.id);
+        if (trip) Object.assign(trip.target, at); // (not there yet: it'll go straight to the new spot)
+        else buds.follow(task.id, at.x, at.y);
       } else if (task.type === 'done') {
         const i = trips.findIndex((trip) => trip.id === task.id);
         if (i >= 0) trips.splice(i, 1); // (it never got there)
@@ -533,6 +580,8 @@
       y: (window.innerHeight / 2 - t.y) / k,
       size: t.size / k,
       onDesktop: t.onDesktop !== false,
+      clear: !!t.clear,   // (a text field: clear jelly, so the text in it shows through)
+      typing: !!t.typing, // (by the text it's typing, and following it along: buds.follow)
       backdrop,
     };
   }

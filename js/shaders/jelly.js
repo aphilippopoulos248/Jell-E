@@ -52,6 +52,7 @@ uniform vec4      uLobes[MAX_LOBES];   // xy = position, z = radius, w = blend
 uniform int       uLobeCount;
 uniform vec4      uDrops[MAX_DROPS];   // xy = position, z = radius, w = blend
 uniform int       uDropCount;
+uniform float     uClear;              // 0 = jelly; 1 = clear (a pet's bud on a text field: the text behind it shows)
 uniform vec4      uBounds;             // xy = min, zw = max (world units)
 uniform float     uZTop;               // highest the surface can reach
 
@@ -420,6 +421,19 @@ vec3 shadeJelly(vec2 p, vec3 n, float h, float d0, vec4 ink) {
   return col;
 }
 
+// A pet's bud on a text field: clear jelly, so what's typed in the field
+// shows right through it. Just its gloss, light along its rim and the
+// faintest blue tint: premultiplied colour + coverage.
+vec4 clearJelly(vec3 n) {
+  float edge = 1.0 - clamp(n.z, 0.0, 1.0);
+  vec3 R = reflect(vec3(0.0, 0.0, -1.0), n);
+  float F = 0.03 + 0.97 * pow(edge, 5.0);
+  vec3 env = environment(R, n.xy / max(length(n.xy), 1e-4));
+  vec3 rim = vec3(0.12, 0.52, 1.0) * pow(edge, 2.5);
+  float a = clamp(0.08 + 0.55 * pow(edge, 2.0) + F, 0.0, 1.0);
+  return vec4(env * F * 0.6 + rim + vec3(0.01, 0.03, 0.08), a);
+}
+
 // --------------------------------------------------------------- main ----
 
 void main() {
@@ -445,7 +459,7 @@ void main() {
   float shadow = smoothstep(0.045, -0.03, ds);
   vec3 glow = vec3(0.04, 0.22, 1.0) * 0.22 * exp(-max(d0, 0.0) * 38.0);
   vec4 outside = pet
-    ? vec4(glow, uPet.z * shadow)                      // see-through shadow, glow is light on top
+    ? vec4(glow, uPet.z * shadow * (1.0 - 0.7 * uClear)) // see-through shadow (fainter under clear jelly), glow is light on top
     : vec4(bg.rgb * (1.0 - 0.5 * shadow) + glow, 1.0);
 
   if (d0 > 1.5 * px) {
@@ -461,9 +475,11 @@ void main() {
   vec4 ink = faceInk(p - n.xy * h * 0.3, px);
   vec3 col = shadeJelly(p, n, h, d0, ink);
   float opacity = pet ? uPet.y : 1.0;
+  vec4 inside = vec4(col, 1.0) * opacity;
+  if (uClear > 0.0) inside = mix(inside, clearJelly(n), uClear);
 
   float cover = smoothstep(px, -px, d0);   // anti-aliased silhouette
-  vec4 jelly = mix(outside, vec4(col, 1.0) * opacity, cover);
+  vec4 jelly = mix(outside, inside, cover);
   fragColor = joy + jelly * (1.0 - joy.a);
 }
 `;

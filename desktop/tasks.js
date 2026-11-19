@@ -2,9 +2,12 @@
  * Buds (main process): when Jell-E opens an app (desktop/hands.js), a bud of
  * it goes and sits on the app's desktop icon. And when it presses a button
  * in an app (clicks, types or scrolls somewhere), a bud goes and sits on the
- * button: visitPoint, the same steps but with a picture of the screen. (And
- * visitClose: the close button of the window in front, for Alt+F4.) If it's
- * on another screen, Jell-E first travels over there (desktop/screens.js).
+ * button: visitPoint, the same steps but with a picture of the screen. To
+ * type, the bud sits just after the text in the field instead, and follows
+ * each character as it's typed (followTyping), going by what UI Automation
+ * says is in the field. (And visitClose: the close button of the window in
+ * front, for Alt+F4.) If it's on another screen, Jell-E first travels over
+ * there (desktop/screens.js).
  *
  *   1. Find the icon and whether you can see it (no window in front of it),
  *      via the desktop helper (desktop/desktop-helper.js), and take a picture
@@ -32,7 +35,26 @@ const COVERS_POLL = 200;     // ms between looks at where the windows are, while
 const COVERS_LINGER = 4000;  // ...and for this long after the last one is done (it's on its way home)
 const MAX_COVERS = 16;       // (see MAX_HIDE in js/shaders/fullscreen.js)
 
+const FOLLOW_POLL = 15;       // ms between looks at what's been typed so far, while it types (a key goes in every 40 ms)
+const SINGLE_LINE = 72;       // a text field this tall or less (CSS px) holds one line
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+
+/**
+ * Where a typing bud sits ({ x, y, size }, physical px), from what's in the
+ * text field (the helper's 'watch' / 'caret'): by its last character (the
+ * page puts it just past it), or where its text starts if it's empty, or at
+ * (px, py) if that's not known. `scale` is physical px per CSS px there.
+ */
+function caretSpot(caret, px, py, scale) {
+  const size = clamp((caret && caret.h > 0 ? caret.h : 18 * scale) * 1.1, 14 * scale, 34 * scale);
+  if (caret && caret.x >= 0) return { x: caret.x, y: caret.y, size };
+  if (caret && caret.length === 0 && caret.fw > 0 && caret.fh <= SINGLE_LINE * scale) {
+    return { x: caret.fx + Math.min(caret.fh * 0.4, 20 * scale), y: caret.fy + caret.fh / 2, size };
+  }
+  return { x: px, y: py, size };
+}
 
 class Tasks {
   /**
@@ -70,14 +92,75 @@ class Tasks {
   /**
    * Sends a bud to the button (or whatever's there) at (x, y), in physical
    * screen pixels like Windows-MCP's, and resolves once it has landed, with
-   * a function to call when the job is done. Resolves with null if that's
-   * not on Jell-E's screen.
+   * a function to call when the job is done. Resolves with null if it can't
+   * get there.
+   *
+   * On a text field (a search bar, say) the bud is clear jelly, so any text
+   * in it shows through. About to type there (`typing`): it sits just after
+   * the field's text instead, and follows the text as it's typed
+   * (followTyping); the function it resolves with then also says how the
+   * field is: `field` ({ length, singleLine }).
    */
-  async visitPoint(x, y) {
+  async visitPoint(x, y, { typing = false } = {}) {
     if (!this.win.isVisible()) return null;
-    const display = screen.getDisplayNearestPoint(screen.screenToDipPoint({ x, y }));
-    const target = await this._target(x, y, BUTTON * display.scaleFactor, 'screen'); // (physical pixels)
-    return target && this._visit({ ...target, onDesktop: false });
+    const scale = screen.getDisplayNearestPoint(screen.screenToDipPoint({ x, y })).scaleFactor;
+    if (typing) {
+      const answer = await this._ask('watch', { x, y, ignorePid: process.pid });
+      const caret = answer && answer.caret;
+      const spot = caretSpot(caret, x, y, scale);
+      const target = await this._target(spot.x, spot.y, spot.size, null);
+      if (!target) return null;
+      const home = await this._visit({ ...target, onDesktop: false, typing: true });
+      if (home) {
+        home.at = { x, y };
+        home.scale = scale;
+        home.field = caret && { length: caret.length, singleLine: caret.fh > 0 && caret.fh <= SINGLE_LINE * scale };
+      }
+      return home;
+    }
+    const answer = await this._ask('element', { x, y, ignorePid: process.pid });
+    const element = answer && answer.element;
+    const clear = !!element && (element.kind === 'edit' || element.kind === 'combo');
+    const target = await this._target(x, y, BUTTON * scale, clear ? null : 'screen');
+    return target && this._visit({ ...target, onDesktop: false, clear });
+  }
+
+  /**
+   * While it types into the field a typing bud is on (`home`, from
+   * visitPoint), the bud follows the text: it hops along to just after each
+   * new character as it appears. (It looks for the field afresh first:
+   * whatever was clicked before may have changed what's there, or brought
+   * its window to the front.) Resolves, once it's watching, with a function
+   * to call (and wait for) when the typing is done.
+   */
+  async followTyping(home) {
+    if (!home || !home.bud) return async () => {};
+    await this._ask('watch', { x: home.at.x, y: home.at.y, ignorePid: process.pid });
+    let on = true;
+    let last = '';
+    const look = async () => {
+      const answer = await this._ask('caret', {});
+      const caret = answer && answer.caret;
+      if (!caret || (caret.x < 0 && caret.length > 0)) return; // (it can't tell where the text ends: it stays put)
+      const spot = caretSpot(caret, -1, -1, home.scale);
+      if (spot.x < 0) return;
+      const key = `${caret.length}:${Math.round(spot.x)}:${Math.round(spot.y)}`;
+      if (key === last) return;
+      last = key;
+      const at = this._local(spot.x, spot.y);
+      if (at) this._send({ type: 'move', id: home.bud, x: at.x, y: at.y });
+    };
+    const watching = (async () => {
+      while (on) {
+        await look();
+        await sleep(FOLLOW_POLL);
+      }
+    })();
+    return async () => {
+      on = false;
+      await watching;
+      await look(); // (where it ended up)
+    };
   }
 
   /** Sends a bud to the close button of the window in front (for Alt+F4), like visitPoint. */
@@ -100,7 +183,7 @@ class Tasks {
     this.landing.delete(id);
 
     let done = false;
-    return (ok) => {
+    const home = (ok) => {
       if (done) return;
       done = true;
       this._send({ type: 'done', id, ok: !!ok });
@@ -109,6 +192,17 @@ class Tasks {
         this.coversUntil = Date.now() + COVERS_LINGER;
       }
     };
+    home.bud = id; // (which bud: see followTyping)
+    return home;
+  }
+
+  /** A point on the screen (physical px) -> the pet window's CSS px, or null if it isn't in the window. */
+  _local(px, py) {
+    const b = this.win.getContentBounds();
+    const d = screen.screenToDipPoint({ x: px, y: py });
+    const x = d.x - b.x;
+    const y = d.y - b.y;
+    return x < 0 || y < 0 || x > b.width || y > b.height ? null : { x, y };
   }
 
   /** The page says a bud has landed. */
@@ -132,8 +226,8 @@ class Tasks {
    * physical screen pixels: { x, y, size } in the pet window's CSS pixels,
    * and a picture of what's around it ({ url, x, y, w, h }) from the
    * helper's `picture` op ('capture': just the desktop; 'screen': windows
-   * and all). If it's on another screen, Jell-E goes over there first. Null
-   * if it's somewhere Jell-E can't go (like on the taskbar).
+   * and all; null: no picture). If it's on another screen, Jell-E goes over
+   * there first. Null if it's somewhere Jell-E can't go (like on the taskbar).
    */
   async _target(cx, cy, size, picture) {
     const dip = screen.screenToDipPoint({ x: cx, y: cy });
@@ -150,6 +244,7 @@ class Tasks {
     const y = at.y + at.h / 2;
     if (x < 0 || y < 0 || x > b.width || y > b.height) return null; // (on the taskbar, say)
 
+    if (!picture) return { x, y, size: at.w, backdrop: null };
     const side = Math.round(size * BACKDROP);
     const area = { x: Math.round(cx - side / 2), y: Math.round(cy - side / 2), width: side, height: side };
     const shot = await this._ask(picture, { x: area.x, y: area.y, w: side, h: side });

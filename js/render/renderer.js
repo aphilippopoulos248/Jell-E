@@ -460,7 +460,8 @@
      * `extra` (pet bud, see js/render/bud-views.js): { hide, hideCount } the
      * windows in front of the desktop to hide behind (vec4s: min, max, in
      * world units), { backdrop, see } a picture of the desktop under it and
-     * how much of it shows through the bud (0..1).
+     * how much of it shows through the bud (0..1), { clear } how clear it is
+     * (0..1: on a text field, the text shows through it).
      */
     render(time, creature, droplets, face, extra = null) {
       const gl = this.gl;
@@ -504,6 +505,7 @@
       gl.uniform1i(U.uLobeCount, pack.lobeCount);
       gl.uniform4fv(U.uDrops, this.dropData);
       gl.uniform1i(U.uDropCount, pack.dropCount);
+      gl.uniform1f(U.uClear, (extra && extra.clear) || 0);
       gl.uniform4f(U.uBounds, pack.bounds[0], pack.bounds[1], pack.bounds[2], pack.bounds[3]);
       gl.uniform1f(U.uZTop, pack.zTop);
       if (face) {

@@ -28,7 +28,7 @@
       this.anchor = anchor;
       this.views = [];     // { canvas, renderer, bud }
       this.broken = false; // no more WebGL contexts to be had
-      this.extra = { hide: null, hideCount: 0, backdrop: null, see: 0 }; // (see Renderer#render)
+      this.extra = { hide: null, hideCount: 0, backdrop: null, see: 0, clear: 0 }; // (see Renderer#render)
     }
 
     warm() {
@@ -66,6 +66,7 @@
         extra.hideCount = bud.onDesktop ? buds.hideCount : 0;
         extra.backdrop = bud.target && bud.target.backdrop;
         extra.see = bud.see;
+        extra.clear = bud.clear; // (on a text field: clear, so the text shows through)
         v.renderer.render(time, bud.scene, bud.scene, null, extra);
       }
     }

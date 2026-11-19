@@ -123,8 +123,9 @@
       followSpeed: 4.0,       // ...or catches up with the cursor it's following
       travelBrake: 5,         // how hard it slows down to arrive
       travelGrip: 6,          // how quickly it gets up to speed (per second)
-      taskReach: 0.32,        // for a task at a desktop icon or a button, it stops this far from it and sends a bud the rest of the way...
-      tripTimeout: 5,         // ...giving up on getting there after this many seconds
+      taskReach: 0.32,        // for a task at a desktop icon, button or text field, it stops this far from it and sends a bud the rest of the way...
+      taskRange: 0.7,         // ...unless it's this close already: then it stays put (and it sends buds to all the tasks within twice this at once)
+      tripTimeout: 5,         // it gives up on getting to a task after this many seconds (and sends the bud from where it is)
       edgeMargin: 0.2,        // keeps the blob this far inside the screen edges
       opacity: 1.0,           // below 1 the desktop shows faintly through the jelly
       shadow: 0.35,           // darkness of its drop shadow on the desktop
@@ -146,6 +147,8 @@
       flyTime: [0.35, 0.8],   // seconds for a flight, short hops to across the screen
       hop: 0.12,              // how high it arcs on the way
       minWork: 0.7,           // it stays on the icon at least this long, so you see it
+      typeScale: 0.45,        // typing, a bud is about this × the text's height (as a radius)...
+      typeMin: 0.014,         // ...but no smaller than this (or bigger than coverMin)
       meltTime: 0.35,         // seconds to melt back into Jell-E
       goo: 0.05,              // how far the stretchy strand between Jell-E and a bud reaches
       shrink: 0.07,           // Jell-E gets this much smaller for each bud that's out...

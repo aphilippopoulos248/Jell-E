@@ -111,7 +111,7 @@ function start() {
   const own = { [MORPH_TOOL.name]: (input) => morpher.run(input), [GO_TOOL.name]: (input) => go.run(input) };
   chat = new Chat((event) => win.webContents.send('jelle:speech', event), {
     tools: async () => [MORPH_TOOL, GO_TOOL, ...(await hands.tools())],
-    runTool: (name, input, signal) => (own[name] ? own[name](input) : hands.run(name, input, signal)),
+    runTools: (calls, signal) => hands.runAll(calls, signal, own),
     problem: () => hands.problem,
     onTurnEnd: () => {
       hands.end();

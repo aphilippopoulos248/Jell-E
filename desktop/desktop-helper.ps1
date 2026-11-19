@@ -37,6 +37,22 @@
         minimized): {"id":8,"window":{"x","y","w","h","closeX","closeY"}},
         its visible frame and about where its close button is.
 
+    {"id":9,"op":"element","x":500,"y":300,"ignorePid":123}
+        The control at that point, from UI Automation (or the text field
+        it's in): {"id":9,"element":{"x","y","w","h","kind"}}, kind being
+        "edit", "combo", "document" or "other"; null if there's nothing
+        there, it's process ignorePid's, or the app takes too long to say.
+
+    {"id":10,"op":"watch","x":500,"y":300,"ignorePid":123}
+        Starts watching the text field at that point as it's typed into:
+        {"id":10,"caret":{"length","x","y","h","fx","fy","fw","fh"}} (see
+        'caret'), or "caret":null if there's nothing to watch there.
+
+    {"id":11,"op":"caret"}
+        The watched field now: "length" characters, the last one ending at
+        x (its right edge; -1 if that's not known), y (its middle), "h" tall,
+        and the field's bounds fx, fy, fw, fh: {"id":11,"caret":{...}} or null.
+
     {"id":7,"op":"screen","x":0,"y":0,"w":120,"h":120}
         A picture of what's on the screen in that rectangle, windows and all
         (for a bud on a button): {"id":7,"png":"<base64>"}
@@ -513,6 +529,184 @@ public static class JelleDesktop {
 }
 '@
 
+# The control under a point, from UI Automation (for a bud on a text field:
+# how big the field is). It's asked on a thread of its own with a time limit,
+# so an app that doesn't answer can't hold up the helper. (If UI Automation
+# can't be loaded, 'element' just answers null.)
+$script:automation = $false
+try {
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
+  $refs = @(
+    [System.Windows.Automation.AutomationElement].Assembly.Location,
+    [System.Windows.Automation.ControlType].Assembly.Location,
+    [System.Windows.Point].Assembly.Location
+  )
+  Add-Type -ReferencedAssemblies $refs -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Text;
+
+public class JelleElement {
+  public int x, y, w, h;  // its bounds
+  public string kind;     // "edit", "combo", "document" or "other"
+}
+
+public class JelleCaret {
+  public int length;          // how many characters the text field has
+  public int x, y, h;         // where its last character ends: its right edge, middle and height (x = -1: unknown)
+  public int fx, fy, fw, fh;  // the field's bounds
+}
+
+public static class JelleAutomation {
+  [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+
+  class Step { public AutomationElement El; public Rect Box; public ControlType Type; }
+
+  static AutomationElement watched;  // the text field being typed into (Watch)
+  static TextPattern watchedText;
+
+  /** The control at (x, y), or null (nothing there, it's process ignorePid's, or no answer within timeoutMs). */
+  public static JelleElement At(int x, int y, uint ignorePid, int timeoutMs) {
+    return Run(() => {
+      var path = PathAt(x, y, ignorePid);
+      if (path == null) return null;
+      var pick = path[FieldIn(path)];
+      var b = pick.Box;
+      if (b.IsEmpty || b.Width < 1 || b.Height < 1) return null;
+      var type = pick.Type;
+      return new JelleElement {
+        x = (int)Math.Round(b.X), y = (int)Math.Round(b.Y),
+        w = (int)Math.Round(b.Width), h = (int)Math.Round(b.Height),
+        kind = type == ControlType.Edit ? "edit" : type == ControlType.ComboBox ? "combo"
+             : type == ControlType.Document ? "document" : "other",
+      };
+    }, timeoutMs);
+  }
+
+  /** Starts watching the text field at (x, y) (or whatever's there) as it's typed into, and says how it is now (see Caret). */
+  public static JelleCaret Watch(int x, int y, uint ignorePid, int timeoutMs) {
+    return Run(() => {
+      watched = null;
+      watchedText = null;
+      var path = PathAt(x, y, ignorePid);
+      if (path == null) return null;
+      var el = path[FieldIn(path)].El;
+      object pattern;
+      if (el.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) watchedText = (TextPattern)pattern;
+      watched = el;
+      return CaretNow();
+    }, timeoutMs);
+  }
+
+  /** The watched text field now: how much text it has and where its last character is (null if none, or no answer within timeoutMs). */
+  public static JelleCaret Caret(int timeoutMs) {
+    return Run(CaretNow, timeoutMs);
+  }
+
+  static JelleCaret CaretNow() {
+    var el = watched;
+    if (el == null) return null;
+    var box = el.Current.BoundingRectangle;
+    var c = new JelleCaret {
+      x = -1,
+      fx = (int)Math.Round(box.X), fy = (int)Math.Round(box.Y),
+      fw = (int)Math.Round(box.Width), fh = (int)Math.Round(box.Height),
+    };
+    // How much text there is: its value says best (an empty field's text can
+    // be its placeholder, like "Search"). Where it ends: its text.
+    string v = null;
+    object value;
+    if (el.TryGetCurrentPattern(ValuePattern.Pattern, out value)) v = ((ValuePattern)value).Current.Value;
+    if (v != null) c.length = v.Length;
+    var text = watchedText;
+    if (text != null && (v == null || v.Length > 0)) {
+      var all = text.DocumentRange;
+      int n = all.GetText(4000).Length;
+      if (v == null) c.length = n;
+      if (n > 0) {
+        var last = all.Clone();
+        last.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, n - 1);
+        var rects = last.GetBoundingRectangles();
+        if (rects.Length > 0) {
+          var r = rects[rects.Length - 1];
+          c.x = (int)Math.Round(r.Right);
+          c.y = (int)Math.Round(r.Y + r.Height / 2);
+          c.h = (int)Math.Round(r.Height);
+        }
+      }
+    }
+    return c;
+  }
+
+  /** Does `work` on a thread of its own: its answer, or null if it fails or takes longer than timeoutMs. */
+  static T Run<T>(Func<T> work, int timeoutMs) where T : class {
+    T answer = null;
+    var worker = new Thread(() => {
+      try { answer = work(); } catch (Exception) { }
+    });
+    worker.IsBackground = true;
+    worker.Start();
+    return worker.Join(timeoutMs) ? answer : null;
+  }
+
+  /**
+   * The controls at (x, y), outermost first, or null. UI Automation's own
+   * FromPoint stops at see-through overlays that cover the screen (like
+   * NVIDIA's), so: the window a click there would really land in
+   * (WindowFromPoint skips those), then down through its controls, into the
+   * smallest one under the point each time (a level at a time, fetching
+   * what's needed of all the children at once).
+   */
+  static List<Step> PathAt(int x, int y, uint ignorePid) {
+    IntPtr hwnd = WindowFromPoint(new POINT { X = x, Y = y });
+    if (hwnd == IntPtr.Zero) return null;
+    var root = AutomationElement.FromHandle(hwnd);
+    if (root == null || (uint)root.Current.ProcessId == ignorePid) return null;
+
+    var cache = new CacheRequest();
+    cache.Add(AutomationElement.BoundingRectangleProperty);
+    cache.Add(AutomationElement.ControlTypeProperty);
+    var pt = new Point(x, y);
+    var path = new List<Step> { new Step { El = root, Box = root.Current.BoundingRectangle, Type = root.Current.ControlType } };
+    var el = root;
+    for (int depth = 0; depth < 40; depth++) {
+      AutomationElementCollection kids;
+      using (cache.Activate()) kids = el.FindAll(TreeScope.Children, Condition.TrueCondition);
+      Step best = null;
+      foreach (AutomationElement kid in kids) {
+        var r = (Rect)kid.GetCachedPropertyValue(AutomationElement.BoundingRectangleProperty);
+        if (r.IsEmpty || !r.Contains(pt)) continue;
+        if (best == null || r.Width * r.Height < best.Box.Width * best.Box.Height) {
+          best = new Step { El = kid, Box = r, Type = (ControlType)kid.GetCachedPropertyValue(AutomationElement.ControlTypeProperty) };
+        }
+      }
+      if (best == null) break;
+      el = best.El;
+      path.Add(best);
+    }
+    return path;
+  }
+
+  /** Which step of a PathAt is the text field it's in, if it's in one (the point may be on the text inside it), else the innermost. */
+  static int FieldIn(List<Step> path) {
+    for (int i = path.Count - 1; i >= 0 && i >= path.Count - 5; i--) {
+      var t = path[i].Type;
+      if (t == ControlType.Edit || t == ControlType.ComboBox) return i;
+    }
+    return path.Count - 1;
+  }
+}
+'@
+  $script:automation = $true
+} catch {
+  [Console]::Error.WriteLine("UI Automation isn't available: $($_.Exception.Message)")
+}
+
 [JelleDesktop]::Init()
 [Console]::Out.WriteLine('{"ready":true}')
 [Console]::Out.Flush()
@@ -544,6 +738,21 @@ while ($true) {
       }
       'active' {
         $out = @{ id = $id; window = [JelleDesktop]::Active([uint32]$req.ignorePid) }
+      }
+      'element' {
+        $element = $null
+        if ($script:automation) { $element = [JelleAutomation]::At([int]$req.x, [int]$req.y, [uint32]$req.ignorePid, 800) }
+        $out = @{ id = $id; element = $element }
+      }
+      'watch' {
+        $caret = $null
+        if ($script:automation) { $caret = [JelleAutomation]::Watch([int]$req.x, [int]$req.y, [uint32]$req.ignorePid, 800) }
+        $out = @{ id = $id; caret = $caret }
+      }
+      'caret' {
+        $caret = $null
+        if ($script:automation) { $caret = [JelleAutomation]::Caret(300) }
+        $out = @{ id = $id; caret = $caret }
       }
       'screen' {
         $png = [JelleDesktop]::Screen([int]$req.x, [int]$req.y, [int]$req.w, [int]$req.h)
