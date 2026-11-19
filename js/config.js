@@ -143,5 +143,19 @@
       shrink: 0.07,           // Jell-E gets this much smaller for each bud that's out...
       minBody: 0.78,          // ...but never smaller than this
     },
+
+    // Desktop pet: turning into a shape for a moment ("turn into a heart!"),
+    // drawn by Claude (js/sim/morph.js). In the pet's world units.
+    morph: {
+      size: 0.32,             // a shape has as much jelly as a circle this wide...
+      maxSize: 0.5,           // ...but is never wider or taller than this
+      height: 0.11,           // how high it puffs up, at most
+      margin: 0.05,           // room around the shape in its texture, for the gooey blend
+      stiffness: 110,         // changing shape is a spring...
+      damping: 12,            // ...lower = it overshoots more
+      wobbleStiffness: 190,   // it squashes and stretches when it gets there, and when poked...
+      wobbleDamping: 4.5,     // ...lower = it jiggles for longer
+      breathe: 0.012,         // gentle squash and stretch while it holds the shape
+    },
   };
 })(window.JellE = window.JellE || {});

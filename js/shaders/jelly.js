@@ -6,7 +6,8 @@
  * overlaps many neighbours, the result is a perfectly smooth, continuously
  * curved surface — important, because mirror-like highlights expose every
  * kink. The droplets are blended in with a polynomial smooth-min so they stay
- * connected by gooey strands.
+ * connected by gooey strands. As a desktop pet it can also turn into a shape
+ * for a moment (js/sim/morph.js): its field then blends over to the shape's.
  *
  * The camera looks straight down the z axis and the shape is symmetric around
  * z = 0, so a pixel is inside the creature exactly when the SDF at z = 0 is
@@ -54,6 +55,13 @@ uniform int       uDropCount;
 uniform vec4      uBounds;             // xy = min, zw = max (world units)
 uniform float     uZTop;               // highest the surface can reach
 
+// Turned into a shape for a moment (js/sim/morph.js): a texture of the shape,
+// with the distance to its outline (negative inside) and how puffed up it is.
+uniform sampler2D uMorphTex;
+uniform vec4      uMorph;              // xy = where its centre is, z = how far morphed (0 = Jell-E, 1 = the shape), w = puff height
+uniform vec4      uMorphMap;           // world position -> texture uv: uv = (p - uMorph.xy) * xy + zw
+uniform vec2      uMorphScale;         // x = texture distances -> world units, y = texels per side
+
 // A desktop pet's bud sitting on the desktop (js/sim/buds.js) shows the real
 // desktop through itself, from a picture of it the app takes.
 uniform sampler2D uBackdrop;
@@ -95,6 +103,42 @@ float bodySdf(vec3 p) {
   return -uBodyK * log(max(sum, 1e-30));
 }
 
+// A smooth (cubic B-spline) lookup in the shape's texture, made of four
+// bilinear ones. Plain bilinear lookups would crease the surface at every
+// texel, and the mirror-like highlights would show each crease.
+vec2 morphTexture(vec2 uv) {
+  float n = uMorphScale.y;
+  vec2 t = uv * n - 0.5;
+  vec2 i = floor(t);
+  vec2 f = t - i;
+  vec2 f2 = f * f;
+  vec2 f3 = f2 * f;
+  vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+  vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+  vec2 w3 = f3 / 6.0;
+  vec2 w2 = 1.0 - w0 - w1 - w3;
+  vec2 g0 = w0 + w1;
+  vec2 g1 = w2 + w3;
+  vec2 h0 = (i - 0.5 + w1 / g0) / n;
+  vec2 h1 = (i + 1.5 + w3 / g1) / n;
+  return g0.y * (g0.x * textureLod(uMorphTex, h0, 0.0).rg + g1.x * textureLod(uMorphTex, vec2(h1.x, h0.y), 0.0).rg)
+       + g1.y * (g0.x * textureLod(uMorphTex, vec2(h0.x, h1.y), 0.0).rg + g1.x * textureLod(uMorphTex, h1, 0.0).rg);
+}
+
+// The shape it's turning into: its outline, puffed up like a balloon.
+// (The puff reaches a little past the outline, so right at the outline the
+// side of the shape is a short wall, and the rim is round, not a thin edge.)
+float morphSdf(vec3 p) {
+  vec2 uv = (p.xy - uMorph.xy) * uMorphMap.xy + uMorphMap.zw;
+  float edge = 0.5 / uMorphScale.y;
+  vec2 q = clamp(uv, edge, 1.0 - edge);
+  vec2 s = morphTexture(q);
+  // (past the edge of the texture, add how far past it is)
+  float d = s.x * uMorphScale.x + length((uv - q) / uMorphMap.xy);
+  float h = uMorph.w * sqrt(max(s.y, 0.0));
+  return max(d, abs(p.z) - h);
+}
+
 float map(vec3 p) {
   p.z *= 1.08; // a touch flatter than round, like jelly resting on glass
 
@@ -106,6 +150,9 @@ float map(vec3 p) {
     vec4 L = uLobes[i];
     d = smin(d, length(p - vec3(L.xy, 0.0)) - L.z, L.w);
   }
+
+  // turned into a shape: blend over to it
+  if (uMorph.z > 0.0) d = mix(d, morphSdf(p), uMorph.z);
 
   for (int i = 0; i < MAX_DROPS; i++) {
     if (i >= uDropCount) break;

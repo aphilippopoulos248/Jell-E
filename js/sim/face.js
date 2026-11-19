@@ -10,6 +10,9 @@
  *   busy         (desktop pet, a piece of it is out doing a task: js/sim/buds.js)
  *                eyes narrowed, concentrating, watching the piece; no giggles
  *                or peeking. It cheers when the piece comes home.
+ *   morphed      (desktop pet, turned into a shape: js/sim/morph.js) it cheers
+ *                as it changes, and the face moves to where the shape has
+ *                room for it, shrinking if it has to
  *
  * Looking
  *   The face looks the way the blob is travelling: it slides that way and the
@@ -80,7 +83,11 @@
     update(dt, cr, pointerX, pointerY, focus = null) {
       const c = this.cfg;
       this.time += dt;
-      this.scale = this.baseScale * cr.size;
+      // Turned into a shape (js/sim/morph.js): the face moves to where the
+      // shape has room for it, and shrinks if it has to.
+      const morph = cr.morph && cr.morph.faceMix > 0 ? cr.morph : null;
+      const toShape = morph ? morph.faceMix : 0;
+      this.scale = this.baseScale * cr.size * (morph ? 1 + (morph.faceScale - 1) * toShape : 1);
       const busy = !!focus;
 
       // ---- where is the blob and how fast is it going?
@@ -252,6 +259,12 @@
             cr.contains(gx + shiftX, gy + mouthY, margin)) break;
         gx = cx + (gx - cx) * 0.75;
         gy = cy + (gy - cy) * 0.75;
+      }
+      if (morph) {
+        const mx = morph.faceX + this.lookX * 0.5 * c.lookShift * s;
+        const my = morph.faceY + (this.lookY * 0.5 * c.lookShift + 0.05 * this.bounce) * s;
+        gx += (mx - gx) * toShape;
+        gy += (my - gy) * toShape;
       }
       if (!this.ready) {
         this.x = gx;

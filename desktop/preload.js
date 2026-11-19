@@ -61,4 +61,15 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
    * { active: false } it's done.
    */
   onAgent: (listener) => ipcRenderer.on('jelle:agent', (_event, state) => listener(state)),
+
+  // ---- changing shape (desktop/morph.js) ----
+
+  /**
+   * Claude drew a shape for Jell-E to turn into for a moment:
+   * { id, paths, holes, face, seconds } (see desktop/morph.js). Answer with morphDone.
+   */
+  onMorph: (listener) => ipcRenderer.on('jelle:morph', (_event, request) => listener(request)),
+
+  /** Whether that worked: { ok: true }, or { ok: false, error } saying what's wrong with the drawing. */
+  morphDone: (id, answer) => ipcRenderer.send('jelle:morph-done', { ...answer, id }),
 });

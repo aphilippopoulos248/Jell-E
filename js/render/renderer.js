@@ -58,6 +58,9 @@
       this.shrinkTimer = 0;    // pet: how long the canvas has been bigger than it needs to be
       this.backdropTex = null; // pet bud: a picture of the desktop under it (see _backdrop)...
       this.backdropImage = null; // ...made from this image
+      this.morphTex = null;    // pet: a shape it's turned into (see _morphTexture)...
+      this.morphShape = null;  // ...made from this shape
+      this.morphBounds = [0, 0, 0, 0];
 
       const gl = canvas.getContext('webgl2', {
         alpha: pet,
@@ -342,6 +345,17 @@
         maxY = Math.max(maxY, face.y + 1.9 * face.scale);
       }
 
+      let zTop = maxR + blend * 0.25 + 0.02; // the gooey blends bulge a little past the radii
+
+      // a shape it's turned into (js/sim/morph.js)
+      const morph = creature.morph;
+      if (morph && morph.mix > 0) {
+        const b = morph.bounds(this.morphBounds);
+        minX = Math.min(minX, b[0]); maxX = Math.max(maxX, b[2]);
+        minY = Math.min(minY, b[1]); maxY = Math.max(maxY, b[3]);
+        zTop = Math.max(zTop, morph.height + 0.02);
+      }
+
       const margin = 0.12; // room for the glow and the drop shadow
       return {
         bodyCount,
@@ -349,8 +363,25 @@
         lobeCount,
         dropCount,
         bounds: [minX - margin, minY - margin, maxX + margin, maxY + margin],
-        zTop: maxR + blend * 0.25 + 0.02, // the gooey blends bulge a little past the radii
+        zTop,
       };
+    }
+
+    /** Pet: the texture for a shape it's turned into (from js/sim/morph.js), bound to texture unit 2. */
+    _morphTexture(shape) {
+      const gl = this.gl;
+      gl.activeTexture(gl.TEXTURE2);
+      if (!this.morphTex) this.morphTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.morphTex);
+      if (this.morphShape !== shape) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, shape.grid, shape.grid, 0, gl.RG, gl.FLOAT, shape.data);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        this.morphShape = shape;
+      }
+      gl.activeTexture(gl.TEXTURE0);
     }
 
     /**
@@ -494,6 +525,17 @@
       } else {
         gl.uniform1i(U.uBackdrop, 0); // (unused; just not an empty texture unit)
         gl.uniform2f(U.uBackdropMix, 0, 0);
+      }
+      const morph = creature.morph;
+      if (morph && morph.mix > 0) {
+        this._morphTexture(morph.shape);
+        gl.uniform1i(U.uMorphTex, 2);
+        gl.uniform4f(U.uMorph, morph.x, morph.y, morph.mix, morph.height);
+        gl.uniform4fv(U.uMorphMap, morph.map);
+        gl.uniform2f(U.uMorphScale, morph.scale, morph.shape.grid);
+      } else {
+        gl.uniform1i(U.uMorphTex, 0); // (unused, as above)
+        gl.uniform4f(U.uMorph, 0, 0, 0, 0);
       }
       this._bindTexture(0, bg.tex);
       this._draw(scene, P.jelly);

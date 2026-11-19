@@ -60,6 +60,10 @@
     pack: (out) => droplets.pack(out, buds.packNear(out, 0, BUD_SLOTS), J.shaders.MAX_DROPS),
   };
 
+  // Desktop pet: turning into a shape for a moment (js/sim/morph.js).
+  const morph = pet ? new J.Morph(cfg.morph, cfg.face.scale * cfg.creature.thickness) : null;
+  creature.morph = morph;
+
   window.addEventListener('resize', () => {
     renderer.resize();
     if (budViews) budViews.resize();
@@ -145,6 +149,7 @@
     for (const L of creature.lobes) if (Math.hypot(L.vx, L.vy) > 0.05) return true;
     for (let i = 0; i < droplets.max; i++) if (droplets.alive[i]) return true;
     if (buds.busy() || Math.abs(creature.size - creature.sizeTarget) > 1e-3) return true;
+    if (morph.busy()) return true;
     return false;
   }
 
@@ -260,6 +265,29 @@
     };
   }
 
+  // ---- changing shape (desktop pet; see desktop/morph.js) -----------------
+
+  // Asked to turn into something, Claude draws it and Jell-E squishes into
+  // that shape for a few seconds, then wobbles back (js/sim/morph.js).
+  if (pet) {
+    desktop.onMorph((request) => {
+      let answer;
+      try {
+        morph.start(morph.make(request), request.seconds);
+        answer = { ok: true };
+      } catch (err) {
+        answer = { ok: false, error: err.message };
+      }
+      desktop.morphDone(request.id, answer);
+    });
+    morph.onShape = () => {
+      face.cheer();
+      creature.poke(0.3);
+      droplets.splash(creature, 5);
+    };
+    morph.onBlob = () => creature.poke(0.45);
+  }
+
   /**
    * An icon's centre and width in CSS pixels -> world units, with its
    * picture of the desktop around it (loaded as an image) if there is one.
@@ -329,6 +357,7 @@
 
     const [tx, ty] = pet ? petTarget(time) : target(time);
     creature.update(dt, tx, ty);
+    if (morph) morph.update(dt, creature);
     if (buds) {
       buds.update(dt, creature, pointer); // (the hand rides on the cursor)
       creature.sizeTarget = buds.bodySize(); // (a little smaller for each bud that's out)

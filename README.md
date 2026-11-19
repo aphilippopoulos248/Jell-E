@@ -86,6 +86,30 @@ Jell-E can chat. It thinks with Claude, through the
   default; `claude-haiku-5-5` is cheaper and quicker). Each message costs a
   little API usage.
 
+### Changing shape
+
+Ask Jell-E to turn into something, like "turn into a heart" or "morph into a
+cat", and it squishes into that shape for a few seconds, then wobbles back
+into a blob.
+
+- There are no built-in shapes: Claude draws every one, so Jell-E can turn
+  into anything you can name. It's a silhouette, so things you can recognise
+  from their outline work best.
+- The face moves to wherever the shape has room for it. The shape follows
+  you around like Jell-E does, and jiggles when you click it.
+- It doesn't need Windows-MCP, just the API key. Each change of shape costs a
+  little more than a chat message, since Claude writes out the outline.
+
+How it works: Claude calls the Morph tool (`desktop/morph.js`) with the shape
+drawn as SVG path data. The page (`js/sim/morph.js`) fills it in on a hidden
+canvas and turns it into a small texture: how far each point is from the
+outline (an exact distance transform), and how high the shape puffs up there.
+That comes from inflating it like a balloon (solving Poisson's equation inside
+it), so it's smooth everywhere, with no creases for the highlights to show,
+and thin parts stay low. The shader blends Jell-E's own distance field over to
+the shape's, so it changes shape like a liquid, with a springy overshoot and
+some squash and stretch.
+
 ### Asking Jell-E to use the computer
 
 Jell-E can use your computer for you (Windows only): open apps, and click,
@@ -180,6 +204,7 @@ Jell-E/
 │   ├── chat.js             Jell-E's voice: talks to Claude, streams the replies, runs its tool calls
 │   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, the hand, stopping
 │   ├── windows-mcp.js      runs Windows-MCP (with uv) and talks to it as an MCP client
+│   ├── morph.js            the Morph tool: Claude draws a shape for Jell-E to turn into
 │   ├── tasks.js            sends a bud to an app's desktop icon when Jell-E opens it
 │   ├── desktop-helper.js   runs desktop-helper.ps1 and talks to it
 │   ├── desktop-helper.ps1  desktop icons and windows: where they are, pictures of the desktop, opening apps via Explorer
@@ -196,7 +221,8 @@ Jell-E/
     │   ├── creature.js     soft-body physics of the blob (spring head, Verlet body, lobes)
     │   ├── face.js         where the face sits, where it looks, and its expressions
     │   ├── droplets.js     splash droplets (emit, cohesion, evaporation)
-    │   └── buds.js         desktop pet: the pieces Jell-E splits off to do tasks
+    │   ├── buds.js         desktop pet: the pieces Jell-E splits off to do tasks
+    │   └── morph.js        desktop pet: turning into a shape (outline → distance field + balloon-like puff)
     ├── render/
     │   ├── renderer.js     render passes: background → jelly → bloom → screen
     │   └── bud-views.js    desktop pet: a small canvas for each bud that's away from Jell-E
@@ -338,3 +364,6 @@ Everything lives in `js/config.js`. Some fun ones:
 | `buds.flyTime` / `buds.hop` | desktop pet: how long a bud's flight takes / how high it arcs |
 | `buds.minWork` | desktop pet: the least time a bud sits on an icon, so you see it |
 | `buds.shrink` | desktop pet: how much smaller Jell-E gets for each bud that's out |
+| `morph.size` / `morph.maxSize` | desktop pet: how big the shapes it turns into are |
+| `morph.height` | desktop pet: how puffed up those shapes get |
+| `morph.damping` / `morph.wobbleDamping` | desktop pet: lower = more boing as it changes shape / more jiggle once it has |

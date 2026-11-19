@@ -68,6 +68,7 @@
       this.jiggle = 0;
       this.size = 1;           // 1 = whole; smaller while pieces of it are out (js/sim/buds.js)...
       this.sizeTarget = 1;     // ...and this is what it's heading for
+      this.morph = null;       // desktop pet: turning into a shape for a moment (js/sim/morph.js)
       this.time = 0;
       this.accumulator = 0;
       this.rest = cfg.restLength / (n - 1);
@@ -112,6 +113,7 @@
         L.vx += Math.cos(a) * 0.7 * strength;
         L.vy += Math.sin(a) * 0.7 * strength;
       }
+      if (this.morph) this.morph.poke(strength); // (a shape it's turned into jiggles too)
     }
 
     update(dt, targetX, targetY) {
@@ -276,9 +278,15 @@
       }
     }
 
-    /** Bounding box of the blob's silhouette (core spheres + lobes, no droplets): [x0, y0, x1, y1]. */
+    /**
+     * Bounding box of the blob's silhouette (core spheres + lobes, no
+     * droplets, and any shape it's turning into): [x0, y0, x1, y1].
+     */
     silhouetteBounds(out = [0, 0, 0, 0]) {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      if (this.morph && this.morph.mix > 0.02) {
+        [x0, y0, x1, y1] = this.morph.bounds(out);
+      }
       for (let i = 0; i < this.count; i++) {
         const r = this.radius[i];
         x0 = Math.min(x0, this.x[i] - r);
@@ -299,8 +307,12 @@
       return out;
     }
 
-    /** Is (px, py) at least `margin` inside the blob's silhouette (core spheres + lobes)? */
+    /**
+     * Is (px, py) at least `margin` inside the blob's silhouette (core
+     * spheres + lobes; or the shape it's turned into, while it's that)?
+     */
     contains(px, py, margin = 0) {
+      if (this.morph && this.morph.solid) return this.morph.contains(px, py, margin);
       for (let i = 0; i < this.count; i++) {
         const r = this.radius[i] - margin;
         const dx = px - this.x[i], dy = py - this.y[i];

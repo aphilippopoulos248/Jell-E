@@ -25,6 +25,9 @@
  * when it opens one (desktop/tasks.js, and js/sim/buds.js on the page).
  * Alt+Shift+J (or the tray menu) stops it.
  *
+ * Changing shape: asked to turn into something, Claude draws it and Jell-E
+ * squishes into that shape for a moment (desktop/morph.js, js/sim/morph.js).
+ *
  * Turning it on and off: `--jelle=on` (the default), `--jelle=off` or
  * `--jelle=toggle` (what the `jelle` command, desktop/cli.js, passes). Only one
  * Jell-E runs at a time: launching another hands the command to the running
@@ -85,11 +88,16 @@ function start() {
   const { Tasks } = require('./tasks');
   const { WindowsMcp } = require('./windows-mcp');
   const { Hands } = require('./hands');
+  const { MORPH_TOOL, Morpher } = require('./morph');
   helper = new DesktopHelper();
   hands = new Hands(new WindowsMcp(), new Tasks(helper, win), () => [win, promptWin]);
+  const morpher = new Morpher(() => win);
   chat = new Chat((event) => win.webContents.send('jelle:speech', event), {
-    tools: () => hands.tools(),
-    runTool: (name, input, signal) => hands.run(name, input, signal),
+    // Changing shape is Jell-E's own trick; everything else is Windows-MCP.
+    tools: async () => [MORPH_TOOL, ...(await hands.tools())],
+    runTool: (name, input, signal) => (name === MORPH_TOOL.name
+      ? morpher.run(input)
+      : hands.run(name, input, signal)),
     problem: () => hands.problem,
     onTurnEnd: () => {
       hands.end();
