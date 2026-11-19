@@ -50,11 +50,12 @@ function speakable(text) {
 class Voice {
   /**
    * `win` is the pet's window; `key`, `voice`, `model` and `pitch` (semitones
-   * higher than the voice really is) are the settings.
+   * higher than the voice really is) are the settings, and `on` whether it
+   * starts out speaking (JELLE_SPEAK).
    * `told(text)` gets what's wrong with the voice, in Jell-E's words, when
    * something is; `changed()` is called when the voice turns on or off.
    */
-  constructor(win, { key, voice, model, pitch = 0 }, { told = () => {}, changed = () => {} } = {}) {
+  constructor(win, { key, voice, model, pitch = 0, on = true }, { told = () => {}, changed = () => {} } = {}) {
     this.win = win;
     this.key = key;
     this.voice = voice;
@@ -62,7 +63,7 @@ class Voice {
     this.rate = 2 ** (clamp(pitch, ...PITCH) / 12); // how much faster the page plays it (1: as it comes)
     this.told = told;
     this.changed = changed;
-    this.on = true;       // (the tray menu turns it off and on)
+    this.on = !!on;       // (`jelle voice on/off` and the tray menu turn it off and on)
     this.broken = false;  // ElevenLabs said no for good: quiet until restarted
     this.pending = '';    // the sentence that's still being written
     this.said = '';       // the end of what it has said so far in this reply
@@ -81,7 +82,7 @@ class Voice {
     return this.available && this.on;
   }
 
-  /** Turns the voice on or off (the tray menu). */
+  /** Turns the voice on or off (the tray menu, `jelle voice on/off`). Off, nothing goes to ElevenLabs. */
   set(on) {
     this.on = !!on;
     if (!this.on) this.hush();

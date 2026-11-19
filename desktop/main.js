@@ -43,6 +43,10 @@
  * `--jelle=toggle` (what the `jelle` command, desktop/cli.js, passes). Only one
  * Jell-E runs at a time: launching another hands the command to the running
  * one and exits. The outcome is printed as one line, which the command shows.
+ * `--jelle=sub` and `--jelle=api` switch what it thinks with (your Claude
+ * subscription or the API key: desktop/settings.js), and `--jelle=voice-on`
+ * and `--jelle=voice-off` whether it speaks (ElevenLabs): saved for next
+ * time, and the running Jell-E switches too (they don't start one).
  */
 'use strict';
 
@@ -50,6 +54,7 @@ const { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, screen 
 const path = require('path');
 const { trayIcon } = require('./icon');
 const { Screens } = require('./screens');
+const settings = require('./settings');
 const { clamp, sendTo } = require('./util');
 
 const CHAT_HOTKEY = 'Alt+J';                 // opens the chat box from anywhere
@@ -74,9 +79,43 @@ const command = arg ? arg.slice('--jelle='.length) : 'on';
 process.stdout.on('error', () => {});
 const report = (message) => process.stdout.write(message + '\n');
 
+// Commands that change a setting (`jelle sub`, `jelle voice off`, ...): saved
+// here (.env), for next time, and the running Jell-E, if there is one,
+// switches straight away (`apply`). `does` says what it does now, after "Jell-E".
+const SWITCHES = {
+  sub: {
+    save: () => settings.setAuth('subscription'),
+    apply: () => settings.setAuth('subscription', { save: false }),
+    does: 'thinks with your Claude subscription (through Claude Code)',
+  },
+  api: {
+    save: () => settings.setAuth('api'),
+    apply: () => settings.setAuth('api', { save: false }),
+    does: 'thinks with the API key',
+  },
+  'voice-on': {
+    save: () => settings.setSpeak(true),
+    apply: () => { settings.setSpeak(true, { save: false }); if (voice) voice.set(true); },
+    does: settings.voice.key
+      ? 'says its replies out loud (ElevenLabs)'
+      : "would say its replies out loud, but there's no ElevenLabs key (ELEVENLABS_API_KEY in .env)",
+  },
+  'voice-off': {
+    save: () => settings.setSpeak(false),
+    apply: () => { settings.setSpeak(false, { save: false }); if (voice) voice.set(false); },
+    does: 'keeps quiet (nothing goes to ElevenLabs)',
+  },
+};
+const change = SWITCHES[command];
+if (change) change.save();
+
 if (!app.requestSingleInstanceLock({ command })) {
   // Already running: that one does what was asked (see 'second-instance').
-  report(command === 'on' ? 'Jell-E is on.' : 'Jell-E is off.');
+  if (change) report(`Jell-E now ${change.does}.`);
+  else report(command === 'on' ? 'Jell-E is on.' : 'Jell-E is off.');
+  app.quit();
+} else if (change) {
+  report(`Jell-E is off; when it starts, it ${change.does}.`);
   app.quit();
 } else if (command === 'off') {
   report('Jell-E is already off.');
@@ -84,8 +123,14 @@ if (!app.requestSingleInstanceLock({ command })) {
 } else {
   app.on('second-instance', (_event, _argv, _cwd, data) => {
     const asked = (data && data.command) || 'on';
-    if (asked === 'on') show();
-    else app.quit(); // off, or toggle while it's on
+    if (SWITCHES[asked]) {
+      SWITCHES[asked].apply(); // (the new one saved it)
+      updateTrayMenu();
+    } else if (asked === 'on') {
+      show();
+    } else {
+      app.quit(); // off, or toggle while it's on
+    }
   });
   report('Jell-E is on.');
   app.whenReady().then(start);
@@ -103,7 +148,6 @@ function start() {
   const { Hands } = require('./hands');
   const { Morpher } = require('./morph');
   const { Mouse } = require('./mouse');
-  const settings = require('./settings');
   const { Tasks } = require('./tasks');
   const { Touch } = require('./touch');
   const { Voice } = require('./voice');
@@ -142,7 +186,7 @@ function start() {
     sendTo(win, 'jelle:speech', { type: 'text', text: voiceNotes.splice(0).map((note) => `\n(${note})`).join('') });
     sendTo(win, 'jelle:speech', { type: 'done' });
   };
-  voice = new Voice(win, settings.voice, {
+  voice = new Voice(win, { ...settings.voice, on: settings.speak }, {
     told: (note) => {
       voiceNotes.push(note);
       if (!chat.turn) showVoiceNotes(); // (or once the reply is over: onTurnEnd)
@@ -348,7 +392,11 @@ function updateTrayMenu() {
     { label: 'Talk to Jell-E', accelerator: CHAT_HOTKEY, registerAccelerator: false, click: openChat },
     { label: 'Follow the cursor', type: 'checkbox', checked: !!(go && go.following), enabled: !!go, click: () => go.setFollowing(!go.following) },
     { label: 'Let Jell-E use my mouse', type: 'checkbox', checked: !!(mouse && mouse.allowed), enabled: !!mouse, click: () => mouse.set(!mouse.allowed) },
-    { label: "Jell-E's voice", type: 'checkbox', checked: !!(voice && voice.speaking), enabled: !!(voice && voice.available), click: () => voice.set(!voice.on) },
+    { label: "Jell-E's voice", type: 'checkbox', checked: !!(voice && voice.speaking), enabled: !!(voice && voice.available), click: () => { voice.set(!voice.on); settings.setSpeak(voice.on); } },
+    {
+      label: 'Use my Claude subscription', type: 'checkbox', checked: settings.auth === 'subscription',
+      click: () => { settings.setAuth(settings.auth === 'subscription' ? 'api' : 'subscription'); updateTrayMenu(); },
+    },
     { label: 'Stop what Jell-E is doing', accelerator: STOP_HOTKEY, registerAccelerator: false, click: stopWorking, enabled: !!(chat && chat.turn) },
     { label: win.isVisible() ? 'Hide Jell-E' : 'Show Jell-E', click: toggle },
     { type: 'separator' },

@@ -7,6 +7,11 @@
  *                       where the SDK looks for it (desktop/chat.js). Empty:
  *                       the SDK looks for other credentials, such as an
  *                       `ant auth login` profile.
+ *   JELLE_AUTH          "subscription": Jell-E thinks with your Claude
+ *                       subscription, through Claude Code, instead of the API
+ *                       key (desktop/claude-code.js). `jelle sub` and
+ *                       `jelle api` (or the tray menu) switch it, and save it
+ *                       here.
  *   JELLE_MODEL         which Claude model Jell-E thinks with
  *   JELLE_TOOLS         which Windows-MCP tools Jell-E may use
  *                       (desktop/windows-mcp.js)
@@ -16,6 +21,9 @@
  *                       replies out loud (desktop/voice.js)
  *   JELLE_VOICE         which ElevenLabs voice it speaks with (a voice ID)
  *   JELLE_VOICE_MODEL   which ElevenLabs model does the speaking
+ *   JELLE_SPEAK         "off": Jell-E keeps quiet (no ElevenLabs) even with a
+ *                       key. `jelle voice on` / `jelle voice off` (or the
+ *                       tray menu) switch it, and save it here.
  *   JELLE_VOICE_PITCH   how many notes higher (or lower) than the voice
  *                       really is Jell-E speaks
  *
@@ -24,10 +32,13 @@
  */
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 
+const ENV_FILE = path.join(__dirname, '..', '.env');
+
 try {
-  process.loadEnvFile(path.join(__dirname, '..', '.env'));
+  process.loadEnvFile(ENV_FILE);
 } catch {
   // No .env file: the key may be set some other way.
 }
@@ -37,7 +48,36 @@ if (!process.env.ANTHROPIC_API_KEY?.trim()) delete process.env.ANTHROPIC_API_KEY
 const voice = process.env.JELLE_VOICE?.trim();
 const pitch = process.env.JELLE_VOICE_PITCH?.trim();
 
-module.exports = {
+const settings = {
+  /**
+   * What Jell-E thinks with: 'api' (the API key) or 'subscription' (your
+   * Claude subscription, through Claude Code). It can change while Jell-E
+   * runs: setAuth().
+   */
+  auth: /^sub/i.test(process.env.JELLE_AUTH?.trim() || '') ? 'subscription' : 'api',
+
+  /**
+   * Switches what Jell-E thinks with (from its next message on) and saves it
+   * in .env (JELLE_AUTH), unless `save` is false.
+   */
+  setAuth(auth, { save = true } = {}) {
+    settings.auth = auth === 'subscription' ? 'subscription' : 'api';
+    if (save) saveSetting('JELLE_AUTH', settings.auth);
+  },
+
+  /** Does Jell-E say its replies out loud (when it has an ElevenLabs key)? It can change while Jell-E runs: setSpeak(). */
+  speak: !/^(off|no|false|0)$/i.test(process.env.JELLE_SPEAK?.trim() || ''),
+
+  /**
+   * Turns speaking out loud on or off (desktop/voice.js does the turning;
+   * this is the setting) and saves it in .env (JELLE_SPEAK), unless `save`
+   * is false.
+   */
+  setSpeak(on, { save = true } = {}) {
+    settings.speak = !!on;
+    if (save) saveSetting('JELLE_SPEAK', settings.speak ? 'on' : 'off');
+  },
+
   /** Which Claude model Jell-E thinks with. */
   model: process.env.JELLE_MODEL?.trim() || 'claude-opus-5-5',
 
@@ -61,3 +101,20 @@ module.exports = {
     pitch: pitch ? Number(pitch) || 0 : voice ? 0 : 4,
   },
 };
+
+/** Sets `name` to `value` in .env: its line, if it has one, or a new one at the end. */
+function saveSetting(name, value) {
+  let text = '';
+  try {
+    text = fs.readFileSync(ENV_FILE, 'utf8');
+  } catch {
+    // (no .env yet: this starts one)
+  }
+  const line = new RegExp(`^[ \\t]*${name}[ \\t]*=.*$`, 'm');
+  text = line.test(text)
+    ? text.replace(line, `${name}=${value}`)
+    : `${text}${text && !text.endsWith('\n') ? '\n' : ''}${name}=${value}\n`;
+  fs.writeFileSync(ENV_FILE, text);
+}
+
+module.exports = settings;

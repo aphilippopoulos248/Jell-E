@@ -22,6 +22,11 @@
  * And it can change shape (desktop/morph.js): Claude draws a silhouette and
  * Jell-E turns into it for a moment.
  *
+ * With JELLE_AUTH set to "subscription" (desktop/settings.js; `jelle sub`
+ * and `jelle api` switch it), each reply is a turn of Claude Code on your
+ * Claude subscription instead of an API request (desktop/claude-code.js),
+ * with the same tools: cheaper for trying things out.
+ *
  * Jell-E remembers the conversation until it has been quiet for a while or
  * gets long, then starts afresh. The history is only ever appended to: with
  * current models, editing earlier turns invalidates the reasoning saved in
@@ -30,7 +35,9 @@
 'use strict';
 
 const Anthropic = require('@anthropic-ai/sdk');
-const { model: MODEL } = require('./settings'); // (also reads .env, where the API key is)
+const { ClaudeCode } = require('./claude-code');
+const settings = require('./settings'); // (also reads .env, where the API key is)
+const MODEL = settings.model;
 
 // Models that can pass a request their safety checks decline on to another
 // model (the API's server-side fallbacks) instead of just stopping.
@@ -89,7 +96,10 @@ class Chat {
     this.problem = problem;
     this.onTurnEnd = onTurnEnd;
     this.client = null;
-    this.messages = [];
+    this.claudeCode = null; // (with the subscription)
+    this.auth = null;       // what the conversation so far was had with: 'api' or 'subscription'
+    this.messages = [];     // the conversation, with the API
+    this.session = null;    // ...or Claude Code's, with the subscription
     this.lastAt = 0;
     this.turn = null; // the reply in progress: { aborted, stream, controller }
   }
@@ -101,21 +111,28 @@ class Chat {
 
     // Superseded. Its question stays in the history (the next one follows it).
     if (this.turn) this._abort(this.turn);
-    if (Date.now() - this.lastAt > FORGET_AFTER || this.messages.length >= MAX_MESSAGES) {
+    const auth = settings.auth;
+    if (Date.now() - this.lastAt > FORGET_AFTER || this.messages.length >= MAX_MESSAGES || auth !== this.auth) {
       this.messages = [];
+      this.session = null;
+      this.auth = auth;
     }
     this.lastAt = Date.now();
     const question = { role: 'user', content: text };
-    this.messages.push(question);
+    if (auth === 'api') this.messages.push(question);
     const turn = (this.turn = { aborted: false, stream: null, controller: new AbortController() });
     this.onEvent({ type: 'thinking' });
 
     let spoke = false; // has any of the reply been shown yet?
     try {
-      if (!this.client) this.client = new Anthropic();
       const tools = await this.tools();
       if (turn.aborted) return;
       const problem = this.problem(); // (there may be other tools, like Morph, even then)
+      if (auth === 'subscription') {
+        await this._sayWithClaudeCode(text, turn, tools, problem);
+        return;
+      }
+      if (!this.client) this.client = new Anthropic();
       const betas = [
         ...(CAN_FALL_BACK.has(MODEL) ? ['server-side-fallback-2026-07-01'] : []),
         ...(tools.length ? ['context-management-2025-06-27'] : []),
@@ -124,9 +141,7 @@ class Chat {
         const stream = this.client.beta.messages.stream({
           model: MODEL,
           max_tokens: 16000,
-          system: problem
-            ? [{ type: 'text', text: SYSTEM }, { type: 'text', text: `Right now you can't use the computer: ${problem} If they ask you to, tell them that.` }]
-            : SYSTEM,
+          system: problem ? [{ type: 'text', text: SYSTEM }, { type: 'text', text: cantUse(problem) }] : SYSTEM,
           messages: [...this.messages],
           ...(tools.length && { tools, context_management: CONTEXT_EDITING }),
           output_config: { effort: 'medium' }, // enough to work through a job on screen; chat stays quick
@@ -181,6 +196,7 @@ class Chat {
     } catch (err) {
       if (turn.aborted) return; // we aborted it (a newer message, or stop())
       this._forget(question);
+      if (err.lostSession) this.session = null;
       console.error('Jell-E chat:', err);
       this.onEvent({ type: 'error', text: explain(err) });
     } finally {
@@ -189,6 +205,47 @@ class Chat {
         this.onTurnEnd();
       }
     }
+  }
+
+  /**
+   * One reply as a turn of Claude Code, on the user's Claude subscription
+   * (desktop/claude-code.js): the same tools and the same events as with the
+   * API, and the conversation carries on in Claude Code's session.
+   */
+  async _sayWithClaudeCode(text, turn, tools, problem) {
+    if (!this.claudeCode) this.claudeCode = new ClaudeCode();
+    let spoke = false;  // has any of the reply been shown yet?
+    let first = true;   // the first bit of this message?
+    let paused = false; // has this message said it's off to do something?
+    const { sessionId, tooManySteps } = await this.claudeCode.turn({
+      text,
+      sessionId: this.session,
+      model: MODEL,
+      system: SYSTEM,
+      extra: problem && cantUse(problem),
+      maxTurns: MAX_STEPS,
+      tools,
+      runTools: this.runTools,
+      signal: turn.controller.signal,
+      onSession: (id) => { if (!turn.aborted) this.session = id; }, // (even if this reply is stopped later)
+      onMessage: () => { first = true; paused = false; },
+      onText: (delta) => {
+        if (turn.aborted) return;
+        if (first && spoke) delta = '\n' + delta.replace(/^\s+/, ''); // (as with the API)
+        first = false;
+        spoke = true;
+        this.onEvent({ type: 'text', text: delta });
+      },
+      onTool: () => {
+        if (turn.aborted || paused) return;
+        paused = true;
+        this.onEvent({ type: 'pause' });
+      },
+    });
+    if (turn.aborted) return;
+    this.session = sessionId;
+    if (tooManySteps) this.onEvent({ type: 'text', text: '\n(That was a lot of steps, so I stopped there.)' });
+    this.onEvent({ type: 'done' });
   }
 
   /** Stops what Jell-E is doing (Alt+Shift+J, or the tray menu). */
@@ -237,10 +294,16 @@ class Chat {
   }
 }
 
+/** What to tell Claude when Jell-E can't use the computer right now (`problem` says why). */
+function cantUse(problem) {
+  return `Right now you can't use the computer: ${problem} If they ask you to, tell them that.`;
+}
+
 /** What went wrong, in Jell-E's words. */
 function explain(err) {
+  if (err.jelle) return err.jelle; // (Claude Code: desktop/claude-code.js)
   if (err instanceof Anthropic.AuthenticationError) {
-    return "My API key didn't work. Check ANTHROPIC_API_KEY in the .env file, then restart me.";
+    return "My API key didn't work. Check ANTHROPIC_API_KEY in the .env file, then restart me (or use your Claude subscription: jelle sub).";
   }
   if (err instanceof Anthropic.PermissionDeniedError) {
     return "That API key isn't allowed to use this model. Check the key or JELLE_MODEL in .env.";
@@ -259,7 +322,7 @@ function explain(err) {
   }
   if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
     // (the SDK found no credentials anywhere)
-    return 'I need an API key to talk! Put yours in the .env file (ANTHROPIC_API_KEY), then restart me.';
+    return 'I need an API key to talk! Put yours in the .env file (ANTHROPIC_API_KEY), then restart me. (Or use your Claude subscription: jelle sub.)';
   }
   return `Something went wrong: ${err.message}`;
 }

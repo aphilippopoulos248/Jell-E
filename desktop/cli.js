@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /*
- * The `jelle` command: turns the desktop pet on and off from any terminal.
+ * The `jelle` command: turns the desktop pet on and off from any terminal,
+ * and switches a few of its settings. `jelle help` lists them (HELP below,
+ * and README.md).
  *
- *   jelle        on if it's off, off if it's on
- *   jelle on     start Jell-E (or bring it back if it's hidden)
- *   jelle off    quit Jell-E
+ * The settings it switches (sub/api, voice on/off) are saved in .env and
+ * switch a running Jell-E straight away; they don't start one.
  *
  * Set it up once with `npm link` in the project folder (see README.md).
  *
@@ -19,11 +20,35 @@ const { spawn } = require('child_process');
 const path = require('path');
 const electron = require('electron'); // (from plain Node, this is the path to the Electron app)
 
-const COMMANDS = { on: 'on', off: 'off', toggle: 'toggle', '': 'toggle' };
-const asked = (process.argv[2] || '').toLowerCase();
-const command = COMMANDS[asked];
+const HELP = `usage: jelle [command]
+
+  jelle              turn Jell-E on, or off if it's already on
+  jelle on           start Jell-E (or show it, if it's hidden)
+  jelle off          quit Jell-E
+
+  jelle sub          think with your Claude subscription (through Claude Code)
+  jelle api          think with the API key (ANTHROPIC_API_KEY in .env)
+  jelle voice on     say replies out loud (ElevenLabs)
+  jelle voice off    keep quiet: nothing goes to ElevenLabs
+
+  jelle help         show this
+
+sub, api and voice are saved in .env and switch a running Jell-E straight away.`;
+
+// What was typed (`voice on` is two words) -> the app's --jelle= command.
+const COMMANDS = {
+  '': 'toggle', toggle: 'toggle', on: 'on', off: 'off',
+  sub: 'sub', subscription: 'sub', api: 'api',
+  'voice on': 'voice-on', 'voice off': 'voice-off',
+};
+const typed = process.argv.slice(2).join(' ').trim().toLowerCase().replace(/\s+/g, ' ');
+if (['help', '-h', '--help'].includes(typed)) {
+  console.log(HELP);
+  process.exit(0);
+}
+const command = COMMANDS[typed];
 if (!command) {
-  console.log('usage: jelle [on | off]   (no argument: turn it on or off)');
+  console.log(`jelle: unknown command "${typed}"\n\n${HELP}`);
   process.exit(1);
 }
 

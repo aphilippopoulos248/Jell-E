@@ -41,13 +41,25 @@ npm link        # once, adds the `jelle` command
 Then, from any terminal:
 
 ```
-jelle           # turn Jell-E on, or off if it's already on
-jelle on
-jelle off
+jelle              # turn Jell-E on, or off if it's already on
+jelle on           # start Jell-E (or show it, if it's hidden)
+jelle off          # quit Jell-E
+
+jelle sub          # think with your Claude subscription (through Claude Code)
+jelle api          # think with the API key (ANTHROPIC_API_KEY in .env)
+jelle voice on     # say replies out loud (ElevenLabs)
+jelle voice off    # keep quiet: nothing goes to ElevenLabs
+
+jelle help         # list these commands
 ```
 
 `jelle` returns straight away and Jell-E keeps running without a terminal.
-"Off" quits it completely. (`npm start` also starts it, attached to the
+"Off" quits it completely. `sub`, `api` and `voice` change a setting: it's
+saved in `.env` (`JELLE_AUTH`, `JELLE_SPEAK`), so it sticks, and a running
+Jell-E switches straight away, from its next message (they don't start
+Jell-E if it's off). The tray menu has the same switches. See
+[Using your Claude subscription](#using-your-claude-subscription-instead-for-testing)
+and [Giving Jell-E a voice](#giving-jell-e-a-voice). (`npm start` also starts it, attached to the
 terminal, which is handy for seeing its logs while working on it.)
 
 - It's half the size of the browser version. It sits in its **spot** (the
@@ -97,6 +109,30 @@ Jell-E can chat. It thinks with Claude, through the
   default; `claude-haiku-5-5` is cheaper and quicker). Each message costs a
   little API usage.
 
+#### Using your Claude subscription instead (for testing)
+
+If you have [Claude Code](https://code.claude.com) installed and logged in to
+a Claude Pro or Max plan, Jell-E can think with that instead of the API key,
+so trying things out doesn't cost API money:
+
+```
+jelle sub    # think with your Claude subscription, through Claude Code
+jelle api    # back to the API key
+```
+
+Either one switches a running Jell-E straight away (from its next message)
+and is saved in `.env` (`JELLE_AUTH`) for next time. The tray menu's *Use my
+Claude subscription* does the same.
+
+- Each reply runs Claude Code in the background (`claude -p`), with only
+  Jell-E's own tools: it uses the computer, moves and changes shape just as
+  it does with the API, but takes a few seconds longer to start answering.
+- It counts against your plan's usage limits (Opus uses them up fastest;
+  `JELLE_MODEL` applies here too). When you hit one, Jell-E says so.
+- Claude Code needs to be logged in (`claude`, then `/login`). Any
+  `ANTHROPIC_API_KEY` is hidden from it, so it always uses the subscription.
+- Switching starts a new conversation.
+
 ### Giving Jell-E a voice
 
 Jell-E can say its replies out loud, in a voice from
@@ -110,8 +146,12 @@ Jell-E can say its replies out loud, in a voice from
 - It says each sentence as soon as it's written, so it starts talking before
   the reply is finished. Its mouth moves with its voice, and the bubble stays
   up until it has finished talking.
-- A new message interrupts it, and so does **Alt+Shift+J**. *Jell-E's voice*
-  in the tray menu turns the voice off and on.
+- A new message interrupts it, and so does **Alt+Shift+J**.
+- `jelle voice off` turns the voice off (Jell-E keeps quiet and uses no
+  ElevenLabs credits), and `jelle voice on` turns it back on, so you can keep
+  your key in `.env` while testing. Either one switches a running Jell-E
+  straight away and is saved in `.env` (`JELLE_SPEAK`). *Jell-E's voice* in
+  the tray menu does the same.
 - Jell-E's own voice is "Little Cody": Cody, a bright young man's voice from
   the ElevenLabs Voice Library, raised 4 notes so it sounds small.
   `JELLE_VOICE` in `.env` picks another voice, by its voice ID (in the
@@ -329,12 +369,14 @@ Jell-E/
 │   └── style.css           full-screen canvas, corner caption, fallback message, speech bubble
 ├── desktop/                the desktop pet (Electron)
 │   ├── main.js             the overlay window, cursor feed, click-through, tray icon, chat box; puts the parts below together
-│   ├── cli.js              the `jelle` command (turns the pet on and off)
+│   ├── cli.js              the `jelle` command (on and off, sub/api, voice on/off; `jelle help`)
 │   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
 │   ├── pet.html            page for the overlay: the same scripts as index.html, plus the pet's own
-│   ├── settings.js         reads .env: the API keys, which model, which tools, which voice
+│   ├── settings.js         reads .env: the API keys, which model, which tools, which voice; saves the switches
 │   ├── util.js             small helpers the app's modules share
 │   ├── chat.js             what Jell-E says: talks to Claude, streams the replies, runs its tool calls
+│   ├── claude-code.js      the same through Claude Code, on your Claude subscription (`jelle sub`), with Jell-E's tools
+│   ├── claude-code-pipe.js the tool server Claude Code starts: a pipe back to Jell-E
 │   ├── voice.js            Jell-E saying it out loud: has ElevenLabs speak each sentence, sends the sound to the page
 │   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, buds on the buttons it presses, stopping
 │   ├── mouse.js            the Mouse tool: whether Jell-E may use your mouse (not unless you say so)
