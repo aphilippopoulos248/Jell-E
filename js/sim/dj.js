@@ -18,6 +18,8 @@
  *
  * When it stops DJing (or the music stops) they fly home, one after the
  * other, and melt back in. Jell-E is a little smaller while they're out.
+ * They're Jell-E's own colour until the song starts (and while they split
+ * off), and turn back to it just before they're home.
  *
  * They're drawn with Jell-E, as droplets with colours of their own
  * (js/render/renderer.js, js/shaders/jelly.js: pack and packTints), so
@@ -50,6 +52,30 @@
   const INSIDE = 0.07;   // how far from Jell-E's middle it starts out (and ends up)
   const PINCH = 0.2;     // how far out (0..1) it pinches off, with a little squish for Jell-E
   const TINY = 0.002;    // smaller than this, it isn't drawn
+  const OWN = [0.45, 0.85]; // how far out (0..1) it is when it starts taking on its colour, and when it has all of it (and back, going home)
+  const COLOUR_IN = 2.5;  // per second: how quickly they take on their colours once the song starts
+
+  /**
+   * The colour `u` of the way from tint `a` ({ hue, sat, gain }) to the one
+   * with hue, sat and gain, written into out[i..i+2] as a hue, saturation and
+   * brightness. (A tint is a colour matrix of one shape, js/shaders/jelly.js:
+   * tintOf; mixing the matrices gives one of the same shape. That's a fade,
+   * not a sweep through the colours in between.)
+   */
+  function mix(a, hue, sat, gain, u, out, i) {
+    const parts = (h, s, g) => {
+      const A = s * Math.cos(h), B = s * Math.sin(h) / Math.sqrt(3);
+      return [g * (A + (1 - A) / 3), g * B]; // its diagonal and its turn (each row adds up to g)
+    };
+    const [d0, b0] = parts(a.hue, a.sat, a.gain);
+    const [d1, b1] = parts(hue, sat, gain);
+    const g = lerp(a.gain, gain, u);
+    const dg = lerp(d0, d1, u) / Math.max(g, 1e-6), bg = lerp(b0, b1, u) / Math.max(g, 1e-6);
+    const A = (3 * dg - 1) / 2, S3 = bg * Math.sqrt(3);
+    out[i] = Math.atan2(S3, A);
+    out[i + 1] = Math.hypot(A, S3);
+    out[i + 2] = g;
+  }
 
   /** Eases out to 1, a touch past it and back (a droplet springing out to the ring). */
   const backOut = (t) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
@@ -69,12 +95,13 @@
       this.placed = false;
       // the droplets: how far out (0 inside Jell-E .. 1 on the ring), how loud its part is, where it is and how big
       this.drops = DROPS.map((d) => ({
-        t: 0, level: 0, x: 0, y: 0, r: 0, blend: 0.02, gain: 1, glow: 1,
+        t: 0, level: 0, x: 0, y: 0, r: 0, blend: 0.02, gain: 1, glow: 1, own: 0,
         hit: !!d.hit, tint: J.Dance.tintOf(d.color),
       }));
       this.pops = 0;         // squishes to give Jell-E this frame (droplets pinching off, or home)
       this.box = [0, 0, 0, 0]; // the box around the ring at its widest (for its canvas: js/main.js)
       this._packed = [];
+      this.home = { hue: 0, sat: 1, gain: 1, glow: 1 }; // Jell-E's colour just now (its dance's tint)
     }
 
     /** Starts DJing (the droplets split off) or stops (they come home). */
@@ -110,9 +137,10 @@
      * Jell-E is dancing ({ x, y }), `radius` how wide a ring that takes and
      * `cap` the widest there's room for; `vigour` is how hard it's dancing
      * (0..1) and `parts` how loud each part of the music is (Groove's
-     * state.parts, or null).
+     * state.parts, or null). `live`: is the song playing yet (until then
+     * they're Jell-E's colour, `home`: its dance's tint)?
      */
-    update(dt, cr, { centre, radius, cap, vigour, parts }) {
+    update(dt, cr, { centre, radius, cap, vigour, parts, live, home }) {
       const c = this.cfg;
       this.pops = 0;
       if (!this.active) {
@@ -120,6 +148,7 @@
         return;
       }
       this.clock += dt;
+      if (home) this.home = home;
       if (!this.placed) {
         this.centre.x = cr.cx;
         this.centre.y = cr.cy;
@@ -146,8 +175,10 @@
         if (this.clock >= i * STAGGER) d.t = this.on ? Math.min(d.t + dt / LEAVE, 1) : Math.max(d.t - dt / HOME, 0);
         if ((was < PINCH && d.t >= PINCH) || (was > 0 && d.t === 0)) this.pops++;
         out += d.t;
+        // its own colour: once the song is playing, and not while it's close to Jell-E
+        d.own = Math.min(approach(d.own, this.on && live ? 1 : 0, COLOUR_IN, dt), smooth(clamp((d.t - OWN[0]) / (OWN[1] - OWN[0]), 0, 1)));
         if (d.t <= 0) {
-          d.r = d.level = 0;
+          d.r = d.level = d.own = 0;
           continue;
         }
         // its part of the music: up at once, back down a little more slowly
@@ -195,14 +226,14 @@
 
     /**
      * Writes the colours of the droplets pack() just wrote into `out`, as
-     * vec4s (turn of hue, saturation, brightness, glow), from slot `k` on.
+     * vec4s (turn of hue, saturation, brightness, glow), from slot `k` on:
+     * each its own colour, or Jell-E's, or (`own`) some of the way between.
      */
     packTints(out, k = 0) {
+      const h = this.home;
       for (const d of this._packed) {
-        out[k * 4] = d.tint.hue;
-        out[k * 4 + 1] = d.tint.sat;
-        out[k * 4 + 2] = d.tint.gain * d.gain;
-        out[k * 4 + 3] = d.glow;
+        mix(h, d.tint.hue, d.tint.sat, d.tint.gain * d.gain, d.own, out, k * 4);
+        out[k * 4 + 3] = lerp(h.glow, d.glow, d.own);
         k++;
       }
       return k;

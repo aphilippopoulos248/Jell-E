@@ -606,7 +606,8 @@
       const k = danceReach();
       ringCentre.x = travel.lead.x + dance.stage.x * k;
       ringCentre.y = travel.lead.y + dance.stage.y * k + ringNow.lift;
-      deck.update(dt, creature, { centre: ringCentre, radius: ringNow.radius, cap: ringNow.cap, vigour: dance.vigour, parts: heard.dancing ? heard.state.parts : null });
+      const live = heard.dancing && !(music.audio && music.audio.paused); // (its own song: playing, not still being got ready)
+      deck.update(dt, creature, { centre: ringCentre, radius: ringNow.radius, cap: ringNow.cap, vigour: dance.vigour, parts: live ? heard.state.parts : null, live, home: dance.tint });
       if (deck.pops) creature.poke(0.1 * deck.pops);
     }
     renderer.keep = deck.active ? deck.box : null; // (its canvas covers the ring at its widest: no remaking it as the ring opens up)

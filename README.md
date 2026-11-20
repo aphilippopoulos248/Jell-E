@@ -376,7 +376,8 @@ for me", or "sing along" while something plays) and it lip-syncs the words too.
   in a quiet part and opens up before it jumps around, and Jell-E moves out
   from the edge of the screen so that all of it fits. "Stop DJing" (or
   stopping the music) and they fly home, one after the other, and melt back
-  in.
+  in. They're Jell-E's own colour until the song starts, and turn back to it
+  just before they're home.
 - **Singing**: it shapes its mouth for each syllable (wide open for "ah",
   round for "oh" and "oo", a smile for "ee", lips together for "m", "b" and
   "p"), opening wider when the singer is louder and closing when they take a
