@@ -153,9 +153,14 @@
       this.el.style.transform = `translate(${x}px, ${y}px)`;
     }
 
-    /** A reply has had its time: back to the song's words if it's singing, otherwise away. */
+    /**
+     * A reply has had its time: back to the song's words if it's singing,
+     * otherwise away. (And it's over: something said later, like a song
+     * starting, isn't added on to it.)
+     */
     _done(now) {
       this.replying = false;
+      this.text = '';
       if (this.lyric) this._show('singing', this.lyric);
       else this._hide(now);
     }

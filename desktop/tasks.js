@@ -44,15 +44,18 @@ const SINGLE_LINE = 72;       // a text field this tall or less (CSS px) holds o
  * Where a typing bud sits ({ x, y, size }, physical px), from what's in the
  * text field (the helper's 'watch' / 'caret'): by its last character (the
  * page puts it just past it), or where its text starts if it's empty, or at
- * (px, py) if that's not known. `scale` is physical px per CSS px there.
+ * (px, py) if that's not known (null, if px is null too). `scale` is
+ * physical px per CSS px there. (Whether it's known where the text ends is
+ * told by the last character's height, `h`: x and y are negative on a screen
+ * left of or above the main one.)
  */
 function caretSpot(caret, px, py, scale) {
   const size = clamp((caret && caret.h > 0 ? caret.h : 18 * scale) * 1.1, 14 * scale, 34 * scale);
-  if (caret && caret.x >= 0) return { x: caret.x, y: caret.y, size };
+  if (caret && caret.h > 0) return { x: caret.x, y: caret.y, size };
   if (caret && caret.length === 0 && caret.fw > 0 && caret.fh <= SINGLE_LINE * scale) {
     return { x: caret.fx + Math.min(caret.fh * 0.4, 20 * scale), y: caret.fy + caret.fh / 2, size };
   }
-  return { x: px, y: py, size };
+  return px === null ? null : { x: px, y: py, size };
 }
 
 class Tasks {
@@ -148,9 +151,8 @@ class Tasks {
     const look = async () => {
       const answer = await this._ask('caret', {});
       const caret = answer && answer.caret;
-      if (!caret || (caret.x < 0 && caret.length > 0)) return; // (it can't tell where the text ends: it stays put)
-      const spot = caretSpot(caret, -1, -1, home.scale);
-      if (spot.x < 0) return;
+      const spot = caret && caretSpot(caret, null, null, home.scale);
+      if (!spot) return; // (it can't tell where the text ends: it stays put)
       const key = `${caret.length}:${Math.round(spot.x)}:${Math.round(spot.y)}`;
       if (key === last) return;
       last = key;

@@ -481,7 +481,8 @@ function playMusic(asked, what) {
     const text = outcome.ok && now
       ? `\u266A ${now.title}${now.artist ? `, by ${now.artist}` : ''}`
       : outcome.content.map((c) => c.text || '').join(' ');
-    sendTo(win, 'jelle:speech', { type: outcome.ok ? 'text' : 'error', text });
+    // (on a line of its own, below a reply that's still up)
+    sendTo(win, 'jelle:speech', { type: outcome.ok ? 'text' : 'error', text: outcome.ok ? `\n${text}` : text });
     if (outcome.ok) sendTo(win, 'jelle:speech', { type: 'done' });
   });
 }

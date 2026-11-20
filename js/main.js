@@ -145,6 +145,7 @@
   let chatRoom = 0;     // ...taking this much room under it (CSS px)
   let working = false;  // using the computer (desktop/hands.js): it can't be clicked
   let entering = null;  // the window has moved to another screen: come in ({ id, side, at, size, since }, see enter())
+  const held = [];      // ...meanwhile, what the app said in the window's CSS pixels: dealt with once it's in (inPlace)
   // The window covers the whole screen, taskbar included (so buds can go and
   // press things there), but Jell-E, its speech bubble and the chat box keep
   // to the work area: this far in from the window's edges (CSS px).
@@ -224,6 +225,21 @@
     renderer.resetSwirl();
     canvas.style.visibility = '';
     entering = null;
+    for (const handle of held.splice(0)) handle(); // (what came meanwhile: now the window has its new size)
+  }
+
+  /**
+   * Handles what the app says in the window's CSS pixels (where a bud goes,
+   * the windows in front of the desktop, the way off to another screen). Just
+   * after the window has moved to another screen it doesn't have its new size
+   * yet (between screens with different scaling it's neither size for a
+   * moment), so until Jell-E has come in (enter), that waits.
+   */
+  function inPlace(handle) {
+    return (message) => {
+      if (entering) held.push(() => handle(message));
+      else handle(message);
+    };
   }
 
   // -- frame rate and clicks
@@ -345,7 +361,7 @@
     // bud lives on the desktop: it hides behind windows. (No icon to see: the
     // bud just stays at Jell-E's side.) Pressing a button in an app is the
     // same, with the bud in front.
-    desktop.onTask((task) => {
+    desktop.onTask(inPlace((task) => {
       if (task.type === 'start') {
         const target = task.target && targetToWorld(task.target);
         if (!target) {
@@ -362,8 +378,8 @@
         travel.dropTrip(task.id); // (if it never got there)
         buds.finish(task.id, task.ok);
       }
-    });
-    desktop.onCovers((covers) => buds.setCovers(covers.map(rectToWorld)));
+    }));
+    desktop.onCovers(inPlace((covers) => buds.setCovers(covers.map(rectToWorld))));
     buds.onArrive = (bud) => desktop.taskArrived(bud.id); // (now the app starts)
     buds.onMelt = () => creature.poke(0.35);
     buds.onHome = (bud) => {
@@ -394,13 +410,13 @@
 
     // Going to another screen (desktop/screens.js): off this one's edge
     // (checkCrossing), then in by the other's (enter).
-    desktop.onCross((c) => travel.startCrossing({
+    desktop.onCross(inPlace((c) => travel.startCrossing({
       id: c.id,
       side: c.side,
       from: cssToWorld(c.from.x, c.from.y),
       to: cssToWorld(c.to.x, c.to.y),
       toward: cssToWorld(c.toward.x, c.toward.y),
-    }));
+    })));
     desktop.onEnter((c) => {
       entering = { ...c, since: time }; // (once the window has its new size: see frame())
     });

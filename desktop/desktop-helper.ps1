@@ -56,7 +56,9 @@
 
     {"id":11,"op":"caret"}
         The watched field now: "length" characters, the last one ending at
-        x (its right edge; -1 if that's not known), y (its middle), "h" tall,
+        x (its right edge), y (its middle), "h" tall (h = 0: where it ends
+        isn't known; x and y are below 0 on a screen left of or above the
+        main one),
         and the field's bounds fx, fy, fw, fh: {"id":11,"caret":{...}} or null.
 
     {"id":7,"op":"screen","x":0,"y":0,"w":120,"h":120}
@@ -510,7 +512,7 @@ public class JelleElement {
 
 public class JelleCaret {
   public int length;          // how many characters the text field has
-  public int x, y, h;         // where its last character ends: its right edge, middle and height (x = -1: unknown)
+  public int x, y, h;         // where its last character ends: its right edge, middle and height (h = 0: unknown)
   public int fx, fy, fw, fh;  // the field's bounds
 }
 
@@ -552,7 +554,7 @@ public static class JelleAutomation {
   [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
   [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
 
-  class Step { public AutomationElement El; public Rect Box; public ControlType Type; }
+  class Step { public AutomationElement El; public Rect Box; public ControlType Type; public bool Off; }
 
   static AutomationElement watched;  // the text field being typed into (Watch)
   static TextPattern watchedText;
@@ -646,8 +648,9 @@ public static class JelleAutomation {
    * FromPoint stops at see-through overlays that cover the screen (like
    * NVIDIA's), so: the window a click there would really land in
    * (WindowFromPoint skips those), then down through its controls, into the
-   * smallest one under the point each time (a level at a time, fetching
-   * what's needed of all the children at once).
+   * smallest one under the point each time, one in sight before one scrolled
+   * out of it (a level at a time, fetching what's needed of all the children
+   * at once).
    *
    * WindowFromPoint isn't quite where a click lands, though, and two things
    * it finds are looked past:
@@ -685,6 +688,7 @@ public static class JelleAutomation {
     var cache = new CacheRequest();
     cache.Add(AutomationElement.BoundingRectangleProperty);
     cache.Add(AutomationElement.ControlTypeProperty);
+    cache.Add(AutomationElement.IsOffscreenProperty);
     var pt = new Point(x, y);
     var path = new List<Step> { new Step { El = root, Box = root.Current.BoundingRectangle, Type = root.Current.ControlType } };
     var el = root;
@@ -695,17 +699,39 @@ public static class JelleAutomation {
       foreach (AutomationElement kid in kids) {
         var r = (Rect)kid.GetCachedPropertyValue(AutomationElement.BoundingRectangleProperty);
         if (r.IsEmpty || !r.Contains(pt)) continue;
-        if (best != null && r.Width * r.Height >= best.Box.Width * best.Box.Height) continue;
+        bool off = Offscreen(kid);
+        if (best != null && !Better(off, r, best)) continue;
         var type = (ControlType)kid.GetCachedPropertyValue(AutomationElement.ControlTypeProperty);
         // (the tooltip again: an app's pop-ups are among its window's own controls too)
         if (type == ControlType.ToolTip || (type == ControlType.Window && JustATooltip(kid))) continue;
-        best = new Step { El = kid, Box = r, Type = type };
+        best = new Step { El = kid, Box = r, Type = type, Off = off };
       }
       if (best == null) break;
       el = best.El;
       path.Add(best);
     }
     return path;
+  }
+
+  /**
+   * Is this control (fetched with IsOffscreen cached) out of sight? Like a
+   * list's items scrolled out of view: they still say they're where they
+   * would be, which can be right over something that does show there (in
+   * Chromium, a link below the list, say), and a click there gets that.
+   */
+  static bool Offscreen(AutomationElement el) {
+    try {
+      object off = el.GetCachedPropertyValue(AutomationElement.IsOffscreenProperty);
+      return off is bool && (bool)off;
+    } catch (Exception) {
+      return false;
+    }
+  }
+
+  /** Does a control under the point (`off`: out of sight, `r`: its box) beat `best`? One in sight first, then the smallest. */
+  static bool Better(bool off, Rect r, Step best) {
+    if (off != best.Off) return !off;
+    return r.Width * r.Height < best.Box.Width * best.Box.Height;
   }
 
   /**
@@ -1019,23 +1045,72 @@ public static class JelleAutomation {
       int turns = Math.Abs(vertical ? dy : dx);
       bool forward = (vertical ? dy : dx) > 0;
       for (int i = path.Count - 1; i >= 0; i--) {
-        var scroll = Pattern<ScrollPattern>(path[i].El, ScrollPattern.Pattern);
-        if (scroll == null) continue;
-        if (vertical ? !scroll.Current.VerticallyScrollable : !scroll.Current.HorizontallyScrollable) continue;
-        double from = vertical ? scroll.Current.VerticalScrollPercent : scroll.Current.HorizontalScrollPercent;
-        double view = vertical ? scroll.Current.VerticalViewSize : scroll.Current.HorizontalViewSize; // % of it that shows
-        var box = path[i].El.Current.BoundingRectangle;
-        double shown = vertical ? box.Height : box.Width;
-        if (from < 0 || view <= 0 || view >= 100 || shown <= 0) continue;
-        double range = shown * (100 - view) / view; // pixels from one end to the other
-        double to = Math.Max(0, Math.Min(100, from + (forward ? 100.0 : -100.0) * turns * Math.Max(notch, 1) / range));
-        if (vertical) scroll.SetScrollPercent(ScrollPattern.NoScroll, to); else scroll.SetScrollPercent(to, ScrollPattern.NoScroll);
-        var done = new JelleScrolled { moved = Math.Abs(to - from) > 0.001 };
-        try { done.kind = path[i].El.Current.LocalizedControlType; done.name = Short(path[i].El.Current.Name); } catch (Exception) { }
-        return done;
+        var done = ScrollBy(path[i].El, vertical, forward, turns, notch);
+        if (done != null) return done;
+      }
+      // Chromium (Chrome, Edge, Discord and other apps built on it) lists a
+      // page's controls straight under its window, without the boxes they're
+      // in, so what scrolls (the page itself, a list on it) isn't on the path.
+      // The tree walker's raw view does go through those boxes.
+      var walked = WalkTo(path[0].El, new Point(x, y), 900);
+      for (int i = walked.Count - 1; i >= 0; i--) {
+        var done = ScrollBy(walked[i], vertical, forward, turns, notch);
+        if (done != null) return done;
       }
       return null;
     }, timeoutMs);
+  }
+
+  /** Scrolls `el` by so many turns of a mouse wheel (see Scroll), if it scrolls that way: what it is, or null. */
+  static JelleScrolled ScrollBy(AutomationElement el, bool vertical, bool forward, int turns, int notch) {
+    var scroll = Pattern<ScrollPattern>(el, ScrollPattern.Pattern);
+    if (scroll == null) return null;
+    if (vertical ? !scroll.Current.VerticallyScrollable : !scroll.Current.HorizontallyScrollable) return null;
+    double from = vertical ? scroll.Current.VerticalScrollPercent : scroll.Current.HorizontalScrollPercent;
+    double view = vertical ? scroll.Current.VerticalViewSize : scroll.Current.HorizontalViewSize; // % of it that shows
+    var box = el.Current.BoundingRectangle;
+    double shown = vertical ? box.Height : box.Width;
+    if (from < 0 || view <= 0 || view >= 100 || shown <= 0) return null;
+    double range = shown * (100 - view) / view; // pixels from one end to the other
+    double to = Math.Max(0, Math.Min(100, from + (forward ? 100.0 : -100.0) * turns * Math.Max(notch, 1) / range));
+    if (vertical) scroll.SetScrollPercent(ScrollPattern.NoScroll, to); else scroll.SetScrollPercent(to, ScrollPattern.NoScroll);
+    var done = new JelleScrolled { moved = Math.Abs(to - from) > 0.001 };
+    try { done.kind = el.Current.LocalizedControlType; done.name = Short(el.Current.Name); } catch (Exception) { }
+    return done;
+  }
+
+  /**
+   * The controls at `pt` inside `root`, outermost first (not `root` itself),
+   * found the slow way: through the tree walker's raw view (the boxes
+   * controls are in aren't controls themselves there), a child at a time,
+   * into the smallest one under the point each time (one in sight before one
+   * scrolled out of it). For where PathAt's way misses those boxes (see
+   * Scroll). It stops looking after `ms`.
+   */
+  static List<AutomationElement> WalkTo(AutomationElement root, Point pt, int ms) {
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    var walker = TreeWalker.RawViewWalker;
+    var cache = new CacheRequest();
+    cache.Add(AutomationElement.BoundingRectangleProperty);
+    cache.Add(AutomationElement.IsOffscreenProperty);
+    var found = new List<AutomationElement>();
+    var el = root;
+    for (int depth = 0; depth < 30 && clock.ElapsedMilliseconds < ms; depth++) {
+      Step best = null;
+      var kid = walker.GetFirstChild(el, cache);
+      for (int n = 0; kid != null && n < 400 && clock.ElapsedMilliseconds < ms; n++) {
+        var r = (Rect)kid.GetCachedPropertyValue(AutomationElement.BoundingRectangleProperty);
+        if (!r.IsEmpty && r.Contains(pt)) {
+          bool off = Offscreen(kid);
+          if (best == null || Better(off, r, best)) best = new Step { El = kid, Box = r, Off = off };
+        }
+        kid = walker.GetNextSibling(kid, cache);
+      }
+      if (best == null) break;
+      found.Add(best.El);
+      el = best.El;
+    }
+    return found;
   }
 }
 '@
