@@ -50,6 +50,9 @@ jelle sing <song>  # ...and sing along
 jelle jam          # dance to whatever the computer is playing (Spotify, ...)
 jelle stop         # stop the music
 
+jelle zoom         # zoom in: Jell-E comes up close, big, in the middle of the screen
+jelle zoom out     # zoom back out: Jell-E goes back to its spot
+
 jelle sub          # think with your Claude subscription (through Claude Code)
 jelle api          # think with the API key (ANTHROPIC_API_KEY in .env)
 jelle voice on     # say replies out loud (ElevenLabs)
@@ -69,7 +72,9 @@ Jell-E if it's off). The tray menu has the same switches. See
 [Giving Jell-E a voice](#giving-jell-e-a-voice) and
 [Talking to Jell-E out loud](#talking-to-jell-e-out-loud). The music commands do
 what you'd ask Jell-E for, without Claude (so without any API use), and start
-it if it's off: see [Jamming to music](#jamming-to-music). (`npm start` also starts it, attached to the
+it if it's off: see [Jamming to music](#jamming-to-music). So do `jelle zoom`
+and `jelle zoom out` (zooming out doesn't start it): see
+[Zooming in](#zooming-in). (`npm start` also starts it, attached to the
 terminal, which is handy for seeing its logs while working on it.)
 
 - It's half the size of the browser version. It sits in its **spot** (the
@@ -81,6 +86,9 @@ terminal, which is handy for seeing its logs while working on it.)
   following me" stops it.
 - You can also ask it to **come here** (to your cursor) or to go somewhere,
   like "go to the top left corner". Wherever it goes becomes its spot.
+- Ask it to **zoom in** and it comes up close: it glides to the middle of
+  the screen and grows big, until you ask it to zoom out (see
+  [Zooming in](#zooming-in)).
 - **More than one monitor**: Jell-E travels between them. It glides to the
   edge your monitors share, slips off it and comes in from the matching edge
   on the other one, at the same height. It does that when it follows your
@@ -284,6 +292,48 @@ it), so it's smooth everywhere, with no creases for the highlights to show,
 and thin parts stay low. The shader blends Jell-E's own distance field over to
 the shape's, so it changes shape like a liquid, with a springy overshoot and
 some squash and stretch.
+
+### Zooming in
+
+Ask Jell-E to zoom ("zoom in", "zoom!") and it comes up close to the
+screen: it glides to the middle of the screen and grows as it goes, to three
+times its size, as if it had come right up to the glass, and cheers when it
+gets there. It stays like that until you ask it to zoom out (or "zoom back"):
+then it shrinks back to its usual size and glides back to its spot.
+
+- Up close it's still itself, just big: it talks (its bubble sits beside
+  it), dances, changes shape, and you can click it.
+- Asked to use the computer while it's zoomed in, it shrinks back to its
+  usual size for the job (its pieces hop onto the buttons at their usual
+  size), and comes back up close once it's done.
+- Asking it to go somewhere, to come over or to follow you zooms it out: it
+  shrinks first, then goes.
+- It zooms in on the screen its spot is on, in the middle of what the
+  taskbar leaves free (it heads back there first if it's on another
+  screen). If it was following your cursor, it stops: where it was becomes
+  its spot, for when it zooms back out.
+- `jelle zoom` and `jelle zoom out` do the same without Claude (no API use);
+  `jelle zoom` starts Jell-E if it's off.
+- How big it gets is `closeUp.scale` in `js/config.js`. Up close it covers a
+  lot of the screen, which is a lot of pixels for the GPU, so it's drawn at
+  a lower resolution there (it's three times the size, so it stays sharp):
+  `closeUp.pixels` sets how many.
+
+How it works: Claude calls the Zoom tool (`desktop/zoom.js`), which tells the
+page. The page (`js/sim/close-up.js`) works out how close up Jell-E is, on a
+spring, so it eases in and out and ends with a little jelly boing. Zooming
+in, it grows as it nears the middle of the screen, so it's never too big for
+where it is on the way; zooming out, it shrinks first and heads home as it
+does (`js/sim/travel.js` holds it back in the middle while it's still big).
+Jell-E itself moves and wobbles just the same: the renderer draws all of it
+(body, face, droplets, glow and shadow) three times as big around its middle,
+like a camera closing in, and the shader works out where each pixel would be
+at its usual size. What goes by how big it looks (its canvas, the speech
+bubble, whether the cursor is on it) is magnified too. Its canvas grows with
+it but keeps the same drawing buffer the whole time: making new buffers as it
+grew would make it stutter. And while it zooms it doesn't throw droplets off
+its tail (drawn that big, they'd fly across the screen, and they're costly to
+draw); up close it throws fewer.
 
 ### Jamming to music
 
@@ -554,6 +604,7 @@ Jell-E/
 │   ├── touch.js            clicking, typing and scrolling without the mouse
 │   ├── windows-mcp.js      runs Windows-MCP (with uv) and talks to it as an MCP client
 │   ├── morph.js            the Morph tool: Claude draws a shape for Jell-E to turn into
+│   ├── zoom.js             the Zoom tool: up close in the middle of the screen, and back (`jelle zoom`)
 │   ├── go.js               the Go tool: following the cursor, staying, going somewhere
 │   ├── screens.js          which monitor Jell-E is on (its window covers it, taskbar and all), and travelling between them
 │   ├── tasks.js            sends a bud to an app's desktop icon or taskbar button, or a button, before Jell-E uses it
@@ -576,6 +627,7 @@ Jell-E/
     │   ├── droplets.js     splash droplets (emit, cohesion, evaporation)
     │   ├── buds.js         desktop pet: the pieces Jell-E splits off to do tasks
     │   ├── morph.js        desktop pet: turning into a shape (outline → distance field + balloon-like puff)
+    │   ├── close-up.js     desktop pet: zooming in: how close up it is, drawn bigger around its middle
     │   ├── travel.js       desktop pet: where Jell-E goes (its spot, following, trips to tasks, crossing screens)
     │   ├── groove.js       desktop pet: hearing music: the beat (tempo and phase), how loud it is, the singer's voice
     │   ├── dance.js        desktop pet: dancing to it: the moves, squash and stretch, colours, its face
@@ -805,6 +857,9 @@ Everything lives in `js/config.js`. Some fun ones:
 | `morph.size` / `morph.maxSize` | desktop pet: how big the shapes it turns into are |
 | `morph.height` | desktop pet: how puffed up those shapes get |
 | `morph.damping` / `morph.wobbleDamping` | desktop pet: lower = more boing as it changes shape / more jiggle once it has |
+| `closeUp.scale` | desktop pet: how much bigger it gets when you ask it to zoom in |
+| `closeUp.damping` | desktop pet: lower = more of a boing as it zooms in and out |
+| `closeUp.pixels` | desktop pet: how sharp it's drawn up close (more is sharper, and harder on the GPU) |
 | `music.volume` | desktop pet: how loud the songs it plays itself are |
 | `music.latency` | desktop pet: if its dancing looks early or late against the music you hear, shift it (seconds, + = later) |
 | `dance.hop` / `dance.sway` | desktop pet: how high it hops and how far it sways to the music |

@@ -40,6 +40,10 @@
  * Changing shape: asked to turn into something, Claude draws it and Jell-E
  * squishes into that shape for a moment (desktop/morph.js, js/sim/morph.js).
  *
+ * Zooming in: asked to zoom, Jell-E glides to the middle of the screen and
+ * comes up close, big, until it's asked to zoom out (desktop/zoom.js,
+ * js/sim/close-up.js).
+ *
  * Music: asked to play a song (from YouTube, or Spotify), Jell-E puts it on
  * and dances to it, changing colour with the beat, and sings along when
  * asked (desktop/music.js; js/ui/music.js and js/sim/dance.js on the page).
@@ -60,7 +64,8 @@
  * don't start one).
  * `--jelle=play` and `--jelle=sing` (with `--jelle-song=...`), `--jelle=jam`
  * and `--jelle=stop` are music (MUSIC below): the running Jell-E does them,
- * starting first if it's off (apart from stop).
+ * starting first if it's off (apart from stop). So are `--jelle=zoom-in` and
+ * `--jelle=zoom-out` (ZOOM below; zooming out doesn't start it).
  */
 'use strict';
 
@@ -90,6 +95,7 @@ let voice = null;  // saying what it says out loud (desktop/voice.js)
 let screens = null; // which screen it's on, and getting to the others (desktop/screens.js)
 let music = null;  // playing music and dancing to it (desktop/music.js)
 let ears = null;   // hearing you: "Hey Jell-E" (desktop/ears.js)
+let zoom = null;   // zooming in, up close in the middle of the screen (desktop/zoom.js)
 
 const arg = process.argv.find((a) => a.startsWith('--jelle='));
 const command = arg ? arg.slice('--jelle='.length) : 'on';
@@ -150,16 +156,25 @@ const MUSIC = {
 };
 const tune = MUSIC[command];
 
+// Zoom commands (`jelle zoom`, `jelle zoom out`): the Zoom tool's calls, made
+// without Claude. `says` is what the command prints.
+const ZOOM = {
+  'zoom-in': { action: 'in', says: 'Jell-E is zooming in.' },
+  'zoom-out': { action: 'out', says: 'Jell-E is zooming out.' },
+};
+const zooming = ZOOM[command];
+
 if (!app.requestSingleInstanceLock({ command, song })) {
   // Already running: that one does what was asked (see 'second-instance').
   if (change) report(`Jell-E now ${change.does}.`);
   else if (tune) report(tune.says(song));
+  else if (zooming) report(zooming.says);
   else report(command === 'on' ? 'Jell-E is on.' : 'Jell-E is off.');
   app.quit();
 } else if (change) {
   report(`Jell-E is off; when it starts, it ${change.does}.`);
   app.quit();
-} else if (command === 'off' || command === 'stop') {
+} else if (command === 'off' || command === 'stop' || command === 'zoom-out') {
   report('Jell-E is already off.');
   app.quit();
 } else {
@@ -171,13 +186,16 @@ if (!app.requestSingleInstanceLock({ command, song })) {
     } else if (MUSIC[asked]) {
       if (asked !== 'stop') show();
       playMusic(asked, (data && data.song) || '');
+    } else if (ZOOM[asked]) {
+      if (asked === 'zoom-in') show();
+      if (zoom) zoom.run({ action: ZOOM[asked].action });
     } else if (asked === 'on') {
       show();
     } else {
       app.quit(); // off, or toggle while it's on
     }
   });
-  report(tune ? `Jell-E is on. ${tune.says(song)}` : 'Jell-E is on.');
+  report(tune ? `Jell-E is on. ${tune.says(song)}` : zooming ? `Jell-E is on. ${zooming.says}` : 'Jell-E is on.');
   app.whenReady().then(start);
 }
 
@@ -199,6 +217,7 @@ function start() {
   const { Touch } = require('./touch');
   const { Voice } = require('./voice');
   const { WindowsMcp } = require('./windows-mcp');
+  const { Zoom } = require('./zoom');
 
   // Using the computer: Windows-MCP's tools, with buds going to where it acts.
   // The user's mouse is theirs: unless they say it may use it (`mouse`), Jell-E
@@ -209,8 +228,8 @@ function start() {
   mouse = new Mouse({ always: settings.mouseAlways, changed: () => updateTrayMenu() });
   hands = new Hands(mcp, tasks, [win, promptWin], { mouse, touch: new Touch(helper, mcp) });
 
-  // Jell-E's own tools: moving around, changing shape, and being told it may
-  // (or may not) use the mouse. Each is an object
+  // Jell-E's own tools: moving around, changing shape, zooming in, and being
+  // told it may (or may not) use the mouse. Each is an object
   // with `tool` (the definition Claude gets) and `run(input)`, which does a
   // call and resolves with { ok, content } (see toolResult in
   // desktop/util.js). A new one only needs adding to `ownTools`.
@@ -222,9 +241,17 @@ function start() {
     settled: () => screens.settle(),
     changed: () => updateTrayMenu(),
   });
+  // Zooming in: it comes up close where its spot is, so it stops following
+  // the cursor (that spot is where it is now) or heads back to its screen.
+  zoom = new Zoom(win, {
+    beforeIn: () => {
+      if (go.following) go.setFollowing(false);
+      goHome();
+    },
+  });
   // Music: playing songs and listening to what's playing, dancing along.
   music = new Music(win, helper, { changed: () => updateTrayMenu() });
-  const ownTools = [new Morpher(win), go, mouse, music];
+  const ownTools = [new Morpher(win), go, zoom, mouse, music];
   const own = Object.fromEntries(ownTools.map((t) => [t.tool.name, (input) => t.run(input)]));
 
   // Things Jell-E has to tell you about itself (its voice won't work, its
@@ -301,8 +328,9 @@ function start() {
       }
     }
   });
-  // Started by a music command (`jelle play ...`): once the page is ready.
+  // Started by a music or zoom command (`jelle play ...`, `jelle zoom`): once the page is ready.
   if (tune) win.webContents.once('did-finish-load', () => playMusic(command, song));
+  if (zooming) win.webContents.once('did-finish-load', () => zoom.run({ action: zooming.action }));
 
   // resolution, scaling or taskbar changed, or a monitor came or went
   screen.on('display-metrics-changed', () => screens.refit());

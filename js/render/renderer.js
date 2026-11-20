@@ -14,7 +14,9 @@
  * composite every frame, even with nothing drawn on it.
  *
  * While the pet dances (js/sim/dance.js), `dance` squashes, stretches and
- * leans the whole of it as it's drawn, and turns its colour.
+ * leans the whole of it as it's drawn, and turns its colour. Zoomed in
+ * (js/sim/close-up.js), `closeUp` draws the whole of it bigger, on a canvas
+ * that grows with it but keeps the same drawing buffer (_fitCloseUp).
  */
 (function (J) {
   'use strict';
@@ -69,6 +71,12 @@
       this.dance = null;
       this.tintData = new Float32Array(9);
       this.warpBounds = [0, 0, 0, 0];
+      // Pet, zoomed in (js/sim/close-up.js; js/main.js sets it every frame,
+      // null when it isn't): { x, y, scale }, all of it drawn `scale` times
+      // as big around (x, y).
+      this.closeUp = null;
+      this.closeUpBounds = [0, 0, 0, 0];
+      this.closeUpPixels = 0;  // ...and then its canvas's drawing buffer is this many pixels across (0: it isn't)
 
       const gl = canvas.getContext('webgl2', {
         alpha: pet,
@@ -131,8 +139,10 @@
       if (this.pet) {
         // The canvas is fitted around the creature every frame (_fitCanvas);
         // here only the scale changes, so remake the targets at the new one.
+        // (Zoomed in, the next frame makes its canvas again, at the new size.)
         this.cssPerWorld = window.innerHeight / this.zoom;
         this.pxPerWorld = this.cssPerWorld * dpr;
+        this.closeUpPixels = 0;
         this._setCssSize(this.cssW || 8 * PET_STEP, this.cssH || 8 * PET_STEP, true);
         return;
       }
@@ -252,6 +262,50 @@
       this.canvas.style.transform = `translate(${left}px, ${top}px)`;
       this.view.x = (left + w / 2 - midX) / k;
       this.view.y = (midY - top - h / 2) / k;
+    }
+
+    /**
+     * Pet, zoomed in: the canvas is a square around everything it draws, as
+     * big as it looks, so it grows and shrinks with it as it zooms, but its
+     * drawing buffer stays the same size (`closeUpPixels` across) the whole
+     * time. Fitted in steps like _fitCanvas, it would need new buffers every
+     * few frames as it grows, and each one is a hitch. And up close it
+     * doesn't need every pixel: drawn three times as big, it would be as
+     * sharp as usual with a third as many pixels across. So it's drawn sharp
+     * while it's small, and no harder on the GPU once it's big. (The buffer
+     * is stretched to fit: it's never quite pixel for pixel.)
+     */
+    _fitCloseUp(bounds) {
+      const k = this.cssPerWorld;
+      const midX = window.innerWidth / 2;
+      const midY = window.innerHeight / 2;
+      const x0 = Math.max(midX + (bounds[0] - PET_BLOOM_ROOM) * k, 0);
+      const x1 = Math.min(midX + (bounds[2] + PET_BLOOM_ROOM) * k, window.innerWidth);
+      const y0 = Math.max(midY - (bounds[3] + PET_BLOOM_ROOM) * k, 0);
+      const y1 = Math.min(midY - (bounds[1] - PET_BLOOM_ROOM) * k, window.innerHeight);
+      const side = Math.max(x1 - x0, y1 - y0, PET_STEP);
+      if (!this.closeUpPixels) {
+        // (once, as it starts zooming: as many pixels across as the screen is high, up to cfg.closeUp.pixels)
+        this.closeUpPixels = Math.max(PET_STEP, Math.round(Math.min(this.cfg.closeUp.pixels, window.innerHeight * this.dpr)));
+        this._setSize(this.closeUpPixels, this.closeUpPixels);
+      }
+      this.cssW = this.cssH = side;
+      this.canvas.style.width = side + 'px';
+      this.canvas.style.height = side + 'px';
+      this.pxPerWorld = (this.closeUpPixels * k) / side; // (drawing-buffer pixels per world unit, this frame)
+      const left = (x0 + x1) / 2 - side / 2;
+      const top = (y0 + y1) / 2 - side / 2;
+      this.canvas.style.transform = `translate(${left}px, ${top}px)`;
+      this.view.x = (left + side / 2 - midX) / k;
+      this.view.y = (midY - top - side / 2) / k;
+    }
+
+    /** Pet: zoomed back out (and settled), the canvas goes back to being fitted around it, pixel for pixel. */
+    _endCloseUp() {
+      this.closeUpPixels = 0;
+      this.pxPerWorld = this.cssPerWorld * this.dpr;
+      this.cssW = this.cssH = 0; // (so _fitCanvas makes it just big enough, straight away)
+      this.shrinkTimer = 0;
     }
 
     _bindTexture(unit, tex) {
@@ -414,6 +468,16 @@
       return out;
     }
 
+    /** Pet, zoomed in: `b` ([x0, y0, x1, y1]) as it's drawn, `c.scale` times as big around (c.x, c.y). */
+    _closeUpBounds(b, c) {
+      const out = this.closeUpBounds;
+      out[0] = c.x + (b[0] - c.x) * c.scale;
+      out[1] = c.y + (b[1] - c.y) * c.scale;
+      out[2] = c.x + (b[2] - c.x) * c.scale;
+      out[3] = c.y + (b[3] - c.y) * c.scale;
+      return out;
+    }
+
     /** Pet: the texture for a shape it's turned into (from js/sim/morph.js), bound to texture unit 2. */
     _morphTexture(shape) {
       const gl = this.gl;
@@ -460,10 +524,11 @@
 
       // The frosted blur picks a mip level by texel size. Shift it so the blur
       // is as wide, relative to Jell-E, as in the browser version on this
-      // screen (whose texels are 1 / screen height world units).
+      // screen (whose texels are 1 / screen height world units). (By the
+      // screen's pixels, not the canvas's: zoomed in, those are bigger.)
       const s = this.patch;
       const texel = s / this.targets.bg.height;
-      const browserTexel = 1 / (this.pxPerWorld * this.zoom);
+      const browserTexel = 1 / (this.cssPerWorld * this.dpr * this.zoom);
       return {
         view: [cx - sx, cy - sy, s, s],
         map: [1 / s, 1 / s, 0.5 - cx / s, 0.5 - cy / s],
@@ -522,7 +587,17 @@
 
       const pack = this._packCreature(creature, droplets, face);
       const dance = this.dance;
-      if (this.pet) this._fitCanvas(dance ? this._warpBounds(pack.bounds, dance.warp) : pack.bounds, dt); // (may make new targets)
+      const closeUp = this.closeUp;
+      if (this.pet) {
+        // (as it's drawn: dancing, then zoomed in)
+        const drawn = dance ? this._warpBounds(pack.bounds, dance.warp) : pack.bounds;
+        if (closeUp) {
+          this._fitCloseUp(this._closeUpBounds(drawn, closeUp)); // (may make new targets, as it starts)
+        } else {
+          if (this.closeUpPixels) this._endCloseUp();
+          this._fitCanvas(drawn, dt); // (may make new targets)
+        }
+      }
       const { bg, scene, bloom } = this.targets;
 
       // 1 ---- background
@@ -566,6 +641,8 @@
         gl.uniform4f(U.uFaceMood, 0, 0, 0, 0);
         gl.uniform4f(U.uFaceShape, 0, 0, 0, 0);
       }
+      // Zoomed in: drawn bigger around its middle.
+      gl.uniform3f(U.uCloseUp, closeUp ? closeUp.x : 0, closeUp ? closeUp.y : 0, closeUp ? closeUp.scale : 1);
       // Dancing: squashed, stretched and leant (the shader gets the way back), and its colour.
       const w = dance && dance.warp;
       if (w) {

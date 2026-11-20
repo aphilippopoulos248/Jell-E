@@ -9,7 +9,8 @@
  * connected by gooey strands. As a desktop pet it can also turn into a shape
  * for a moment (js/sim/morph.js): its field then blends over to the shape's.
  * Dancing (js/sim/dance.js), the whole of it is squashed, stretched and
- * leant as it's drawn (uWarp), and its colour turned (uTint).
+ * leant as it's drawn (uWarp), and its colour turned (uTint). Zoomed in
+ * (js/sim/close-up.js), the whole of it is drawn bigger (uCloseUp).
  *
  * The camera looks straight down the z axis and the shape is symmetric around
  * z = 0, so a pixel is inside the creature exactly when the SDF at z = 0 is
@@ -77,6 +78,11 @@ uniform vec4      uFace;               // xy = centre, z = size of one face unit
 uniform vec4      uFaceLook;           // xy = look direction, z = eyes open (0 = ^ ^), w = blink
 uniform vec4      uFaceMood;           // x = mouth open (0 = ω), y = joy marks, z = blush, w = squint (concentrating)
 uniform vec4      uFaceShape;          // x = open mouth's width (-1 narrow .. 1 wide), y = how round it is (an "o"), z = closed eyes calm (‿) rather than happy (^)
+
+// Zoomed in (js/sim/close-up.js): all of it drawn uCloseUp.z times as big
+// around uCloseUp.xy, undone: what's drawn at p is what's at
+// uCloseUp.xy + (p - uCloseUp.xy) / uCloseUp.z. (z = 1: its usual size.)
+uniform vec3      uCloseUp;
 
 // Dancing (js/sim/dance.js): the squash, stretch and lean of the whole body,
 // undone: what's drawn at p is what's at uWarpPivot + mat2(uWarp) * (p - uWarpPivot).
@@ -461,8 +467,9 @@ vec4 clearJelly(vec3 n) {
 
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) * uView.z + uView.xy;
+  p = uCloseUp.xy + (p - uCloseUp.xy) / uCloseUp.z; // (zoomed in: drawn bigger)
   p = uWarpPivot + mat2(uWarp.xy, uWarp.zw) * (p - uWarpPivot); // (dancing: squashed, stretched, leant)
-  float px = uView.z;
+  float px = uView.z / uCloseUp.z; // (a pixel's size, in world units where it is: edges stay crisp up close)
   bool pet = uPet.x > 0.5;
 
   // What's behind the creature: the wallpaper, or (as a desktop pet) nothing.

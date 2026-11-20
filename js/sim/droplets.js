@@ -32,6 +32,10 @@
       this.shrink = new Float32Array(m); // 1 = full size; counts down to 0 once it's going away
       this.going = new Uint8Array(m);    // 1 = shrinking away
       this.carry = 0;
+      // How many it throws, 0..1 of the usual. (Desktop pet, zoomed in: drawn
+      // bigger, they'd fly across the screen, so it throws fewer, and none
+      // while it zooms: js/main.js.)
+      this.rate = 1;
     }
 
     spawn(x, y, vx, vy, r, life) {
@@ -114,6 +118,7 @@
     /** Burst of drops from all around the blob (on click). */
     splash(cr, count) {
       const c = this.cfg;
+      count = Math.round(count * this.rate);
       const j = cr.count >> 1; // the middle of the body
       for (let k = 0; k < count; k++) {
         const a = rand(0, Math.PI * 2);
@@ -138,7 +143,7 @@
 
       // Emit from the tail in proportion to how fast it is moving.
       const tailSpeed = (cr.speed[cr.count - 1] + cr.speed[cr.count - 2]) * 0.5;
-      this.carry += clamp((tailSpeed - c.emitSpeed) * c.emitRate, 0, c.maxRate) * dt;
+      this.carry += clamp((tailSpeed - c.emitSpeed) * c.emitRate, 0, c.maxRate) * this.rate * dt;
       while (this.carry >= 1) {
         this.carry -= 1;
         this._fromTail(cr);

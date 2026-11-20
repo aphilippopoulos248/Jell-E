@@ -116,6 +116,15 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
    */
   onGo: (listener) => ipcRenderer.on('jelle:go', (_event, order) => listener(order)),
 
+  // ---- zooming in (desktop/zoom.js) ----
+
+  /**
+   * Zoom in ({ on: true }: glide to the middle of the screen and come up
+   * close, big, and stay there) or back out ({ on: false }: shrink back and
+   * go back to its spot).
+   */
+  onZoom: (listener) => ipcRenderer.on('jelle:zoom', (_event, order) => listener(order)),
+
   // ---- moving between screens (desktop/screens.js) ----
 
   /**

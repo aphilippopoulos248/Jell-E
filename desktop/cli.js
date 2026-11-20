@@ -6,8 +6,9 @@
  *
  * The settings it switches (sub/api, voice on/off, listen on/off) are saved
  * in .env and switch a running Jell-E straight away; they don't start one.
- * The music commands (play, sing, jam, stop) go to the running Jell-E, which
- * starts first if it's off (except to stop).
+ * The music commands (play, sing, jam, stop) and zooming in and out go to
+ * the running Jell-E, which starts first if it's off (except to stop or to
+ * zoom out).
  *
  * Set it up once with `npm link` in the project folder (see README.md).
  *
@@ -33,6 +34,9 @@ const HELP = `usage: jelle [command]
   jelle jam          dance to whatever the computer is playing (Spotify, ...)
   jelle stop         stop the music
 
+  jelle zoom         zoom in: Jell-E comes up close, big, in the middle of the screen
+  jelle zoom out     zoom back out: Jell-E goes back to its spot
+
   jelle sub          think with your Claude subscription (through Claude Code)
   jelle api          think with the API key (ANTHROPIC_API_KEY in .env)
   jelle voice on     say replies out loud (ElevenLabs)
@@ -50,6 +54,7 @@ const COMMANDS = {
   sub: 'sub', subscription: 'sub', api: 'api',
   'voice on': 'voice-on', 'voice off': 'voice-off',
   'listen on': 'listen-on', 'listen off': 'listen-off',
+  zoom: 'zoom-in', 'zoom in': 'zoom-in', 'zoom out': 'zoom-out', 'zoom back': 'zoom-out',
 };
 const words = process.argv.slice(2).join(' ').trim().replace(/\s+/g, ' ');
 const typed = words.toLowerCase();

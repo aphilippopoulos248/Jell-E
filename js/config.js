@@ -195,5 +195,15 @@
       wobbleDamping: 4.5,     // ...lower = it jiggles for longer
       breathe: 0.012,         // gentle squash and stretch while it holds the shape
     },
+
+    // Desktop pet: zooming in ("zoom in!"): it glides to the middle of the
+    // screen and comes up close, big, until it's asked to zoom out
+    // (js/sim/close-up.js).
+    closeUp: {
+      scale: 3,               // how much bigger it looks up close
+      stiffness: 45,          // zooming in and out is a spring...
+      damping: 9.5,           // ...lower = more of a boing as it gets there
+      pixels: 1024,           // zoomed in, it's drawn this many pixels across at most (more is sharper, and harder on the GPU)
+    },
   };
 })(window.JellE = window.JellE || {});

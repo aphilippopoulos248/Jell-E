@@ -12,11 +12,11 @@
  * Everything the pet adds is wired up in the "desktop pet" part below. The
  * parts themselves live in files of their own: where it goes (js/sim/travel.js),
  * its buds (js/sim/buds.js, js/render/bud-views.js), changing shape
- * (js/sim/morph.js), its speech bubble (js/ui/speech.js), its voice
- * (js/ui/voice.js), and music: playing it and listening (js/ui/music.js,
- * js/sim/groove.js), dancing (js/sim/dance.js) and singing along
- * (js/sim/sing.js). And its ears: the microphone (js/ui/ears.js) and the
- * caption of what it hears you say (js/ui/caption.js).
+ * (js/sim/morph.js), zooming in (js/sim/close-up.js), its speech bubble
+ * (js/ui/speech.js), its voice (js/ui/voice.js), and music: playing it and
+ * listening (js/ui/music.js, js/sim/groove.js), dancing (js/sim/dance.js)
+ * and singing along (js/sim/sing.js). And its ears: the microphone
+ * (js/ui/ears.js) and the caption of what it hears you say (js/ui/caption.js).
  */
 (function (J) {
   'use strict';
@@ -74,10 +74,12 @@
   creature.morph = morph;
 
   // Desktop pet: what it says (js/ui/speech.js), saying it out loud
-  // (js/ui/voice.js) and where it goes (js/sim/travel.js).
+  // (js/ui/voice.js), where it goes (js/sim/travel.js) and zooming in, up
+  // close in the middle of the screen (js/sim/close-up.js).
   const speech = pet ? new J.Speech(document.getElementById('speech')) : null;
   const voice = pet ? new J.Voice(cfg.voice) : null;
-  const travel = pet ? new J.Travel(cfg.pet, zoom, { creature, pointer, buds }) : null;
+  const closeUp = pet ? new J.CloseUp(cfg.closeUp) : null;
+  const travel = pet ? new J.Travel(cfg.pet, zoom, { creature, pointer, buds, closeUp }) : null;
 
   // Desktop pet: music. It plays songs and listens to the computer's sound
   // (js/ui/music.js), dances to it (js/sim/dance.js) and sings along
@@ -207,6 +209,20 @@
     return [lead.x + sx + dance.offset.x, lead.y + sy + dance.offset.y];
   }
 
+  /** Zooming in or out (js/sim/close-up.js), now Jell-E has moved. */
+  function zoomAlong(dt) {
+    // (not while it's using the computer, nor while its buds are out or it's off to another screen)
+    const free = !working && !travel.busy && !buds.busy();
+    closeUp.update(dt, creature, { free, lead: travel.lead, middle: travel.middle });
+    // Up close, the droplets it throws are drawn as much bigger and fly as
+    // much further on the screen: it throws fewer. None while it zooms, so it
+    // glides in clean (each one also costs the GPU a lot, drawn this big).
+    droplets.rate = closeUp.busy ? 0 : 1 / closeUp.scale;
+    // Drawn bigger. (Back to its usual size, its usual canvas comes back once
+    // it has settled: that takes new buffers, a moment you'd see on the move.)
+    renderer.closeUp = closeUp.active || (renderer.closeUp && lively) ? closeUp.view : null;
+  }
+
   /** Going to another screen (desktop/screens.js): once Jell-E is off this one, the app can move the window over. */
   function checkCrossing() {
     const gone = travel.checkCrossing();
@@ -252,7 +268,7 @@
     if (Math.abs(pointer.x - lastPX) + Math.abs(pointer.y - lastPY) > 1e-4) pointerMovedAt = time;
     lastPX = pointer.x;
     lastPY = pointer.y;
-    if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking || dance.active || caption.hearing) return true;
+    if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking || dance.active || caption.hearing || closeUp.busy) return true;
     if (Math.hypot(creature.headVx, creature.headVy) > 0.03) return true;
     if (Math.abs(creature.stretch) > 0.05 || creature.jiggle > 0.05) return true;
     for (const L of creature.lobes) if (Math.hypot(L.vx, L.vy) > 0.05) return true;
@@ -266,8 +282,10 @@
   // while the cursor is over Jell-E, so you can click it to make it cheer.
   // (Never while it's using the computer: it would catch clicks meant for an app.)
   let clickable = false;
+  const onJellE = { x: 0, y: 0 };
   function updateClickable() {
-    const over = !working && creature.contains(pointer.x, pointer.y, -cfg.pet.hitMargin);
+    closeUp.unmagnify(pointer.x, pointer.y, onJellE); // (zoomed in, it looks bigger than it is)
+    const over = !working && creature.contains(onJellE.x, onJellE.y, -cfg.pet.hitMargin / closeUp.scale);
     if (over !== clickable) {
       clickable = over;
       desktop.setClickable(over);
@@ -290,7 +308,7 @@
     const k = cssPerWorld();
     const lead = travel.lead;
     creature.silhouetteBounds(sil);
-    const below = creature.cy - sil[1]; // how far Jell-E reaches below its centre
+    const below = (creature.cy - sil[1]) * closeUp.scale; // how far Jell-E reaches below its centre (as big as it looks)
     const lowest = below + (CHAT_GAP + room + 8 + inset.bottom - window.innerHeight / 2) / k;
     lead.y = Math.max(lead.y, lowest);
     desktop.chatAnchor(
@@ -299,19 +317,21 @@
     );
   }
 
-  // Jell-E's silhouette in CSS pixels, for placing the speech bubble.
+  // Jell-E's silhouette in CSS pixels (as big as it looks), for placing the speech bubble.
   const blobBox = { left: 0, top: 0, right: 0, bottom: 0, x: 0, y: 0 };
+  const blobMiddle = { x: 0, y: 0 };
   function blobOnScreen() {
     const k = cssPerWorld();
     const mx = window.innerWidth / 2;
     const my = window.innerHeight / 2;
-    creature.silhouetteBounds(sil);
+    closeUp.bounds(creature.silhouetteBounds(sil));
+    closeUp.magnify(creature.cx, creature.cy, blobMiddle);
     blobBox.left = mx + sil[0] * k;
     blobBox.right = mx + sil[2] * k;
     blobBox.top = my - sil[3] * k;
     blobBox.bottom = my - sil[1] * k;
-    blobBox.x = mx + creature.cx * k;
-    blobBox.y = my - creature.cy * k;
+    blobBox.x = mx + blobMiddle.x * k;
+    blobBox.y = my - blobMiddle.y * k;
     return blobBox;
   }
 
@@ -408,6 +428,18 @@
       if (chatting) desktop.closeChat();
     });
 
+    // Asked to zoom in or out (desktop/zoom.js): { on }. Zoomed in, it glides
+    // to the middle of the screen and comes up close, big, and stays there;
+    // zoomed out, it shrinks back and goes back to its spot (js/sim/close-up.js).
+    desktop.onZoom((order) => {
+      closeUp.set(order.on);
+      if (chatting) desktop.closeChat(); // (it's off: the box would be left behind)
+    });
+    closeUp.onArrive = () => {
+      face.cheer(); // (hi!)
+      creature.poke(0.3);
+    };
+
     // Going to another screen (desktop/screens.js): off this one's edge
     // (checkCrossing), then in by the other's (enter).
     desktop.onCross(inPlace((c) => travel.startCrossing({
@@ -498,6 +530,9 @@
 
   // ---- main loop ----------------------------------------------------------
 
+  const lookAt = { x: 0, y: 0 };  // (zoomed in: where the cursor is, next to Jell-E as it really is)
+  const focusAt = { x: 0, y: 0 }; // (...and the bud it's watching)
+
   // The pet runs all day, so it skips frames on high refresh rate screens,
   // and slows down further while it's just sitting there wobbling gently.
   let frameBudget = 0;
@@ -550,6 +585,7 @@
     if (pet) jam(now, dt);
     const [tx, ty] = pet ? petTarget(time, dt) : target(time);
     creature.update(dt, tx, ty);
+    if (pet) zoomAlong(dt);
     if (pet) checkCrossing();
     if (morph) morph.update(dt, creature);
     if (buds) {
@@ -558,7 +594,14 @@
     }
     droplets.update(dt, creature);
     // The face looks at the real cursor (not the sniff-wobbled target).
-    const focus = buds ? buds.focus() : null;
+    // (Zoomed in, the cursor and the bud it watches are nearer to it than
+    // they look, as it's drawn bigger: unmagnify.)
+    let focus = buds ? buds.focus() : null;
+    let look = pointer;
+    if (closeUp && closeUp.active) {
+      look = closeUp.unmagnify(pointer.x, pointer.y, lookAt);
+      if (focus) focus = closeUp.unmagnify(focus.x, focus.y, focusAt);
+    }
     if (voice) {
       voice.update();
       face.talk = voice.level;
@@ -568,7 +611,7 @@
       face.listen = caption.talking && !voice.speaking;
       face.hear = caption.talking && !ears.hearsItself ? ears.level : 0;
     }
-    if (pointer.hasMoved) face.update(dt, creature, pointer.x, pointer.y, focus);
+    if (pointer.hasMoved) face.update(dt, creature, look.x, look.y, focus);
     else face.update(dt, creature, tx, ty, focus);
     if (pet) {
       jamLook();

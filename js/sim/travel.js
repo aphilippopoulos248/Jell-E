@@ -22,6 +22,11 @@
  * off this one's edge facing it (startCrossing, checkCrossing), the window
  * moves over, and it comes in by the matching edge there (enter). No jumping.
  *
+ * Zoomed in (js/sim/close-up.js), it rests in the middle of the screen
+ * instead of its spot, up close and big. While it's big it holds back there
+ * before it goes anywhere else, so it shrinks before it sets off, and its
+ * buds only go out once it's back to its usual size.
+ *
  * The window covers the whole screen, taskbar included, so that buds can go
  * and press things there. Jell-E itself keeps to the screen's work area,
  * `edgeMargin` inside it: `inset` says how far in from the window's edges
@@ -42,14 +47,16 @@
     /**
      * `cfg` is config.pet, `zoom` the world units per window height;
      * `creature`, `pointer` and `buds` are the page's (it watches where
-     * they are, and starts a task's bud once it has got to it).
+     * they are, and starts a task's bud once it has got to it), and
+     * `closeUp` how zoomed in it is.
      */
-    constructor(cfg, zoom, { creature, pointer, buds }) {
+    constructor(cfg, zoom, { creature, pointer, buds, closeUp }) {
       this.cfg = cfg;
       this.zoom = zoom;
       this.creature = creature;
       this.pointer = pointer;
       this.buds = buds;
+      this.closeUp = closeUp;
 
       this.lead = { x: 0, y: 0, vx: 0, vy: 0 }; // where Jell-E is headed right now
       this.home = { spot: cfg.home }; // its spot: { spot: [-1..1, -1..1] } (a place on the screen), { x, y } or { cursor: true }
@@ -72,13 +79,16 @@
      * (desktop/go.js): { follow } follow the cursor around (true) or stop
      * and stay put (false); { spot: [x, y] } go to a place on the screen
      * (-1..1 each way, +y up); { cursor: true } come to the cursor. Wherever
-     * it goes becomes its spot.
+     * it goes becomes its spot. (Off somewhere, or after the cursor, it's no
+     * longer zoomed in.)
      */
     go(order) {
+      if (order.spot || order.cursor || order.follow === true) this.closeUp.set(false);
       if (order.follow === true) this.following = true;
       if (order.follow === false) {
         this.following = false;
-        this.home = { x: this.lead.x, y: this.lead.y }; // (it stays where it is)
+        // (it stays where it is; zoomed in, it's only in the middle for now: its spot stays where it was)
+        if (!this.closeUp.on) this.home = { x: this.lead.x, y: this.lead.y };
       }
       if (order.spot) this.home = { spot: order.spot };
       if (order.cursor) this.home = { cursor: true };
@@ -120,16 +130,17 @@
       const trips = this.trips;
       this.time = time;
       if (!this.placed) {
-        Object.assign(lead, this._homePoint());
+        Object.assign(lead, this._spotPoint()); // (even if it's to zoom in straight away: it sets off from there)
         this.placed = true;
       }
       if (this.parked && !trips.length && !this.buds.busy()) this.parked = null; // (its buds are home)
 
       // A task at an icon, button or text field: go there, then send a bud the
       // rest of the way. Several waiting: it doesn't go to each in turn, but
-      // splits off buds for all it can reach from there at once.
+      // splits off buds for all it can reach from there at once. (Zoomed in,
+      // once it's back to its usual size.)
       const trip = this._nextTrip();
-      if (trip && !chatting) {
+      if (trip && !chatting && this.closeUp.small) {
         if (this._arrived(trip.x, trip.y) || time - trip.since > p.tripTimeout) {
           trips.shift();
           this.buds.start(trip.id, trip.target, this.creature);
@@ -161,8 +172,10 @@
       else if (this.following) {
         goal = this._nearCursor(p.leash);
         speed = p.followSpeed; // (catching up)
-        this.towing = wasTowing || Math.hypot(goal.x - lead.x, goal.y - lead.y) < 0.02;
-      } else goal = this._homePoint();
+        this.towing = this.closeUp.small && (wasTowing || Math.hypot(goal.x - lead.x, goal.y - lead.y) < 0.02);
+      } else goal = this._homePoint(); // (zoomed in: the middle of the screen)
+      // Still big from zooming in: it shrinks before it sets off.
+      if (goal && !this.towing) goal = this.closeUp.hold(goal, this.middle);
 
       if (this.towing) {
         // Caught up with the cursor: towed along directly, right behind it.
@@ -214,7 +227,7 @@
     checkCrossing() {
       const c = this.crossing;
       if (!c || c.gone) return null;
-      const s = this.creature.silhouetteBounds(this._sil);
+      const s = this.closeUp.bounds(this.creature.silhouetteBounds(this._sil)); // (as big as it looks)
       const e = c.exit;
       const m = 0.02;
       const past = {
@@ -277,12 +290,24 @@
       return this._onScreen(lead.x + (dx / d) * (d - dist), lead.y + (dy / d) * (d - dist));
     }
 
+    /** Where it rests: its spot, or (zoomed in) the middle of the screen. */
     _homePoint() {
+      return this.closeUp.on ? this.middle : this._spotPoint();
+    }
+
+    /** Its spot, as a point. */
+    _spotPoint() {
       if (this.home.cursor) this.home = this._nearCursor(this.cfg.come); // ("come here": that's its spot now)
       const home = this.home;
       if (!home.spot) return this._onScreen(home.x, home.y);
       const [x0, y0, x1, y1] = this._room();
       return { x: (x0 + x1) / 2 + home.spot[0] * ((x1 - x0) / 2), y: (y0 + y1) / 2 + home.spot[1] * ((y1 - y0) / 2) };
+    }
+
+    /** The middle of the screen (of its work area): where it zooms in. */
+    get middle() {
+      const [x0, y0, x1, y1] = this._room();
+      return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
     }
 
     /** How far (x, y) (Jell-E, by default) is from a task's target. */
