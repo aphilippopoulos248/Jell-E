@@ -93,7 +93,7 @@
       this.eyeCalm = 0;        // 0: closed eyes are happy ^ ^ arcs; 1: calm ‿ ‿ ones
       this.joy = 0;            // joy marks (springy, may overshoot)
       this.joyVel = 0;
-      this.blush = 0.7;
+      this.blush = 0;          // 0..1: pink cheeks (only when you compliment it: js/sim/feel.js)
       this.excite = 0;
       this.bounce = 0;         // little hop of the features
       this.bounceVel = 0;
@@ -321,7 +321,7 @@
       this.eyeOpen = approach(this.eyeOpen, eye, 12, dt);
       this.squint = approach(this.squint, busy && !moving && this.cheerT === 0 ? 1 : m ? m.squint : 0, 8, dt);
       this.mouthOpen = approach(this.mouthOpen, mouth, mouth > 0 ? 30 : 10, dt);
-      this.blush = approach(this.blush, this.cheerT > 0 || giggling || nuzzling || (m && m.blush) ? 1 : 0.7 - 0.25 * sad, 6, dt);
+      this.blush = approach(this.blush, feel ? feel.blush : 0, 3, dt); // (fades in and out gently)
 
       // joy marks pop in on a bouncy spring
       this.joyVel += ((joy - this.joy) * 160 - this.joyVel * 12) * dt;

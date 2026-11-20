@@ -203,6 +203,8 @@
       grudge: [15, 60, 150],  // upset with you, it stays that upset for this many seconds if you don't say sorry...
       cool: [8, 20, 30],      // ...and then takes this many to simmer down
       puff: 0.15,             // how much bigger it puffs itself up at its most upset
+      blush: [0.6, 0.85, 1],  // how pink its cheeks go when you compliment it (a little, a real, a huge compliment)...
+      blushHold: [4, 8, 14],  // ...for this many seconds, then it fades
     },
 
     // Desktop pet: the buds Jell-E splits off to do tasks, like opening an app

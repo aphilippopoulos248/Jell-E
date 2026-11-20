@@ -58,6 +58,7 @@ jelle zoom out     # zoom back out: Jell-E goes back to its spot
 jelle celebrate    # see Jell-E celebrate good news of yours (jelle celebrate 1, 2 or 3: how big the news is)
 jelle comfort      # ...feel for you over bad news (1, 2 or 3 likewise)
 jelle upset        # ...get upset with you, as when you're mean to it (1, 2 or 3)
+jelle blush        # ...blush, as when you compliment it (1, 2 or 3)
 jelle forgive      # ...and forgive you, as when you say sorry
 
 jelle sub          # think with your Claude subscription (through Claude Code)
@@ -312,6 +313,10 @@ way a friend would, with its whole body, as it starts to answer.
   back to glare. It talks back and stands up for itself (it's never cruel in
   return), and still does what you ask, only curtly. Bring your cursor close
   and it leans back and puffs up some more; click it and you get a huff.
+- **Compliment it, and it blushes.** Its cheeks are plain the rest of the
+  time; tell it it's cute or clever or that you love it and they go pink
+  (pinker for a bigger compliment) with a bashful giggle, and the pink
+  fades after a few seconds.
 - **Say sorry, and it forgives you**: it lets its breath out and deflates,
   its colour comes back, it looks at you with soft eyes, and it's glad
   again. If you don't, it simmers down by itself after a while (a few
@@ -325,7 +330,7 @@ way a friend would, with its whole body, as it starts to answer.
 - Friendly teasing isn't being mean, and neither is grumbling about your
   computer or telling Jell-E it got something wrong. Claude decides what
   calls for a feeling, and how big.
-- `jelle celebrate`, `jelle comfort`, `jelle upset` and `jelle forgive` show
+- `jelle celebrate`, `jelle comfort`, `jelle upset`, `jelle blush` and `jelle forgive` show
   each one without Claude (no API use). Add 1, 2 or 3 for how big:
   `jelle celebrate 1` is the little hop, `jelle celebrate` (or 3) the whole
   celebration. They start Jell-E if it's off.

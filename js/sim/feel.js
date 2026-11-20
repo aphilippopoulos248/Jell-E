@@ -165,6 +165,12 @@
       this.guard = 0;        // 0..1: your cursor is close, and it doesn't like it
       this.relief = -1;      // seconds since it forgave you (-1: it hasn't just)
 
+      // flattered: you said something nice about it, and it blushes
+      this.flattered = 0;    // 0..1: how pink its cheeks are
+      this.flatterT = 0;     // seconds it stays that pink...
+      this.flatterDepth = 0; // ...and how pink that is
+      this._shy = false;     // a bashful giggle to come, next frame
+
       // what comes out each frame (see the top)
       this.offset = { x: 0, y: 0 };
       this.warp = { sx: 1, sy: 1, lean: 0 };
@@ -205,8 +211,8 @@
     // ---- what's asked of it -----------------------------------------------------
 
     /**
-     * Claude's reply says how it feels: `feeling` is 'celebrate', 'comfort'
-     * or 'upset', with `level` 1 (a little) to 3 (a lot), or 'forgive'.
+     * Claude's reply says how it feels: `feeling` is 'celebrate', 'comfort',
+     * 'upset' or 'blush', with `level` 1 (a little) to 3 (a lot), or 'forgive'.
      */
     start(feeling, level) {
       level = clamp(Math.round(Number(level) || 2), 1, 3);
@@ -214,6 +220,15 @@
       else if (feeling === 'comfort') this._moody('sad', level);
       else if (feeling === 'upset') this._moody('cross', level);
       else if (feeling === 'forgive') this._forgive();
+      else if (feeling === 'blush') this._blush(level);
+    }
+
+    /** You complimented it: it blushes (pinker and longer for a bigger compliment), with a bashful giggle. */
+    _blush(level) {
+      const c = this.cfg;
+      this.flatterDepth = Math.max(c.blush[level - 1], this.flatterT > 0 ? this.flatterDepth : 0);
+      this.flatterT = Math.max(this.flatterT, c.blushHold[level - 1]);
+      this._shy = true;
     }
 
     /** Clicked while it's sad for you: a gentle one. It leans into it (and doesn't sigh for a bit). */
@@ -371,6 +386,10 @@
       this.splash = 0;
       this.cheer = false;
       this.giggle = false;
+      if (this._shy) {
+        this._shy = false;
+        this.giggle = true;
+      }
       this.flash *= Math.exp(-dt / 0.16);
       this.huff *= Math.exp(-dt / 0.35);
       const move = free && !dancing; // (its own moves; otherwise its face, a flash and the fireworks)
@@ -437,6 +456,11 @@
       f.sad = sad;
       f.cross = cross;
       f.glee = this.glee;
+      // its blush: only when you've complimented it (in quickly, out slowly)
+      this.flatterT = Math.max(0, this.flatterT - dt);
+      const pink = this.flatterT > 0 ? this.flatterDepth : 0;
+      this.flattered = approach(this.flattered, pink, pink > this.flattered ? 4 : 0.6, dt);
+      f.blush = this.flattered;
       const [left, right] = this.drops;
       f.tears[0] = left.size;
       f.tears[1] = left.roll;
@@ -472,7 +496,6 @@
         f.round = 0.9;
         f.wide = -0.3;
         f.lookY = 0.25 * gasp - 0.3 * crouch;
-        f.blush = 1;
         if (move) {
           pose.squash = -0.45 * gasp * (1 - crouch) + 1.4 * crouch;
           pose.y = 0.6 * d.hop * gasp * (1 - crouch) - 0.4 * d.hop * crouch;
@@ -555,7 +578,6 @@
           f.eyes = m.name === 'flip' && up > 0.25 ? 1 : 0; // (happy ^ ^ eyes; wide open, going head over heels)
           f.shine = f.eyes;
           f.joy = 1;
-          f.blush = 1;
           f.mouth = 0.5 + 0.3 * up;
           f.wide = 0.6;
         }
@@ -588,7 +610,6 @@
         f.act = u < TADA + 0.5 ? 1 : 0;
         f.eyes = 0;
         f.joy = 1;
-        f.blush = 1;
         f.mouth = 0.75 * (1 - smoothstep(TADA * 0.6, TADA + 0.4, u));
         f.wide = 0.6;
         f.lookY = 0.3 * tada;
@@ -1030,7 +1051,6 @@
       f.act = m && t < OH ? 1 : smoothstep(0.16, 0.24, cross);
       f.eyes = 1;
       f.calm = 1;
-      f.blush = 1; // (red in the face)
       f.squint = 0.3 * cross;
       f.mark = cross * (1 + 0.5 * this.huff);
       // glaring at you: where your cursor is (js/sim/face.js looks there by itself), head down a touch
@@ -1063,7 +1083,6 @@
       f.act = u < 0.85 ? 1 : 0;
       f.eyes = 1;
       f.shine = 0.6 * Math.sin(Math.PI * clamp(u, 0, 1));
-      f.blush = 1;
       f.look = 0.3;
       f.lookY = -0.15 * (1 - u);
       f.tilt = 0.08 * this.side;

@@ -15,8 +15,8 @@
  *
  * And with feeling: it closes its eyes on long held notes (its mouth
  * trembling a little, like vibrato), throws its head back with its eyes
- * squeezed shut on loud high ones, nods into each new line, blushes at
- * words of love and pops its eyes wide at an "oh!" or a "hey!".
+ * squeezed shut on loud high ones, nods into each new line, and pops its
+ * eyes wide at an "oh!" or a "hey!".
  */
 (function (J) {
   'use strict';
@@ -33,7 +33,6 @@
     U: { open: 0.48, wide: -0.85, round: 1 },
     M: { open: 0, wide: 0, round: 0 },
   };
-  const LOVE = /\b(love|loving|lovin'?|heart|kiss|baby|babe|darling|honey|sweetheart|beautiful|hold me)\b/i;
   const SHOUT = /^(oh|ohh+|oo+h|yeah|yea|hey|whoa|woah|woo+|wow|ah)$/i;
   const SYLLABLE = 0.27;     // seconds a syllable usually takes...
   const LINE_TAIL = 0.45;    // ...plus this for the last one of a line, which is often held
@@ -101,7 +100,7 @@
   class Singer {
     constructor() {
       this.on = false;     // singing along?
-      this.lines = null;   // the song's words, timed: [{ t, text, syllables, love, timed }] (null: none)
+      this.lines = null;   // the song's words, timed: [{ t, text, syllables, timed }] (null: none)
       this.line = '';      // the line being sung now ('' between lines), for the speech bubble
       this.lineIndex = -1;
       this.time = 0;
@@ -130,7 +129,7 @@
           const syllables = [];
           for (const word of words) syllablesOf(word).forEach((s, k, list) => syllables.push({ ...s, wordEnd: k === list.length - 1 }));
           const next = i + 1 < all.length ? all[i + 1].t : Math.min(l.t + 8, duration);
-          return { t: l.t, next, text, syllables, love: LOVE.test(text), timed: false };
+          return { t: l.t, next, text, syllables, timed: false };
         });
     }
 
@@ -215,7 +214,6 @@
         f.lookY -= 0.35 * (1 - fresh);
         f.look = Math.max(f.look, 0.6);
       }
-      if (line && line.love) f.blush = 1;
       return f;
     }
 

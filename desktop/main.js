@@ -186,6 +186,7 @@ const FEEL = {
   celebrate: 'Jell-E is celebrating.',
   comfort: 'Jell-E feels for you.',
   upset: 'Jell-E is upset with you.',
+  blush: 'Jell-E is blushing.',
   forgive: 'Jell-E forgives you.',
 };
 const feeling = command === 'feel' ? parseFeeling(song) : null;

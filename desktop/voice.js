@@ -49,6 +49,7 @@ const TONES = {
   celebrate: { pace: [1.03, 1.06, 1.08], pitch: [0.3, 0.6, 0.9] },
   comfort: { pace: [0.95, 0.9, 0.86], pitch: [-0.3, -0.6, -0.9] },
   upset: { pace: [1.02, 1.05, 1.08], pitch: [-0.2, -0.4, -0.6] },
+  blush: { pace: [0.99, 0.98, 0.97], pitch: [0.2, 0.4, 0.6] },
   forgive: { pace: [0.97, 0.97, 0.97], pitch: [0, 0, 0] },
 };
 
