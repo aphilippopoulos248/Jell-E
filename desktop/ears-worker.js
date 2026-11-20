@@ -22,6 +22,9 @@
  *   { type: 'ready' }  or  { type: 'error', message }
  *   { type: 'speech', on }           someone started (or stopped) speaking
  *   { type: 'partial', text }        what they've said so far
+ *   { type: 'peek', text }           while Jell-E's own sound plays (and no
+ *                                    partials are asked for): what was said in
+ *                                    the last PEEK seconds, as it goes
  *   { type: 'final', text, own, seconds }  what they said, once they've stopped;
  *                                    `own`: Jell-E's own sound was playing meanwhile
  */
@@ -36,6 +39,15 @@ const KEEP = 30;            // seconds of sound kept (more than LONGEST + LEAD)
 const LEAD = 0.25;          // seconds from before the speech that go along with it (its first sound)
 const TAIL = 0.3;           // seconds of quiet added after it, so its last word comes out
 const PARTIAL_EVERY = 0.4;  // seconds between live transcripts, while someone is speaking
+const PARTIAL_SPAN = 6;     // seconds: a live transcript is of (at most) this much of the latest speech
+// While Jell-E's own sound plays (its music, its voice), the voice detector
+// can hear a song's singing as someone talking on and on, so what someone
+// says would only be written down once that stops (LONGEST, at worst); and
+// music louder than them can keep it from noticing them at all. So the last
+// PEEK seconds are written down every PEEK_EVERY as well, whatever the
+// detector says: enough for desktop/ears.js to hear "Hey Jell-E" as it's said.
+const PEEK = 2.5;
+const PEEK_EVERY = 0.6;
 
 const port = process.parentPort;
 const post = (message) => port.postMessage(message);
@@ -54,6 +66,8 @@ let speaking = false; // the detector hears someone speaking right now...
 let speechFrom = 0;   // ...since about here
 let partialAt = 0;    // `heard` at the last live transcript
 let lastPartial = '';
+let peekAt = 0;       // `heard` at the last peek
+let lastPeek = '';
 
 port.on('message', ({ data }) => {
   try {
@@ -119,6 +133,8 @@ function reset() {
   speechFrom = 0;
   partialAt = 0;
   lastPartial = '';
+  peekAt = 0;
+  lastPeek = '';
 }
 
 /** The next bit of sound from the microphone. */
@@ -151,10 +167,18 @@ function listen(samples, own) {
     post({ type: 'speech', on: false });
   } else if (speaking && partials && heard - partialAt >= PARTIAL_EVERY * RATE) {
     partialAt = heard;
-    const text = transcribe(Math.max(speechFrom, heard - kept.length + 1), heard);
+    const text = transcribe(Math.max(speechFrom, heard - Math.round(PARTIAL_SPAN * RATE), heard - kept.length + 1), heard);
     if (text && text !== lastPartial) {
       lastPartial = text;
       post({ type: 'partial', text });
+    }
+  }
+  if (!partials && own && heard - peekAt >= PEEK_EVERY * RATE && heard >= PEEK * RATE) {
+    peekAt = heard;
+    const text = transcribe(heard - Math.round(PEEK * RATE), heard);
+    if (text && text !== lastPeek) {
+      lastPeek = text;
+      post({ type: 'peek', text });
     }
   }
 }

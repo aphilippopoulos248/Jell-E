@@ -271,6 +271,7 @@ function start() {
       replying: !!chat.turn,
       answering: !!(chat.turn && chat.turn.spoke),
       working: !!hands.working,
+      music: !!(music.now && !music.now.paused),
     }),
     woke: () => {
       // (you may be about to ask for something, and these take a moment to start)

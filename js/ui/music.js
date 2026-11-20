@@ -147,6 +147,16 @@ registerProcessor('jelle-tap', JelleTap);
     }
 
     /**
+     * Is there music to be heard right now? A song it's playing (not paused),
+     * or, listening to the computer, sound coming out of it (not a pause in
+     * Spotify, say). The microphone hears that too (js/ui/ears.js).
+     */
+    get sounding() {
+      if (this.mode === 'song') return !!this.audio && !this.paused;
+      return this.out.dancing; // (listening: there's music, as of the last update)
+    }
+
+    /**
      * Call every frame: `now` is performance.now(), `speaking` whether Jell-E
      * is talking (its own music goes quieter). Returns { active, dancing, t,
      * songTime, state }: `state` is how the music sounds at time `t` on its

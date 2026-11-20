@@ -221,7 +221,14 @@ you'd type to it, and it answers (out loud too, with its voice on). Say
 - It doesn't listen while your computer is locked or asleep, while Jell-E is
   hidden, or once nobody has touched the keyboard or mouse for five minutes
   (an open microphone keeps a computer from going to sleep). Move the mouse
-  and it listens again.
+  and it listens again. While there's music on (its own, or a jam) it keeps
+  listening anyway: you may just be sitting back listening to it.
+- Music doesn't drown out "Hey Jell-E": a song's singing can sound to it like
+  someone who never stops talking, so while music plays it looks for its name
+  in the last couple of seconds of what it hears, every moment, and wakes as
+  you say it. Music much louder than your voice at the microphone (a laptop's
+  speakers right next to it, say) can still drown you out; headphones, or a
+  little less volume, fix that.
 - `jelle listen off` turns its ears off (the microphone stays off) and
   `jelle listen on` turns them back on, saved in `.env` (`JELLE_LISTEN`).
   *Listen for "Hey Jell-E"* in the tray menu does the same.

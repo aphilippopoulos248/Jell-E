@@ -563,7 +563,7 @@
       voice.update();
       face.talk = voice.level;
       // Listening to you: its own sound (talking, music) may be what the microphone hears.
-      const own = voice.speaking || (music.active && !music.paused);
+      const own = voice.speaking || music.sounding;
       ears.update(now, own);
       face.listen = caption.talking && !voice.speaking;
       face.hear = caption.talking && !ears.hearsItself ? ears.level : 0;

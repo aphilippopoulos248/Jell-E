@@ -29,9 +29,17 @@
  *   - "Bye Jell-E" (goodbye, or "stop listening") ends it: it stops
  *     listening, and says bye back. So does QUIET without anyone talking to it.
  *
+ * Music doesn't keep it from hearing "Hey Jell-E": a song's singing can sound
+ * to the voice detector like someone talking on and on, with no pause to end
+ * it, so while Jell-E's own sound plays, the recogniser also says what was
+ * said in the last couple of seconds as it goes (a 'peek'), and "Hey Jell-E"
+ * in that wakes it straight away.
+ *
  * It doesn't listen for "Hey Jell-E" while the computer is locked or asleep,
  * while Jell-E is hidden, or once nobody has touched the keyboard or mouse for
- * AWAY: an open microphone keeps a computer from going to sleep.
+ * AWAY: an open microphone keeps a computer from going to sleep. (Unless
+ * there's music on: they may be listening, hands off, and the music keeps
+ * the computer awake anyway.)
  * `jelle listen off` (or the tray menu) turns its ears off altogether.
  */
 'use strict';
@@ -89,7 +97,8 @@ class Ears {
    * all (JELLE_LISTEN). `say(text)` hands Jell-E what it heard, to answer;
    * `busy()` says what Jell-E is up to: { replying } (a reply is on its way),
    * { answering } (some of it has been said), { working } (it's using the
-   * computer). `woke()` is called when a conversation starts (so what Jell-E
+   * computer), { music } (there's music on, not paused). `woke()` is called
+   * when a conversation starts (so what Jell-E
    * may need can get going), `told(text)` gets something to say about its
    * ears (in its bubble), and `changed()` is called when they turn on or
    * off, or a conversation starts or ends (the tray menu).
@@ -103,6 +112,7 @@ class Ears {
     this.told = told;
     this.changed = changed;
     this.talking = false;     // in a conversation: what it hears goes to Jell-E
+    this.woken = false;       // ...which "Hey Jell-E" in a peek started, in what they're still saying
     this.lastHeard = 0;       // when someone last talked with Jell-E in it (Date.now())
     this.worker = null;       // the recogniser's process (desktop/ears-worker.js)...
     this.ready = false;       // ...once it has loaded
@@ -178,18 +188,25 @@ class Ears {
 
   /** Someone said something (the recogniser's transcript once they paused); `own`: Jell-E's own sound was playing. */
   _heard({ text, own }) {
-    const said = String(text || '').trim();
+    let said = String(text || '').trim();
+    const woken = this.woken; // ("Hey Jell-E" was in this, and has woken it already: _peek)
+    this.woken = false;
     const words = said.replace(/[^\p{L}\p{N}'\s-]/gu, ' ').trim();
     if (!words || FILLER.test(words)) {
       if (this.talking) this._show('');
       return;
     }
-    if (!this.talking) {
+    if (!this.talking || woken) {
       const wake = WAKE.exec(said);
-      if (!wake) return;
-      this._begin();
+      if (!wake) {
+        // (Written down as a whole, the music drowned out even "Hey Jell-E": what came out is the song.)
+        if (woken) this._show('');
+        return;
+      }
+      if (!woken) this._begin();
+      said = said.slice(wake.index); // (what came before it was the song, most likely)
       // "Hey Jell-E" on its own: it's listening. With more ("Hey Jell-E, what's up?"): that goes to Jell-E too.
-      const more = /[\p{L}\p{N}]/u.test(said.slice(wake.index + wake[0].length));
+      const more = /[\p{L}\p{N}]/u.test(said.slice(wake[0].length));
       if (!more) {
         this._show(spellName(said));
         return;
@@ -226,6 +243,7 @@ class Ears {
   _end(why) {
     if (!this.talking) return;
     this.talking = false;
+    this.woken = false;
     if (this.worker) this.worker.postMessage({ type: 'partials', on: false });
     sendTo(this.win, 'jelle:ears', { type: 'mode', talking: false, why });
     this._update();
@@ -237,10 +255,23 @@ class Ears {
     sendTo(this.win, 'jelle:ears', { type: 'heard', text, final: true });
   }
 
+  /**
+   * "Hey Jell-E" in a peek (what was said in the last couple of seconds, while
+   * its own sound plays): it wakes now, rather than once they've stopped
+   * talking, which the music can keep it from noticing for a while. What
+   * they're saying is written down in full once they've stopped (_heard).
+   */
+  _peek(text) {
+    if (this.talking || !WAKE.test(text)) return;
+    this._begin();
+    this.woken = true;
+  }
+
   /** Every CHECK_EVERY: has the conversation gone quiet? Has everybody gone away? */
   _check() {
     if (!this.on) return;
-    const away = powerMonitor.getSystemIdleTime() >= AWAY;
+    // (With music on, they may be listening to it, hands off: and the music keeps the computer awake anyway.)
+    const away = powerMonitor.getSystemIdleTime() >= AWAY && !this.busy().music;
     if (away !== this.away) {
       this.away = away;
       this._update();
@@ -263,6 +294,7 @@ class Ears {
       (this.talking || !this.away);
     if (!this.pageReady || want === this.mic) return;
     this.mic = want;
+    this.woken = false; // (what they were saying is dropped)
     if (this.worker) this.worker.postMessage({ type: 'reset' });
     sendTo(this.win, 'jelle:ears', { type: 'mic', on: want });
   }
@@ -364,8 +396,14 @@ class Ears {
       case 'speech':
         if (this.talking) sendTo(this.win, 'jelle:ears', { type: 'speech', on: !!message.on });
         break;
-      case 'partial':
-        if (this.talking) sendTo(this.win, 'jelle:ears', { type: 'heard', text: spellName(message.text), final: false });
+      case 'partial': {
+        if (!this.talking) break;
+        const wake = this.woken && WAKE.exec(message.text); // (not the song before "Hey Jell-E")
+        sendTo(this.win, 'jelle:ears', { type: 'heard', text: spellName(wake ? message.text.slice(wake.index) : message.text), final: false });
+        break;
+      }
+      case 'peek':
+        this._peek(message.text);
         break;
       case 'final':
         this._heard(message);
