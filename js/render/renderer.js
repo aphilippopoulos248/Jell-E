@@ -632,7 +632,7 @@
       gl.uniform4f(U.uBounds, pack.bounds[0], pack.bounds[1], pack.bounds[2], pack.bounds[3]);
       gl.uniform1f(U.uZTop, pack.zTop);
       if (face) {
-        gl.uniform4f(U.uFace, face.x, face.y, face.scale, face.tilt);
+        gl.uniform4f(U.uFace, face.x, face.y, face.scale, face.tilt + (face.roll || 0));
         gl.uniform4f(U.uFaceLook, face.lookX, face.lookY, face.eyeOpen, face.blink);
         gl.uniform4f(U.uFaceMood, face.mouthOpen, face.joy, face.blush, face.squint);
         gl.uniform4f(U.uFaceShape, face.mouthWide || 0, face.mouthRound || 0, face.eyeCalm || 0, 0);

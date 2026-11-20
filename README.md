@@ -342,12 +342,20 @@ some Queen", and it puts it on and dances along. Ask it to sing ("sing Happy
 for me", or "sing along" while something plays) and it lip-syncs the words too.
 
 - **It dances to the beat**: it bounces, sways, steps from side to side,
-  shimmies, wiggles, twirls round and jumps, squashing as it lands on each
-  beat and stretching up in between, and picks a new move every couple of
-  bars. How big it dances follows the music: gently in a quiet verse, all out
-  in the chorus. Where there's no clear beat (a slow intro, a ballad) it just
-  sways and floats with it. Playing a song itself, it hears a big moment coming
-  (a drop): it crouches and shivers, then jumps with a splash and a cheer.
+  shimmies, wiggles and twirls round, squashing as it lands on each beat and
+  stretching as it flies, with a new move every two bars.
+- **It follows the song's parts**, and saves the most for the best ones.
+  Through a break (the drums drop out) it only sways and bobs; in a light
+  part it grooves; with the full beat it dances; and in the song's biggest
+  parts (a chorus, a hook, a drop) it jumps around: big jumps, leaps from
+  side to side, skipping across and back, hopping round in a ring, and
+  somersaults. It moves in from the edge of the screen first, so there's room.
+  Now and then it throws a jump into a part that just goes along. Playing a
+  song itself, it knows the whole song before it starts, so it sees a big part
+  coming: it crouches and shivers, then launches into it right on the beat,
+  with a splash and a cheer. Dancing to what the computer plays, it hears a
+  part change a moment after it has. Where there's no clear beat (a slow
+  intro, a ballad) it just sways and floats with the music.
 - **Its colour changes with the music**: it goes through a palette with the
   beat (every beat when the music is lively, every bar when it's calm), flashes
   brighter on strong beats and glows with the bass. Claude picks the song's
@@ -394,19 +402,31 @@ How it works: Claude calls the Music tool (`desktop/music.js`). For YouTube it
 runs yt-dlp, which fetches the song's sound file, and LRCLIB gives its words
 (`desktop/lyrics.js`); both go to the page (`js/ui/music.js`), which plays the
 song in an `<audio>` element. To dance to it, the page decodes a second copy at
-a low sample rate and works through it a few seconds ahead of what you hear
-(`js/sim/groove.js`): every 10 ms of sound becomes a spectrum, and how much
-louder each band just got (spectral flux) marks the drums and new notes. The
+a low sample rate (`js/sim/groove.js`): every 10 ms of sound becomes a
+spectrum, and how much louder each band just got (spectral flux) marks the
+drums and new notes. It goes through the whole song once before it starts
+(half a second or so), for the song's tempo and its parts. Most songs are
+about as loud all the way through, so the parts aren't told by loudness but
+by what's playing: the drum's thump and the bottom end under it (when they
+drop out, that's a break), and how much goes on above them and how wide it's
+spread in the stereo mix (the big parts have more of that than the rest of
+the song with its beat in). The song is cut into sections where that changes,
+each with a level from 0 (a break) to 3 (its biggest parts). Then, as the
+song plays, it works through it again a few seconds ahead of what you hear. The
 tempo is how those onsets repeat, scored at one, two, three and four beats
 later (a real beat repeats at all of them; a syncopated riff doesn't) and
 smoothed over time, and the phase is where a pulse at that tempo lines up best
 with them. A beat clock carries on from there, nudged a little at a time, so
-the beats come evenly. Looking ahead, it's on the beat from the very first
-one. For Spotify and the rest, Chromium captures what goes to the speakers
-(loopback) and an audio worklet hands it to the same code as it plays, so it
-takes a few seconds to find the beat. The singer's voice is the part of the
-middle frequencies that's in the centre of the stereo mix and sounds like
-notes rather than noise. `js/sim/dance.js` turns the beat into moves, a
+the beats come evenly, and tempos near the whole song's win, so a passing
+rhythm doesn't pull the beat away. Looking ahead, it's on the beat from the
+very first one. For Spotify and the rest, Chromium captures what goes to the
+speakers (loopback) and an audio worklet hands it to the same code as it
+plays, so it takes a few seconds to find the beat, and judges each part
+against the last minute or so instead of the whole song. The singer's voice
+is the part of the middle frequencies that's in the centre of the stereo mix
+and sounds like notes rather than noise. `js/sim/dance.js` turns the beat and the song's parts
+into moves (a phrase of eight beats each, counted from where the part began,
+and worked out a moment ahead, as its jelly trails where it's heading), a
 squash, stretch and lean of the whole body (which the shader applies as it
 draws), colours (a turn of hue from Jell-E's blue, with saturation and
 brightness) and its face; `js/sim/sing.js` splits each line of the words into
@@ -629,8 +649,8 @@ Jell-E/
     │   ├── morph.js        desktop pet: turning into a shape (outline → distance field + balloon-like puff)
     │   ├── close-up.js     desktop pet: zooming in: how close up it is, drawn bigger around its middle
     │   ├── travel.js       desktop pet: where Jell-E goes (its spot, following, trips to tasks, crossing screens)
-    │   ├── groove.js       desktop pet: hearing music: the beat (tempo and phase), how loud it is, the singer's voice
-    │   ├── dance.js        desktop pet: dancing to it: the moves, squash and stretch, colours, its face
+    │   ├── groove.js       desktop pet: hearing music: the beat (tempo and phase), a song's parts (breaks, big parts), how loud it is, the singer's voice
+    │   ├── dance.js        desktop pet: dancing to it: the moves for each part of a song, jumping around, squash and stretch, colours, its face
     │   └── sing.js         desktop pet: singing along: syllables, mouth shapes, feeling
     ├── render/
     │   ├── renderer.js     render passes: background → jelly → bloom → screen
@@ -863,4 +883,6 @@ Everything lives in `js/config.js`. Some fun ones:
 | `music.volume` | desktop pet: how loud the songs it plays itself are |
 | `music.latency` | desktop pet: if its dancing looks early or late against the music you hear, shift it (seconds, + = later) |
 | `dance.hop` / `dance.sway` | desktop pet: how high it hops and how far it sways to the music |
-| `dance.squash` / `dance.lean` | desktop pet: how much it squashes on the beat / leans into a sway |
+| `dance.jump` / `dance.roam` | desktop pet: how high it jumps in a song's big parts / how far to each side it jumps around |
+| `dance.squash` / `dance.lean` | desktop pet: how much it squashes on the beat / leans into a sway or a leap |
+| `dance.lead` | desktop pet: how far ahead its moves are worked out, so its wobbly jelly lands on the beat (seconds) |

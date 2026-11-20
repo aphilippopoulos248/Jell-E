@@ -8,7 +8,8 @@
  * From YouTube, Jell-E plays the song itself: yt-dlp finds it (on YouTube
  * Music first, where songs are as they are on the album, so their timed
  * words fit) and fetches its sound file, which goes to the page to play
- * (js/ui/music.js, which dances to it: js/sim/dance.js). Songs fetched are
+ * (js/ui/music.js, which dances to it: js/sim/dance.js, following the song's
+ * parts, which js/sim/groove.js finds). Songs fetched are
  * kept for a while in a folder in the temp folder, for an encore.
  *
  * From Spotify, the Spotify app plays it: Jell-E opens Spotify's search for
@@ -44,7 +45,7 @@ const SPOTIFY_OPENS = 2500;     // ms to give Spotify to come up before Claude l
 
 const MUSIC_TOOL = {
   name: 'Music',
-  description: `Play music and jam to it. While music plays you dance to the beat by yourself (bouncing, swaying, twirling) and change colour with the music; with sing, you also lip-sync the song's words, with feeling.
+  description: `Play music and jam to it. While music plays you dance to the beat by yourself (bouncing, swaying, twirling, and jumping around in a song's big parts) and change colour with the music; with sing, you also lip-sync the song's words, with feeling.
 
 Actions:
 - play: put on a song. From YouTube (the default) you play it yourself; it takes several seconds to find, and the result says what's playing. From Spotify it plays in their Spotify app: this opens Spotify's search for it, and then you press play on the top result yourself with your desktop tools (take a Snapshot, click the top result's Play button), or ask them to. You start dancing as soon as it plays.

@@ -112,6 +112,20 @@
       if (i >= 0) this.trips.splice(i, 1);
     }
 
+    /**
+     * How far Jell-E can go from where it's heading, each way, and still be
+     * on the screen: { left, right, down, up } (world units), into `out`.
+     * (For dancing: js/sim/dance.js.)
+     */
+    roomAround(out = {}) {
+      const [x0, y0, x1, y1] = this._room();
+      out.left = this.lead.x - x0;
+      out.right = x1 - this.lead.x;
+      out.down = this.lead.y - y0;
+      out.up = y1 - this.lead.y;
+      return out;
+    }
+
     /** Is it off somewhere: on the way to a task, waiting for a bud, or going to (or coming from) another screen? */
     get busy() {
       return this.trips.length > 0 || !!this.parked || !!this.crossing || this.comingIn;

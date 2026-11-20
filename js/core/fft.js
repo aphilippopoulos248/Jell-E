@@ -30,6 +30,8 @@
     transform(re, im) {
       const n = this.n;
       const rev = this.rev;
+      const cos = this.cos;
+      const sin = this.sin;
       for (let i = 0; i < n; i++) {
         const j = rev[i];
         if (j > i) {
@@ -42,8 +44,8 @@
         const step = n / size;
         for (let i = 0; i < n; i += size) {
           for (let j = 0, k = 0; j < half; j++, k += step) {
-            const wr = this.cos[k];
-            const wi = -this.sin[k];
+            const wr = cos[k];
+            const wi = -sin[k];
             const a = i + j;
             const b = a + half;
             const tr = wr * re[b] - wi * im[b];

@@ -7,8 +7,10 @@
  *   { type: 'play', id, audio, mime, title, artist, duration, lyrics, sing, mood, colors, volume }
  *       play a song itself: `audio` is its sound file's bytes (from YouTube).
  *       It plays in an <audio> element. A copy decoded at a low sample rate
- *       (light on memory: a few MB a minute) is worked through a little ahead
- *       of what you hear, so Jell-E knows the beat from the very start.
+ *       (light on memory: a few MB a minute) is gone through once before the
+ *       song starts, for its parts (the big ones, the breaks), and then
+ *       worked through a little ahead of what you hear, so Jell-E knows the
+ *       beat from the very start.
  *   { type: 'listen', id, sing, mood, colors }
  *       listen to the computer's sound (Spotify, a browser, anything) and
  *       dance to it. Chromium captures what goes to the speakers ("loopback")
@@ -36,6 +38,7 @@
   const QUIET_PAUSE = 1.5;       // seconds of silence before it stops dancing (it starts again with the music)
   const QUIET_STOP = 5 * 60;     // seconds of silence before it stops listening altogether
   const DUCK = 0.35;             // how loud its own music is while it's talking
+  const SCAN_SLICE = 10;         // ms at a time it spends going through a song before playing it
 
   // Hands the sound it hears over to the page, 1024 frames at a time, with
   // the audio clock's frame number of the first.
@@ -228,6 +231,13 @@ registerProcessor('jelle-tap', JelleTap);
         if (turn !== this.turn) return;
         this._fail(`I couldn't read that song's sound (${err.message}).`);
         return;
+      }
+      // It goes through the whole song before it starts, for its parts (which
+      // are the big ones, where the beat drops out): half a second or so of
+      // work, a little at a time, so Jell-E doesn't freeze meanwhile.
+      while (!this.groove.scan(SCAN_SLICE)) {
+        await new Promise((resolve) => setTimeout(resolve));
+        if (turn !== this.turn) return;
       }
       try {
         await audio.play();

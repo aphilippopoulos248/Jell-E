@@ -155,11 +155,13 @@
       latency: 0.0,           // seconds: dance this much later (more than 0) or earlier (less) than it hears the beat
     },
     dance: {
-      hop: 0.035,             // how high it hops on the beat (world units; bigger for lively moods)
-      sway: 0.045,            // how far it sways from side to side
-      squash: 0.13,           // how much it squashes landing on a beat (and stretches between)
-      lean: 0.22,             // how far it leans into a sway
-      lead: 0.07,             // seconds ahead its moves are worked out, for its wobbly jelly to land on the beat
+      hop: 0.04,              // how high it hops on the beat (world units; bigger for lively moods)
+      sway: 0.06,             // how far it sways from side to side
+      jump: 0.2,              // how high it jumps in a song's big parts...
+      roam: 0.24,             // ...and how far to each side it jumps around
+      squash: 0.13,           // how much it squashes landing on a beat (and stretches as it flies)
+      lean: 0.22,             // how far it leans into a sway or a leap
+      lead: 0.19,             // seconds ahead its moves are worked out, for its wobbly jelly to land on the beat (the middle of it trails where it's heading by about that)
     },
 
     // Desktop pet: the buds Jell-E splits off to do tasks, like opening an app

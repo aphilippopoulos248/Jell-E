@@ -206,7 +206,8 @@
   function petTarget(t, dt) {
     const lead = travel.update(t, dt, { chatting, working });
     const [sx, sy] = sniff(t);
-    return [lead.x + sx + dance.offset.x, lead.y + sy + dance.offset.y];
+    const k = danceReach();
+    return [lead.x + sx + dance.offset.x * k, lead.y + sy + dance.offset.y * k];
   }
 
   /** Zooming in or out (js/sim/close-up.js), now Jell-E has moved. */
@@ -333,6 +334,36 @@
     blobBox.x = mx + blobMiddle.x * k;
     blobBox.y = my - blobMiddle.y * k;
     return blobBox;
+  }
+
+  // Dancing, Jell-E jumps around: its speech bubble (the words it's singing)
+  // and its caption don't jump with it. They go by where it is on the whole:
+  // above the top of its jumps, in the middle of its leaps.
+  const BUBBLE_FOLLOW = 1;  // per second: how quickly they follow where it is, side to side
+  const BUBBLE_SETTLE = 0.6; // per second: how quickly they come back in after a jump
+  let steadyBox = null;
+  let steadyAt = 0;
+  function blobForBubbles(now) {
+    const box = blobOnScreen();
+    if (!dance.active) {
+      steadyBox = null;
+      return box;
+    }
+    if (!steadyBox) steadyBox = { ...box };
+    const dt = Math.min(Math.max((now - steadyAt) / 1000, 0), 0.1);
+    steadyAt = now;
+    const s = steadyBox;
+    const w = (box.right - box.left) / 2;
+    const side = 1 - Math.exp(-BUBBLE_FOLLOW * dt);
+    const settle = 1 - Math.exp(-BUBBLE_SETTLE * dt);
+    s.x += (box.x - s.x) * side;
+    s.y += (box.y - s.y) * side;
+    // (out at once as far as it reaches, back in slowly)
+    s.top = Math.min(box.top, s.top + (box.top - s.top) * settle);
+    s.bottom = Math.max(box.bottom, s.bottom + (box.bottom - s.bottom) * settle);
+    s.left = Math.min(s.x - w, s.left + (s.x - w - s.left) * settle);
+    s.right = Math.max(s.x + w, s.right + (s.x + w - s.right) * settle);
+    return s;
   }
 
   // -- what the app tells the page (desktop/preload.js)
@@ -491,6 +522,26 @@
 
   const CALM = new Set(['chill', 'tender', 'sad', 'dreamy']);
   const danceLook = { warp: { sx: 1, sy: 1, lean: 0, px: 0, py: 0 }, tint: null }; // (for the renderer)
+  const DANCE_MARGIN = 0.04; // dancing, it keeps this much (world units) further from the screen's edges than otherwise: it lands wide, and overshoots
+  const danceRoom = { left: 0, right: 0, down: 0, up: 0 };
+
+  /**
+   * How far its dance moves take it, of what js/sim/dance.js says: zoomed
+   * in, everything it does looks that much bigger on the screen, so it
+   * jumps around less far (though still further than at its usual size).
+   */
+  const danceReach = () => 1 / Math.sqrt(closeUp.scale);
+
+  /** The room Jell-E has to jump around in, from where it's sitting (in its dance's own measure: danceReach). */
+  function roomToDance() {
+    const room = travel.roomAround(danceRoom);
+    const shown = closeUp.scale * danceReach(); // (how much bigger a move looks on the screen)
+    room.left = (room.left - DANCE_MARGIN) / shown;
+    room.right = (room.right - DANCE_MARGIN) / shown;
+    room.down = room.down / shown; // (it's on the ground there)
+    room.up = (room.up - DANCE_MARGIN) / shown;
+    return room;
+  }
 
   /**
    * Moves the dance on, and the singing: called before Jell-E moves, so its
@@ -500,7 +551,7 @@
     const heard = music.update(now, voice.speaking || caption.hearing); // (its own music goes quieter while it talks or listens)
     dance.setDancing(heard.dancing);
     // (it stays put under the chat box, and doesn't dance off while it's busy)
-    dance.update(dt, heard.state, heard.t, !chatting && !working && !travel.busy);
+    dance.update(dt, heard.state, heard.t, !chatting && !working && !travel.busy, roomToDance());
     creature.steady = dance.on;
     creature.spin = dance.spin;
     face.music = dance.active ? singer.update(dt, heard.songTime, heard.state, dance.face, CALM.has(dance.mood)) : null;
@@ -618,8 +669,8 @@
       updateClickable();
       lively = isLively();
       if (voice.speaking) speech.keep(now + BUBBLE_AFTER_VOICE);
-      if (speech.update(now)) speech.place(blobOnScreen(), chatting, inset);
-      if (caption.update(now, dt, ears.level, ears.hearsItself)) caption.place(blobOnScreen(), speech.box, chatRoom, inset);
+      if (speech.update(now)) speech.place(blobForBubbles(now), chatting, inset);
+      if (caption.update(now, dt, ears.level, ears.hearsItself)) caption.place(blobForBubbles(now), speech.box, chatRoom, inset);
     }
     renderer.render(time, creature, blobs, face);
     if (budViews) budViews.render(time, buds);

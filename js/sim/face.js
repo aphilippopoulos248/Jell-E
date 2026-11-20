@@ -24,7 +24,8 @@
  *                eyes (open, squeezed shut, or calmly closed ‿ ‿ when it's
  *                feeling a slow song), where it looks as it nods and sways,
  *                and, singing, the shape of its mouth for each vowel. Its
- *                voice still moves the mouth when it talks.
+ *                voice still moves the mouth when it talks. Turning a
+ *                somersault, its face goes right round with it (`roll`).
  *
  * Looking
  *   The face looks the way the blob is travelling: it slides that way and the
@@ -54,6 +55,7 @@
       this.lookX = 0;          // -1..1, where the face is looking
       this.lookY = 0;
       this.tilt = 0;           // radians, leaning into the motion
+      this.roll = 0;           // radians, turned right round on top of that (a somersault: js/sim/dance.js)
 
       this.eyeOpen = 0;        // 0 = happy ^ ^ arcs, 1 = open eyes
       this.blink = 0;          // 0 = open, 1 = shut
@@ -291,11 +293,16 @@
 
       // ---- face position: rides on the blob, slides toward where it looks
       // and, when the blob stretches out, moves up toward the leading head.
+      // (Turning a somersault, the face goes round the blob's middle with it.)
       const s = this.scale;
       const toHead = 0.25 * clamp(cr.stretch, 0, 1);
-      let gx = cx + (cr.x[0] - cx) * toHead + this.lookX * c.lookShift * s;
-      let gy = cy + (cr.y[0] - cy) * toHead +
-        (this.lookY * c.lookShift + c.offsetY + 0.05 * this.bounce + 0.02 * Math.sin(this.time * 2.2)) * s;
+      this.roll = m && m.roll ? m.roll : 0;
+      const offX = this.lookX * c.lookShift * s;
+      const offY = (this.lookY * c.lookShift + c.offsetY + 0.05 * this.bounce + 0.02 * Math.sin(this.time * 2.2)) * s;
+      const rc = Math.cos(this.roll);
+      const rs = Math.sin(this.roll);
+      let gx = cx + (cr.x[0] - cx) * toHead + offX * rc - offY * rs;
+      let gy = cy + (cr.y[0] - cy) * toHead + offX * rs + offY * rc;
 
       // Keep the whole face on the blob: if an eye or the mouth would end up
       // past the edge (e.g. a thin, stretched blob mid-turn), slide the face
