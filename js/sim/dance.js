@@ -37,7 +37,10 @@
  *
  * Jumping around takes room: `room` says how far it can go each way from
  * where it's sitting, and it moves its dancing over (its `stage`) so that it
- * fits: in from the edge of the screen, down from the top.
+ * fits: in from the edge of the screen, down from the top. DJing
+ * (js/sim/dj.js), it dances inside its ring of musical droplets, and it's
+ * the ring that has to fit (`room.ring`); how hard it's dancing (`vigour`)
+ * is how fast the ring turns.
  *
  * Where there's no clear beat (an intro, a ballad) it floats and sways with
  * the music.
@@ -82,6 +85,8 @@
   const BREATHER = 5;       // in a long big part, every this many phrases is a breather on the spot
   const STAGE_RATE = 2.5;   // per second: how quickly it moves its dancing over to where there's room...
   const STAGE_AHEAD = 2.5;  // ...which it does this many seconds before a bigger part it knows is coming
+  const VIGOUR_UP = 2.2;    // per second: how quickly it gets going (how hard it's dancing: `vigour`)...
+  const VIGOUR_DOWN = 0.6;  // ...and calms down
 
   const frac = (v) => v - Math.floor(v);
   /** 0 on the beat, up to 1 halfway to the next and back: the arc of a little hop. */
@@ -177,6 +182,8 @@
       this.air = 0;         // 0..1: how far off the ground it is (of its highest jump)
       this.time = 0;
       this.stage = { x: 0, y: 0, fit: 1 }; // where it dances, from where it's sitting, and how much smaller for lack of room
+      this.reach = { wide: 0, high: 0 };   // how far its moves go just now, to each side and up (before `stage.fit`)
+      this.vigour = 0;      // 0..1: how hard it's dancing (taking it easy .. jumping around), eased
 
       // what comes out each frame (see the top)
       this.offset = { x: 0, y: 0 };
@@ -220,6 +227,9 @@
      * `t` the time on the music's clock; `free`: it may move around (not
      * while the chat box is under it, or it's busy); `room`: how far it can
      * go from where it's sitting, { left, right, down, up } (world units).
+     * DJing, `room.ring` is its ring of droplets: { inside, wide, up, down },
+     * how far its moves can go inside it (from the middle of them), and how
+     * far the ring itself reaches from where it dances.
      */
     update(dt, s, t, free, room = NO_ROOM) {
       const c = this.cfg;
@@ -317,6 +327,13 @@
 
       this._colour(dt, s, e);
 
+      // How hard it's dancing: jumping around most of all, on its spot less,
+      // just swaying hardly at all. (It takes a moment to get going, and
+      // longer to calm down.)
+      let hard = 0;
+      if (sure && free) hard = AIR[this.now.name] ? 0.7 + 0.3 * clamp((e - 0.7) / 0.25, 0, 1) : 0.5 * clamp((e - 0.45) / 0.45, 0, 1);
+      this.vigour = approach(this.vigour, hard, hard > this.vigour ? VIGOUR_UP : VIGOUR_DOWN, dt);
+
       const f = this.face;
       f.look = this.on * 0.8;
       f.lookX = clamp(pose.lookX, -1, 1);
@@ -352,6 +369,8 @@
       this.intensity = 0;
       this.stage.x = this.stage.y = 0;
       this.stage.fit = 1;
+      this.reach.wide = this.reach.high = 0;
+      this.vigour = 0;
     }
 
     // ---- the song's parts, phrases and moves ------------------------------------
@@ -501,6 +520,7 @@
     _stage(dt, level, sizes, k, room) {
       const st = this.stage;
       let x = 0, y = 0, fit = 1;
+      this.reach.wide = this.reach.high = 0;
       if (room) {
         let wide = 1.3 * sizes.S;
         let high = 2 * sizes.H;
@@ -518,7 +538,20 @@
         }
         wide *= k;
         high *= k;
-        const deep = 0.5 * sizes.H * k;
+        let deep = 0.5 * sizes.H * k;
+        this.reach.wide = wide;
+        this.reach.high = high;
+        // DJing: its moves keep inside its ring of droplets (smaller, if the
+        // ring can't be wide enough), and it's the ring that has to fit on
+        // the screen.
+        const ring = room.ring;
+        if (ring) {
+          // (its moves go `wide` to each side and `high` up: from the middle of them, this far)
+          fit = Math.min(fit, Math.max(ring.inside, 0) / (Math.hypot(wide, high / 2) + 1e-6));
+          wide = Math.max(wide * fit, ring.wide);
+          high = Math.max(high * fit, ring.up);
+          deep = Math.max(deep, ring.down);
+        }
         // side to side: in from the nearer edge, or smaller if there's no room either way
         const lo = wide - room.left, hi = room.right - wide;
         if (lo > hi) {
@@ -717,5 +750,6 @@
   }
 
   Dance.MOODS = Object.keys(MOODS);
+  Dance.tintOf = tintOf; // (the musical droplets' colours are worked out the same way: js/sim/dj.js)
   J.Dance = Dance;
 })(window.JellE = window.JellE || {});

@@ -8,9 +8,16 @@
  * kink. The droplets are blended in with a polynomial smooth-min so they stay
  * connected by gooey strands. As a desktop pet it can also turn into a shape
  * for a moment (js/sim/morph.js): its field then blends over to the shape's.
- * Dancing (js/sim/dance.js), the whole of it is squashed, stretched and
- * leant as it's drawn (uWarp), and its colour turned (uTint). Zoomed in
- * (js/sim/close-up.js), the whole of it is drawn bigger (uCloseUp).
+ * Dancing (js/sim/dance.js), its body is squashed, stretched and leant as
+ * it's drawn (uWarp: its droplets aren't, they've left it), and its colour
+ * turned (uTint). A droplet can have a colour of its own (uDropTint: the
+ * musical ones, js/sim/dj.js). Zoomed in (js/sim/close-up.js), the whole of
+ * it is drawn bigger (uCloseUp).
+ *
+ * Each pixel first works out what's near enough to matter to it (the body?
+ * which droplets?) and only sums those: a droplet across the canvas costs
+ * the pixels of the body nothing, and pixels with nothing near them are done
+ * at once.
  *
  * The camera looks straight down the z axis and the shape is symmetric around
  * z = 0, so a pixel is inside the creature exactly when the SDF at z = 0 is
@@ -56,6 +63,8 @@ uniform vec4      uLobes[MAX_LOBES];   // xy = position, z = radius, w = blend
 uniform int       uLobeCount;
 uniform vec4      uDrops[MAX_DROPS];   // xy = position, z = radius, w = blend
 uniform int       uDropCount;
+uniform vec4      uDropTint[MAX_DROPS]; // a droplet's own colour: x = turn of hue, y = saturation, z = brightness (0: it has none, it's Jell-E's colour), w = how much brighter its glow is
+uniform vec3      uBodyBound;          // a circle around the body and its lobes, before it's squashed: xy = centre, z = radius (negative: there's no body)
 uniform float     uClear;              // 0 = jelly; 1 = clear (a pet's bud on a text field: the text behind it shows)
 uniform vec4      uBounds;             // xy = min, zw = max (world units)
 uniform float     uZTop;               // highest the surface can reach
@@ -84,14 +93,36 @@ uniform vec4      uFaceShape;          // x = open mouth's width (-1 narrow .. 1
 // uCloseUp.xy + (p - uCloseUp.xy) / uCloseUp.z. (z = 1: its usual size.)
 uniform vec3      uCloseUp;
 
-// Dancing (js/sim/dance.js): the squash, stretch and lean of the whole body,
-// undone: what's drawn at p is what's at uWarpPivot + mat2(uWarp) * (p - uWarpPivot).
+// Dancing (js/sim/dance.js): the squash, stretch and lean of its body (not
+// of its droplets), undone: the body drawn at p is the body at
+// uWarpPivot + mat2(uWarp) * (p - uWarpPivot).
 uniform vec4      uWarp;
 uniform vec2      uWarpPivot;
 // ...and its colour: a turn of hue, a saturation and a brightness (identity
 // otherwise), and how much brighter its glow is.
 uniform mat3      uTint;
 uniform float     uGlow;
+
+// What's near this pixel, worked out once (in main): the body, and which
+// droplets. The rest is too far off to make any difference to it.
+const float REACH = 0.12;  // how far past its surface something still shows (its glow, its shadow)
+bool  gBody;
+int   gNear[MAX_DROPS];
+int   gNearCount;
+// ...and its colour here: Jell-E's of the moment, or a droplet's own.
+mat3  gTint;
+float gGlow;
+
+// Where on its body (dancing: squashed, stretched, leant) the point drawn at q is.
+vec2 warped(vec2 q) { return uWarpPivot + mat2(uWarp.xy, uWarp.zw) * (q - uWarpPivot); }
+
+// A droplet's own colour (uDropTint) as a matrix, like uTint (js/render/renderer.js: _tintMatrix).
+mat3 tintOf(vec4 t) {
+  float a = t.y * cos(t.x);
+  float b = t.y * sin(t.x) * 0.57735027;
+  float d = (1.0 - a) / 3.0;
+  return t.z * mat3(a + d, d + b, d - b,  d - b, a + d, d + b,  d + b, d - b, a + d);
+}
 
 const vec2 KEY_DIR = vec2(-0.6, 0.8);          // toward the key light, screen space
 const vec2 SHADOW_OFFSET = vec2(0.016, -0.03);
@@ -162,21 +193,27 @@ float morphSdf(vec3 p) {
 float map(vec3 p) {
   p.z *= 1.08; // a touch flatter than round, like jelly resting on glass
 
-  float d = bodySdf(p);
+  float d = 1e3;
+  if (gBody) {
+    // (dancing: the body is squashed, stretched and leant)
+    vec3 b = vec3(warped(p.xy), p.z);
+    d = bodySdf(b);
 
-  // lobes: soft bulges that make the outline lumpy and liquid
-  for (int i = 0; i < MAX_LOBES; i++) {
-    if (i >= uLobeCount) break;
-    vec4 L = uLobes[i];
-    d = smin(d, length(p - vec3(L.xy, 0.0)) - L.z, L.w);
+    // lobes: soft bulges that make the outline lumpy and liquid
+    for (int i = 0; i < MAX_LOBES; i++) {
+      if (i >= uLobeCount) break;
+      vec4 L = uLobes[i];
+      d = smin(d, length(b - vec3(L.xy, 0.0)) - L.z, L.w);
+    }
+
+    // turned into a shape: blend over to it
+    if (uMorph.z > 0.0) d = mix(d, morphSdf(b), uMorph.z);
   }
 
-  // turned into a shape: blend over to it
-  if (uMorph.z > 0.0) d = mix(d, morphSdf(p), uMorph.z);
-
+  // the droplets near this pixel (where they are: they don't squash with the body)
   for (int i = 0; i < MAX_DROPS; i++) {
-    if (i >= uDropCount) break;
-    vec4 D = uDrops[i];
+    if (i >= gNearCount) break;
+    vec4 D = uDrops[gNear[i]];
     d = smin(d, length(p - vec3(D.xy, 0.0)) - D.z, D.w);
   }
 
@@ -441,8 +478,8 @@ vec3 shadeJelly(vec2 p, vec3 n, float h, float d0, vec4 ink) {
   vec3 H = normalize(normalize(vec3(KEY_DIR * 0.9, 1.0)) + vec3(0.0, 0.0, 1.0));
   col += vec3(4.0) * pow(max(dot(n, H), 0.0), 1200.0);
 
-  // dancing: its colour of the moment (the face keeps its own)
-  col = uTint * col;
+  // dancing: its colour of the moment, or a droplet's own (the face keeps its own)
+  col = gTint * col;
 
   // ---- the face sits on top of the gloss, with just a faint sheen over it,
   // so a highlight can never wash out an eye
@@ -466,9 +503,11 @@ vec4 clearJelly(vec3 n) {
 // --------------------------------------------------------------- main ----
 
 void main() {
-  vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) * uView.z + uView.xy;
-  p = uCloseUp.xy + (p - uCloseUp.xy) / uCloseUp.z; // (zoomed in: drawn bigger)
-  p = uWarpPivot + mat2(uWarp.xy, uWarp.zw) * (p - uWarpPivot); // (dancing: squashed, stretched, leant)
+  // q: where this pixel is. p: where that is on its body (dancing, the body
+  // is drawn squashed, stretched and leant; its face goes with it).
+  vec2 q = (gl_FragCoord.xy - 0.5 * uResolution) * uView.z + uView.xy;
+  q = uCloseUp.xy + (q - uCloseUp.xy) / uCloseUp.z; // (zoomed in: drawn bigger)
+  vec2 p = warped(q);
   float px = uView.z / uCloseUp.z; // (a pixel's size, in world units where it is: edges stay crisp up close)
   bool pet = uPet.x > 0.5;
 
@@ -477,18 +516,57 @@ void main() {
 
   // Nothing of the creature can reach pixels outside its bounding box, nor
   // (a pet's bud on the desktop) pixels behind a window.
-  if (p.x < uBounds.x || p.y < uBounds.y || p.x > uBounds.z || p.y > uBounds.w || hidden(p)) {
+  if (q.x < uBounds.x || q.y < uBounds.y || q.x > uBounds.z || q.y > uBounds.w || hidden(q)) {
     fragColor = bg;
     return;
   }
 
-  float d0 = map(vec3(p, 0.0));
-  vec4 joy = joyMarks(p, px);
+  // What's near enough to this pixel to matter: the body? Which droplets?
+  // And is it a droplet's with a colour of its own (the nearest such)?
+  gBody = uMorph.z > 0.0 || (uBodyBound.z >= 0.0 && distance(p, uBodyBound.xy) < uBodyBound.z + 1.3 * REACH);
+  gNearCount = 0;
+  int own = -1;
+  float ownD = 1e3;
+  for (int i = 0; i < MAX_DROPS; i++) {
+    if (i >= uDropCount) break;
+    vec4 D = uDrops[i];
+    vec2 v = q - D.xy;
+    float reach = D.z + D.w + REACH;
+    float dd = dot(v, v);
+    if (dd < reach * reach) {
+      gNear[gNearCount++] = i;
+      if (uDropTint[i].z > 0.0) {
+        float s = sqrt(dd) - D.z;
+        if (s < ownD) {
+          ownD = s;
+          own = i;
+        }
+      }
+    }
+  }
+  if (!gBody && gNearCount == 0) {
+    fragColor = bg;
+    return;
+  }
+
+  float d0 = map(vec3(q, 0.0));
+  vec4 joy = gBody ? joyMarks(p, px) : vec4(0.0); // (they're by its face)
+
+  // Its colour here: a droplet's own where its surface is the nearest thing,
+  // blending into Jell-E's where they join.
+  gTint = uTint;
+  gGlow = uGlow;
+  if (own >= 0) {
+    float mine = 1.0 - smoothstep(0.0, 0.035, ownD - d0);
+    vec4 t = uDropTint[own];
+    gTint = uTint * (1.0 - mine) + tintOf(t) * mine;
+    gGlow = mix(uGlow, t.w, mine);
+  }
 
   // ---- around the creature: soft shadow + cyan glow
-  float ds = map(vec3(p - SHADOW_OFFSET, 0.0));
+  float ds = map(vec3(q - SHADOW_OFFSET, 0.0));
   float shadow = smoothstep(0.045, -0.03, ds);
-  vec3 glow = uTint * vec3(0.04, 0.22, 1.0) * (0.22 * uGlow) * exp(-max(d0, 0.0) * 38.0);
+  vec3 glow = gTint * vec3(0.04, 0.22, 1.0) * (0.22 * gGlow) * exp(-max(d0, 0.0) * 38.0);
   vec4 outside = pet
     ? vec4(glow, uPet.z * shadow * (1.0 - 0.7 * uClear)) // see-through shadow (fainter under clear jelly), glow is light on top
     : vec4(bg.rgb * (1.0 - 0.5 * shadow) + glow, 1.0);
@@ -499,8 +577,8 @@ void main() {
   }
 
   // ---- the jelly
-  float h = d0 < 0.0 ? surfaceHeight(p) : 0.0;
-  vec3 n = calcNormal(vec3(p, h));
+  float h = d0 < 0.0 ? surfaceHeight(q) : 0.0;
+  vec3 n = calcNormal(vec3(q, h));
   // The face is seen through the curved surface, so it bulges a little
   // with the jelly like a lens.
   vec4 ink = faceInk(p - n.xy * h * 0.3, px);

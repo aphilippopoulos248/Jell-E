@@ -164,6 +164,24 @@
       lead: 0.19,             // seconds ahead its moves are worked out, for its wobbly jelly to land on the beat (the middle of it trails where it's heading by about that)
     },
 
+    // Desktop pet: DJing (js/sim/dj.js): the eight musical droplets it splits
+    // off, which circle around it, each moving to its part of the music.
+    dj: {
+      size: 0.034,            // a droplet's radius, about (smaller when its part is quiet, bigger when it's loud)
+      pop: 0.035,             // how far out of the ring a droplet pops when its part is loud
+      curve: 1.6,             // how marked the swells are (1: as the music's parts come; more: quiet is smaller, only loud is big)
+      near: 0.3,              // the ring's radius while Jell-E takes it easy...
+      far: 0.5,               // ...and the widest it opens up for it to jump around in
+      clear: 0.23,            // from Jell-E's middle, wherever its dancing takes it, to the ring: at least this
+      slow: 0.35,             // how fast the ring turns while it takes it easy (radians a second: once round in 18 s)...
+      fast: 2.4,              // ...and while it's jumping around (once round in under 3 s)
+      spinUp: 1.6,            // how quickly the ring gets up to speed (per second)...
+      spinDown: 0.45,         // ...and slows down again once it has calmed down
+      widen: 2.5,             // how quickly the ring opens up and closes in (per second)
+      follow: 4,              // how quickly the ring follows where Jell-E is dancing (per second)
+      shrink: 0.14,           // Jell-E is this much smaller with all eight out
+    },
+
     // Desktop pet: the buds Jell-E splits off to do tasks, like opening an app
     // or pressing a button (js/sim/buds.js). In the pet's world units (see
     // `pet` above).

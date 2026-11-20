@@ -47,6 +47,8 @@ jelle off          # quit Jell-E
 
 jelle play <song>  # play a song from YouTube and dance to it
 jelle sing <song>  # ...and sing along
+jelle dj <song>    # ...and DJ it: eight musical droplets circle it, each moving to its part of the music
+jelle dj           # DJ what's playing (jelle dj off: stop DJing)
 jelle jam          # dance to whatever the computer is playing (Spotify, ...)
 jelle stop         # stop the music
 
@@ -361,6 +363,20 @@ for me", or "sing along" while something plays) and it lip-syncs the words too.
   brighter on strong beats and glows with the bass. Claude picks the song's
   mood (happy, hype, chill, tender, sad, fierce, dreamy or groovy), which sets
   its colours and how it dances, and can pick colours that suit the song.
+- **DJing**: say "DJ this song" (or "DJ Levels by Avicii") and Jell-E splits
+  off eight musical droplets, one for each part of the music: the kick drum,
+  the bass, the warmth above it, the melody, the vocals, the snare, the
+  hi-hats and the shimmer at the top. They're like the bars of a spectrum
+  display, as droplets: each has its own colour, and swells, glows and pops
+  outward with its part, so you see the kick thump on every beat, the vocals
+  come in, the hi-hats tick. They circle around Jell-E in a ring, like a
+  record turning, while it dances on in the middle: slowly while it takes it
+  easy, faster the harder it dances, round and round when it's jumping about,
+  and slowing down again once it has calmed down. The ring is close around it
+  in a quiet part and opens up before it jumps around, and Jell-E moves out
+  from the edge of the screen so that all of it fits. "Stop DJing" (or
+  stopping the music) and they fly home, one after the other, and melt back
+  in.
 - **Singing**: it shapes its mouth for each syllable (wide open for "ah",
   round for "oh" and "oo", a smile for "ee", lips together for "m", "b" and
   "p"), opening wider when the singer is louder and closing when they take a
@@ -395,8 +411,10 @@ for me", or "sing along" while something plays) and it lip-syncs the words too.
   "louder" and "quieter" work as well (the volume only for songs it plays
   itself; on Spotify it pauses and plays the Spotify app).
 - **Without Claude** (no API use at all): `jelle play <song>`,
-  `jelle sing <song>` (from YouTube), `jelle jam` (dance to what's playing)
-  and `jelle stop`. They start Jell-E if it's off.
+  `jelle sing <song>` and `jelle dj <song>` (from YouTube), `jelle jam`
+  (dance to what's playing), `jelle dj` (DJ what's playing: its own song, or
+  whatever the computer is playing), `jelle dj off` and `jelle stop`. They
+  start Jell-E if it's off.
 
 How it works: Claude calls the Music tool (`desktop/music.js`). For YouTube it
 runs yt-dlp, which fetches the song's sound file, and LRCLIB gives its words
@@ -427,11 +445,28 @@ is the part of the middle frequencies that's in the centre of the stereo mix
 and sounds like notes rather than noise. `js/sim/dance.js` turns the beat and the song's parts
 into moves (a phrase of eight beats each, counted from where the part began,
 and worked out a moment ahead, as its jelly trails where it's heading), a
-squash, stretch and lean of the whole body (which the shader applies as it
-draws), colours (a turn of hue from Jell-E's blue, with saturation and
-brightness) and its face; `js/sim/sing.js` splits each line of the words into
-syllables, spreads them over the time the line takes, and shapes the mouth for
-each vowel.
+squash, stretch and lean of its body (which the shader applies as it draws:
+to its body only, so the droplets it has thrown don't bounce along with it),
+colours (a turn of hue from Jell-E's blue, with saturation and brightness) and
+its face; `js/sim/sing.js` splits each line of the words into syllables,
+spreads them over the time the line takes, and shapes the mouth for each
+vowel.
+
+DJing: `js/sim/groove.js` also splits the sound into eight parts, each judged
+against its own loudest of the last few seconds (so every one of them moves,
+however the song is mixed): the kick is how much louder the bottom end just
+got, the snare and the hi-hats how much the upper middle and the top just
+jumped; the bass, the warmth, the shimmer are the levels of their bands; the
+melody is the middle of the sound out at the sides of the stereo mix, and the
+voice the middle of it. `js/sim/dj.js` is the ring of droplets: each one's
+size, glow and pop from its part, the ring's radius from how far Jell-E's
+moves reach just now, and its speed from how hard Jell-E is dancing
+(`vigour` in `js/sim/dance.js`: most when it's jumping around, eased so it
+speeds up over a second or two and slows down over a few). They're drawn with
+Jell-E, as droplets with colours of their own, so there's a gooey strand
+between them and it as they leave and come home. For each pixel the shader
+first works out what's near enough to matter (the body? which droplets?), so
+a ring of droplets around Jell-E costs its own pixels nothing.
 
 ### Asking Jell-E to use the computer
 
@@ -649,8 +684,9 @@ Jell-E/
     │   ├── morph.js        desktop pet: turning into a shape (outline → distance field + balloon-like puff)
     │   ├── close-up.js     desktop pet: zooming in: how close up it is, drawn bigger around its middle
     │   ├── travel.js       desktop pet: where Jell-E goes (its spot, following, trips to tasks, crossing screens)
-    │   ├── groove.js       desktop pet: hearing music: the beat (tempo and phase), a song's parts (breaks, big parts), how loud it is, the singer's voice
+    │   ├── groove.js       desktop pet: hearing music: the beat (tempo and phase), a song's parts (breaks, big parts), the kick, bass, melody, vocals and the rest, how loud it is
     │   ├── dance.js        desktop pet: dancing to it: the moves for each part of a song, jumping around, squash and stretch, colours, its face
+    │   ├── dj.js           desktop pet: DJing: the ring of eight musical droplets, each moving to its part of the music
     │   └── sing.js         desktop pet: singing along: syllables, mouth shapes, feeling
     ├── render/
     │   ├── renderer.js     render passes: background → jelly → bloom → screen
@@ -886,3 +922,7 @@ Everything lives in `js/config.js`. Some fun ones:
 | `dance.jump` / `dance.roam` | desktop pet: how high it jumps in a song's big parts / how far to each side it jumps around |
 | `dance.squash` / `dance.lean` | desktop pet: how much it squashes on the beat / leans into a sway or a leap |
 | `dance.lead` | desktop pet: how far ahead its moves are worked out, so its wobbly jelly lands on the beat (seconds) |
+| `dj.size` / `dj.pop` / `dj.curve` | desktop pet, DJing: how big a musical droplet is / how far it pops out of the ring when its part is loud / how marked its swells are |
+| `dj.near` / `dj.far` / `dj.clear` | desktop pet, DJing: the ring's radius while Jell-E takes it easy / the widest it opens up / the room it leaves around Jell-E |
+| `dj.slow` / `dj.fast` | desktop pet, DJing: how fast the ring turns while Jell-E takes it easy / while it's jumping around (radians a second) |
+| `dj.spinUp` / `dj.spinDown` | desktop pet, DJing: how quickly the ring gets up to speed / slows down again |

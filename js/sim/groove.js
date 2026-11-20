@@ -43,6 +43,17 @@
  * parts. A whole song is cut into sections at the moments that changes, so
  * what's coming, and when, is known ahead.
  *
+ * The music's parts (`parts`, eight of them, 0..1 each: PARTS below) are what
+ * Jell-E's musical droplets move to when it DJs (js/sim/dj.js), like the
+ * bars of a spectrum display, but by what's playing rather than by pitch
+ * alone: the kick drum's thump, the bass, the warmth above it, the melody
+ * (the middle of the sound out at the sides of the stereo mix, where the
+ * instruments are), the singer's voice (the middle of it), the snare and
+ * claps, the hi-hats, and the shimmer at the top. Each is judged against its
+ * own loudest of the last little while, so every one of them moves, however
+ * the song is mixed. The drums' ones jump on each hit and fall back; the
+ * others follow how loud their part is.
+ *
  * Times are in seconds on the clock of whatever the sound is coming from:
  * the song's own time for a song, the audio clock for what it hears.
  */
@@ -99,6 +110,27 @@
   const MIN_PART = 3;          // ...and no other section than this
   const LIVE_EVERY = 1;        // seconds between looks at what's usual, as it plays
   const LIVE_DWELL = 2;        // seconds a level lasts at least, as it plays
+
+  // The music's parts (see the top), in the order of `state.parts`. `hit`: a
+  // drum's (it jumps on each hit); the others follow their part's level.
+  const PARTS = [
+    { name: 'kick', hit: true },
+    { name: 'bass' },
+    { name: 'warm' },
+    { name: 'tune' },
+    { name: 'voice' },
+    { name: 'snare', hit: true },
+    { name: 'hat', hit: true },
+    { name: 'shine' },
+  ];
+  const WARM_HI = 500;         // Hz: the warmth is from the bass up to here
+  const TUNE = [350, 4000];    // Hz: where the melody mostly is
+  const SNARE = [900, 3200];   // Hz: where a snare or a clap cracks...
+  const HAT_LO = 3200;         // ...and the hi-hats tick above that
+  const PART_RANGE = 12 * DB;  // a part this far under its loudest lately is at nothing
+  const PART_MEMORY = 9;       // seconds over which a part's loudest fades from memory
+  const PART_FALL = [9, 5];    // per second: how quickly a part falls back, a drum's and the others'
+  const HIT_FLOOR = [1.2, 0.35]; // a hit under this isn't one (the kick's thump; the others' flux)
 
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -438,6 +470,13 @@
         bright: f(), // 0..1: how high the voice's sound is
         low: f(),    // the bottom end's level (the bass bands', averaged)...
         high: f(),   // ...and the level of everything above it
+        // the music's parts (see the top), the ones not already here:
+        thump: f(),  // the kick: how much louder the bottom end just got
+        warm: f(),   // the level just above the bass
+        tune: f(),   // the level of the middle, out at the sides mostly
+        snare: f(),  // how much the upper middle just jumped
+        hat: f(),    // ...and the top
+        shine: f(),  // the level of the top
       };
       // The same step by step (a tenth of a second each): what a song's parts are told by.
       const steps = keep === RING ? STEPS : Math.ceil(keep / HOP) + 1;
@@ -460,6 +499,9 @@
 
       // as it plays: what's usual lately, and the part it's in
       this.live = { usual: null, nextLook: -Infinity, level: 0, since: -Infinity, drive: 0 };
+      // the music's parts: each one's loudest lately, and the last frame looked at
+      this.partPeak = new Float32Array(PARTS.length);
+      this.partFrame = -1;
 
       // what it's like now (update() fills it in)
       this.state = {
@@ -471,6 +513,8 @@
         // when it started and ends, and the level of the next (a whole song,
         // gone through: `mapped`; otherwise it ends who knows when)
         drive: 0, level: 0, mapped: false, partStart: -Infinity, partEnd: Infinity, nextLevel: 0,
+        // the music's parts right now, 0..1 each (PARTS: kick, bass, warm, tune, voice, snare, hat, shine)
+        parts: new Float32Array(PARTS.length),
       };
       this._voiceEnv = 0;
       this._energy = 0;
@@ -588,6 +632,8 @@
       s.confidence = this.confidence;
       s.sure = !!c && this.confidence > 0.25 && !s.silent;
 
+      this._parts(f, dt, s);
+
       // The part of the song it's in.
       if (this.map && this.map.done) {
         const part = this.map.at(t);
@@ -601,6 +647,46 @@
         this._partNow(t, f, s);
       }
       return s;
+    }
+
+    /**
+     * The music's parts at frame `f` (state.parts, see the top), from the
+     * frames since the last look: each against its own loudest lately, the
+     * drums' jumping on a hit and falling back, the others easing along.
+     */
+    _parts(f, dt, s) {
+      const F = this.f;
+      const out = s.parts;
+      const peak = this.partPeak;
+      const oldest = Math.max(this.frames - this.cap + 1, 0);
+      // (the frames since the last look; a jump in time: just this one)
+      let from = this.partFrame + 1;
+      if (from > f || from < f - 20) from = f;
+      from = Math.max(from, oldest);
+      this.partFrame = f;
+      const fade = Math.exp(-dt / PART_MEMORY);
+      for (let c = 0; c < PARTS.length; c++) {
+        const part = PARTS[c];
+        let now = 0;
+        if (part.name === 'voice') {
+          now = s.voice; // (already against what's usual, and eased)
+        } else if (!s.silent) {
+          const a = part.name === 'kick' ? F.thump : part.name === 'bass' ? F.low : F[part.name];
+          let v = 0;
+          for (let k = from; k <= f; k++) v = Math.max(v, a[k % this.cap]);
+          peak[c] = Math.max(peak[c] * fade, v);
+          if (part.hit) {
+            const floor = HIT_FLOOR[c === 0 ? 0 : 1];
+            now = clamp((v - 0.15 * peak[c]) / (0.85 * Math.max(peak[c], floor)), 0, 1);
+          } else {
+            // (hardly there at all, the whole time: it's not playing)
+            now = clamp(1 - (peak[c] - v) / PART_RANGE, 0, 1) * smoothstep(0.25, 0.7, peak[c]);
+          }
+        }
+        // up at once, back down more slowly
+        const fall = PART_FALL[part.hit ? 0 : 1];
+        out[c] = now >= out[c] ? now : Math.max(now, out[c] * Math.exp(-fall * dt));
+      }
     }
 
     /** The time of beat number `n` (on the current beat clock), or NaN. */
@@ -707,8 +793,22 @@
       this.bins = {
         bass: [bin(30), bin(BASS_HI)], mid: [bin(BASS_HI), bin(TREBLE_LO)], treble: [bin(TREBLE_LO), n / 2],
         voice: [bin(VOICE_LO), bin(Math.min(VOICE_HI, this.sr / 2 * 0.95))],
+        tune: [bin(TUNE[0]), bin(Math.min(TUNE[1], this.sr / 2 * 0.95))],
       };
       this.hz = hz;
+      // The bands of the music's parts (see the top): [first, one past the last].
+      const band = (f) => {
+        let b = 0;
+        while (b < BANDS && BAND_LO * Math.pow(top / BAND_LO, (b + 0.5) / BANDS) < f) b++;
+        return b;
+      };
+      const some = ([a, b]) => (b > a ? [a, b] : [Math.max(Math.min(a, BANDS - 1), 0), Math.max(Math.min(a, BANDS - 1), 0) + 1]);
+      this.partBands = {
+        warm: some([this.bassBands, band(WARM_HI)]),
+        snare: some([band(SNARE[0]), band(SNARE[1])]),
+        hat: some([band(HAT_LO), BANDS]),
+        shine: some([band(TREBLE_LO), BANDS]),
+      };
     }
 
     /** One frame: the spectrum of the sound from sample `start`, and what it says. */
@@ -762,9 +862,12 @@
         lv[b] = Math.log(1 + 300 * Math.sqrt(p / (E[b + 1] - E[b])));
       }
       const prev = this.prevBands;
+      const PB = this.partBands;
       let flux = 0;
       let bassFlux = 0;
       let thump = 0; // (how much louder the bottom end just got, as it is, not on a log scale: a drum's thump, not a quiet note)
+      let snare = 0; // (how much the upper middle just jumped, and the top: a snare or a clap, a hi-hat)
+      let hat = 0;
       for (let b = 0; b < BANDS; b++) {
         const before = Math.max(prev[b], b > 0 ? prev[b - 1] : 0, b < BANDS - 1 ? prev[b + 1] : 0);
         const up = Math.max(lv[b] - before, 0);
@@ -773,6 +876,8 @@
           bassFlux += up;
           thump += Math.max(Math.exp(lv[b]) - Math.exp(before), 0);
         }
+        if (b >= PB.snare[0] && b < PB.snare[1]) snare += up;
+        if (b >= PB.hat[0] && b < PB.hat[1]) hat += up;
       }
       prev.set(lv);
       const onset = flux + 1.5 * bassFlux;
@@ -832,6 +937,20 @@
       high /= BANDS - this.bassBands || 1;
       F.low[i] = low;
       F.high[i] = high;
+      // The music's parts (see the top) that aren't worked out yet.
+      const level = ([a, b]) => {
+        let s = 0;
+        for (let k = a; k < b; k++) s += lv[k];
+        return s / (b - a);
+      };
+      F.thump[i] = thump;
+      F.snare[i] = snare / (PB.snare[1] - PB.snare[0]);
+      F.hat[i] = hat / (PB.hat[1] - PB.hat[0]);
+      F.warm[i] = level(PB.warm);
+      F.shine[i] = level(PB.shine);
+      // (the melody: what's out at the sides, and a little of the middle, so a mono song has one too)
+      const [tlo, thi] = this.bins.tune;
+      F.tune[i] = Math.log(1 + 300 * Math.sqrt((sum(ps, this.bins.tune) + 0.15 * sum(pm, this.bins.tune)) / Math.max(thi - tlo, 1)));
       const sides = sum(ps, this.bins.mid) + sum(ps, this.bins.treble);
       const step = this._step;
       step.n++;
@@ -1080,5 +1199,6 @@
   }
 
   Groove.FPS = FPS;
+  Groove.PARTS = PARTS.map((p) => p.name);
   J.Groove = Groove;
 })(window.JellE = window.JellE || {});

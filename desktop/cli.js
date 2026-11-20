@@ -6,7 +6,7 @@
  *
  * The settings it switches (sub/api, voice on/off, listen on/off) are saved
  * in .env and switch a running Jell-E straight away; they don't start one.
- * The music commands (play, sing, jam, stop) and zooming in and out go to
+ * The music commands (play, sing, dj, jam, stop) and zooming in and out go to
  * the running Jell-E, which starts first if it's off (except to stop or to
  * zoom out).
  *
@@ -31,6 +31,8 @@ const HELP = `usage: jelle [command]
 
   jelle play <song>  play a song from YouTube and dance to it
   jelle sing <song>  play a song from YouTube and sing along
+  jelle dj <song>    play a song from YouTube and DJ it: eight musical droplets circle Jell-E,
+                     each moving to its part of the music (jelle dj: what's playing; jelle dj off: stop)
   jelle jam          dance to whatever the computer is playing (Spotify, ...)
   jelle stop         stop the music
 
@@ -62,15 +64,17 @@ if (['help', '-h', '--help'].includes(typed)) {
   console.log(HELP);
   process.exit(0);
 }
-// The music commands: `play <song>` and `sing <song>` (the song as typed), `jam`, `stop`.
-const tune = /^(play|sing)(?:\s+(.*))?$/i.exec(words);
+// The music commands: `play <song>`, `sing <song>` and `dj <song>` (the song
+// as typed; `dj` alone is what's playing, `dj off` stops DJing), `jam`, `stop`.
+const djOff = /^dj (off|stop)$/.test(typed);
+const tune = djOff ? null : /^(play|sing|dj)(?:\s+(.*))?$/i.exec(words);
 const song = tune ? (tune[2] || '').trim() : '';
-const command = tune ? tune[1].toLowerCase() : typed === 'jam' || typed === 'stop' ? typed : COMMANDS[typed];
+const command = djOff ? 'dj-off' : tune ? tune[1].toLowerCase() : typed === 'jam' || typed === 'stop' ? typed : COMMANDS[typed];
 if (!command) {
   console.log(`jelle: unknown command "${typed}"\n\n${HELP}`);
   process.exit(1);
 }
-if (tune && !song) {
+if (tune && !song && command !== 'dj') {
   console.log(`jelle: say what to ${command}, like: jelle ${command} happy by pharrell williams`);
   process.exit(1);
 }

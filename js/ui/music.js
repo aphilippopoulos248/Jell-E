@@ -4,14 +4,14 @@
  * Jell-E can dance (js/sim/dance.js) and sing along (js/sim/sing.js).
  *
  * The app (desktop/music.js) says what to do (window.jelleDesktop.onMusic):
- *   { type: 'play', id, audio, mime, title, artist, duration, lyrics, sing, mood, colors, volume }
+ *   { type: 'play', id, audio, mime, title, artist, duration, lyrics, sing, dj, mood, colors, volume }
  *       play a song itself: `audio` is its sound file's bytes (from YouTube).
  *       It plays in an <audio> element. A copy decoded at a low sample rate
  *       (light on memory: a few MB a minute) is gone through once before the
  *       song starts, for its parts (the big ones, the breaks), and then
  *       worked through a little ahead of what you hear, so Jell-E knows the
  *       beat from the very start.
- *   { type: 'listen', id, sing, mood, colors }
+ *   { type: 'listen', id, sing, dj, mood, colors }
  *       listen to the computer's sound (Spotify, a browser, anything) and
  *       dance to it. Chromium captures what goes to the speakers ("loopback")
  *       and an audio worklet hands it over as it comes. It's only measured,
@@ -23,6 +23,10 @@
  *       a song's words, which came after it started.
  *   { type: 'sing', on }   { type: 'mood', mood, colors }   { type: 'pause' }
  *   { type: 'resume' }     { type: 'volume', volume }       { type: 'stop' }
+ *   { type: 'dj', on }
+ *       DJ it (or stop): its eight musical droplets split off and circle
+ *       around it, each moving to its part of the music (js/sim/dj.js).
+ *       (`dj` with a song or with listening: from the start.)
  * It tells the app how it's going with musicState({ id, state, error, duration }):
  * state 'playing', 'listening', 'paused', 'ended', 'stopped' or 'error'.
  *
@@ -82,7 +86,7 @@ registerProcessor('jelle-tap', JelleTap);
       this.groove = new J.Groove();
       this.mode = null;      // 'song' (playing one itself), 'listen' (the computer's sound) or null
       this.id = 0;           // the app's id for what it's doing
-      this.info = null;      // { title, artist, duration, lyrics, sing, mood, colors }
+      this.info = null;      // { title, artist, duration, lyrics, sing, dj, mood, colors }
       this.audio = null;     // the <audio> element playing a song
       this.url = null;
       this.listening = null; // { ctx, stream, node }
@@ -118,9 +122,11 @@ registerProcessor('jelle-tap', JelleTap);
           this.onSong(this.info);
           break;
         case 'sing':
+        case 'dj':
         case 'mood':
           if (!this.info) break;
           if (event.type === 'sing') this.info.sing = !!event.on;
+          else if (event.type === 'dj') this.info.dj = !!event.on;
           else Object.assign(this.info, { mood: event.mood || this.info.mood, colors: event.colors || this.info.colors });
           this.onSong(this.info);
           break;
@@ -205,7 +211,7 @@ registerProcessor('jelle-tap', JelleTap);
       const turn = this.turn;
       this.mode = 'song';
       this.id = ev.id;
-      this.info = { title: ev.title, artist: ev.artist, duration: ev.duration, lyrics: ev.lyrics || null, sing: !!ev.sing, mood: ev.mood, colors: ev.colors };
+      this.info = { title: ev.title, artist: ev.artist, duration: ev.duration, lyrics: ev.lyrics || null, sing: !!ev.sing, dj: !!ev.dj, mood: ev.mood, colors: ev.colors };
       if (Number.isFinite(ev.volume)) this.volume = clamp(ev.volume, 0, 1);
       this.onSong(this.info);
 
@@ -274,7 +280,7 @@ registerProcessor('jelle-tap', JelleTap);
       const turn = this.turn;
       this.mode = 'listen';
       this.id = ev.id;
-      this.info = { title: '', artist: '', duration: NaN, lyrics: null, sing: !!ev.sing, mood: ev.mood, colors: ev.colors };
+      this.info = { title: '', artist: '', duration: NaN, lyrics: null, sing: !!ev.sing, dj: !!ev.dj, mood: ev.mood, colors: ev.colors };
       this.onSong(this.info);
       let stream = null;
       let ctx = null;

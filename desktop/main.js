@@ -62,7 +62,8 @@
  * `--jelle=listen-on` and `--jelle=listen-off` whether it listens for "Hey
  * Jell-E": saved for next time, and the running Jell-E switches too (they
  * don't start one).
- * `--jelle=play` and `--jelle=sing` (with `--jelle-song=...`), `--jelle=jam`
+ * `--jelle=play`, `--jelle=sing` and `--jelle=dj` (with `--jelle-song=...`;
+ * `dj` without one DJs what's on), `--jelle=dj-off`, `--jelle=jam`
  * and `--jelle=stop` are music (MUSIC below): the running Jell-E does them,
  * starting first if it's off (apart from stop). So are `--jelle=zoom-in` and
  * `--jelle=zoom-out` (ZOOM below; zooming out doesn't start it).
@@ -151,6 +152,12 @@ if (change) change.save();
 const MUSIC = {
   play: { call: (s) => ({ action: 'play', song: s }), says: (s) => `Jell-E is putting on "${s}" (from YouTube).` },
   sing: { call: (s) => ({ action: 'play', song: s, sing: true }), says: (s) => `Jell-E is going to sing "${s}" (from YouTube).` },
+  // (DJing: a song, or with none given, what's on: its own song, or whatever the computer is playing)
+  dj: {
+    call: (s) => (s ? { action: 'play', song: s, dj: true } : music && music.playing ? { action: 'dj', dj: true } : { action: 'listen', dj: true }),
+    says: (s) => (s ? `Jell-E is going to DJ "${s}" (from YouTube).` : "Jell-E is DJing what's playing."),
+  },
+  'dj-off': { call: () => ({ action: 'dj', dj: false }), says: () => 'Jell-E has stopped DJing.' },
   jam: { call: () => ({ action: 'listen' }), says: () => "Jell-E is dancing to what's playing." },
   stop: { call: () => ({ action: 'stop' }), says: () => 'Jell-E has stopped the music.' },
 };
@@ -174,7 +181,7 @@ if (!app.requestSingleInstanceLock({ command, song })) {
 } else if (change) {
   report(`Jell-E is off; when it starts, it ${change.does}.`);
   app.quit();
-} else if (command === 'off' || command === 'stop' || command === 'zoom-out') {
+} else if (command === 'off' || command === 'stop' || command === 'dj-off' || command === 'zoom-out') {
   report('Jell-E is already off.');
   app.quit();
 } else {
@@ -184,7 +191,7 @@ if (!app.requestSingleInstanceLock({ command, song })) {
       SWITCHES[asked].apply(); // (the new one saved it)
       updateTrayMenu();
     } else if (MUSIC[asked]) {
-      if (asked !== 'stop') show();
+      if (asked !== 'stop' && asked !== 'dj-off') show();
       playMusic(asked, (data && data.song) || '');
     } else if (ZOOM[asked]) {
       if (asked === 'zoom-in') show();
@@ -500,12 +507,17 @@ function stopWorking() {
  */
 function playMusic(asked, what) {
   if (!music) return;
-  if (asked !== 'stop' && asked !== 'jam' && !what) {
+  const needsSong = asked === 'play' || asked === 'sing';
+  if (needsSong && !what) {
     sendTo(win, 'jelle:speech', { type: 'error', text: `What should I ${asked}? (jelle ${asked} <song>)` });
     return;
   }
   music.run(MUSIC[asked].call(what)).then((outcome) => {
-    if (asked === 'stop' || asked === 'jam') return;
+    if (!what) {
+      // (nothing put on: only a word if it couldn't)
+      if (!outcome.ok) sendTo(win, 'jelle:speech', { type: 'error', text: outcome.content.map((c) => c.text || '').join(' ') });
+      return;
+    }
     const now = music.now;
     const text = outcome.ok && now
       ? `\u266A ${now.title}${now.artist ? `, by ${now.artist}` : ''}`

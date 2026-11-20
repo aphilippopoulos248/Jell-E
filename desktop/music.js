@@ -1,8 +1,10 @@
 /*
  * Jell-E's music (main process): the Music tool, which Claude
  * (desktop/chat.js) calls to play a song and dance to it, to dance to
- * whatever's playing, to sing along, and to stop. The `jelle play`, `jelle
- * sing`, `jelle jam` and `jelle stop` commands (desktop/cli.js, by way of
+ * whatever's playing, to sing along, to DJ it (its eight musical droplets
+ * split off and circle it, each moving to its part of the music:
+ * js/sim/dj.js), and to stop. The `jelle play`, `jelle sing`, `jelle dj`,
+ * `jelle jam` and `jelle stop` commands (desktop/cli.js, by way of
  * desktop/main.js) do the same without Claude.
  *
  * From YouTube, Jell-E plays the song itself: yt-dlp finds it (on YouTube
@@ -51,21 +53,23 @@ Actions:
 - play: put on a song. From YouTube (the default) you play it yourself; it takes several seconds to find, and the result says what's playing. From Spotify it plays in their Spotify app: this opens Spotify's search for it, and then you press play on the top result yourself with your desktop tools (take a Snapshot, click the top result's Play button), or ask them to. You start dancing as soon as it plays.
 - listen: dance to whatever the computer is playing right now (Spotify, a video, anything): "dance to this".
 - sing: start (sing: true) or stop (sing: false) singing along to what's playing.
+- dj: start (dj: true) or stop (dj: false) DJing what's playing: you split off eight musical droplets, one for each part of the music (the kick drum, the bass, the warmth, the melody, the vocals, the snare, the hi-hats, the shimmer), each in its own colour and moving to its part like the bars of a spectrum display. They circle around you while you dance on in the middle, slowly while you take it easy and faster the harder you dance. When you stop they fly home and melt back into you.
 - mood: change how you dance to what's playing (mood, colors).
 - pause, resume, stop: the music. stop with keep_music: true stops you dancing to music you didn't put on, but leaves it playing.
 - volume: how loud the songs you play yourself are.
 
-Use it whenever they ask you to play a song or some music, to dance, jam or groove, or to sing a song (play it with sing: true). Pick the mood that suits the song.`,
+Use it whenever they ask you to play a song or some music, to dance, jam or groove, to sing a song (play it with sing: true), or to DJ: "DJ this song" or "DJ this" is dj: true for what's already playing; "DJ <a song>" is play with dj: true. Pick the mood that suits the song.`,
   input_schema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['play', 'listen', 'sing', 'mood', 'pause', 'resume', 'stop', 'volume'] },
+      action: { type: 'string', enum: ['play', 'listen', 'sing', 'dj', 'mood', 'pause', 'resume', 'stop', 'volume'] },
       song: {
         type: 'string',
         description: 'For play: what to play. The title and artist is best ("Happy by Pharrell Williams"); otherwise something to search for, or a YouTube link.',
       },
       source: { type: 'string', enum: ['youtube', 'spotify'], description: 'For play: where from. YouTube unless they ask for Spotify.' },
       sing: { type: 'boolean', description: 'For play and listen: sing along too (when they ask you to sing). For sing: true starts, false stops.' },
+      dj: { type: 'boolean', description: 'For play and listen: DJ it too, with your musical droplets (when they ask you to DJ). For dj: true starts, false stops.' },
       mood: { type: 'string', enum: MOODS, description: "How the song feels: it sets how you dance, your face and your colours." },
       colors: {
         type: 'array',
@@ -90,7 +94,7 @@ class Music {
     this.helper = helper;
     this.changed = changed;
     // What's on: { id, kind: 'song' | 'listen', source: 'youtube' | 'spotify' | 'computer',
-    // title, artist, duration, lyrics, sing, mood, colors, paused, ours (Jell-E put it on),
+    // title, artist, duration, lyrics, sing, dj, mood, colors, paused, ours (Jell-E put it on),
     // app (listening: the app playing it, as Windows' media controls name it), prefer }
     this.now = null;
     this.lastId = 0;
@@ -123,6 +127,8 @@ class Music {
         return this._listen(input, style);
       case 'sing':
         return this._sing(input.sing !== false);
+      case 'dj':
+        return this._dj(input.dj !== false);
       case 'mood':
         if (!this.now) return failed("There's no music on.");
         Object.assign(this.now, { mood: style.mood || this.now.mood, colors: style.colors || this.now.colors });
@@ -170,7 +176,7 @@ class Music {
     const asked = String(input.song).trim();
     this.stop({ keepMusic: false });
     const id = ++this.lastId;
-    const now = (this.now = { id, kind: 'song', source: 'youtube', title: asked, sing: !!input.sing, ...style, ours: true });
+    const now = (this.now = { id, kind: 'song', source: 'youtube', title: asked, sing: !!input.sing, dj: !!input.dj, ...style, ours: true });
     this.changed();
     const fetching = (this.fetching = new AbortController());
     let song;
@@ -203,7 +209,7 @@ class Music {
     const answer = this._answer(id, START_TIMEOUT);
     this._send({
       type: 'play', id, audio: new Uint8Array(audio.buffer, audio.byteOffset, audio.byteLength), mime: mimeOf(song.file),
-      title: song.title, artist: song.artist, duration: song.duration, lyrics: now.lyrics, sing: now.sing,
+      title: song.title, artist: song.artist, duration: song.duration, lyrics: now.lyrics, sing: now.sing, dj: now.dj,
       mood: now.mood, colors: now.colors, ...(Number.isFinite(input.volume) && { volume: clamp(input.volume, 0, 1) }),
     });
     if (early === undefined) {
@@ -222,7 +228,8 @@ class Music {
     const sung = !now.sing ? '' : now.lyrics && now.lyrics.length
       ? ' and singing along: you know its words'
       : early === undefined ? ' and singing along (its words are on their way)' : " and mouthing along to the singing (you couldn't find its words)";
-    return toolResult(true, `Playing "${song.title}"${song.artist ? ` by ${song.artist}` : ''} from YouTube${length}. You're dancing to it${sung}.`);
+    const decks = now.dj ? " and DJing it: your eight musical droplets are out, circling you" : '';
+    return toolResult(true, `Playing "${song.title}"${song.artist ? ` by ${song.artist}` : ''} from YouTube${length}. You're dancing to it${sung}${decks}.`);
   }
 
   // ---- listening: Spotify, or whatever is playing ---------------------------------
@@ -244,7 +251,7 @@ class Music {
     return toolResult(true,
       `Spotify is showing its search results for "${asked}", but it doesn't start by itself: press play on the top result ` +
       '(take a Snapshot and click the top result\'s Play button, named like "Play <song> by <artist>"; if Spotify isn\'t up yet, wait a moment and look again), ' +
-      `or ask them to. As soon as it plays you dance along by yourself${input.sing ? ', singing too' : ''}: you're listening to the computer's sound.`);
+      `or ask them to. As soon as it plays you dance along by yourself${input.sing ? ', singing too' : ''}${input.dj ? ', DJing it with your musical droplets' : ''}: you're listening to the computer's sound.`);
   }
 
   async _listen(input, style) {
@@ -254,17 +261,17 @@ class Music {
     const what = playing && playing.status === 'playing' && playing.title
       ? ` It's "${playing.title}"${playing.artist ? ` by ${playing.artist}` : ''} (in ${appName(playing.app)}).`
       : " Nothing seems to be playing yet: you'll start as soon as something does.";
-    return toolResult(true, `You're listening to the computer's sound and dancing to it${input.sing ? ', singing along' : ''}.${what}`);
+    return toolResult(true, `You're listening to the computer's sound and dancing to it${input.sing ? ', singing along' : ''}${input.dj ? ', DJing it with your musical droplets' : ''}.${what}`);
   }
 
   /** Starts the page listening to the computer's sound, and watching what's playing. */
   async _startListening(input, style, { source, prefer = null, ours }) {
     this.stop({ keepMusic: true });
     const id = ++this.lastId;
-    const now = (this.now = { id, kind: 'listen', source, sing: !!input.sing, ...style, ours, prefer, app: null, key: null });
+    const now = (this.now = { id, kind: 'listen', source, sing: !!input.sing, dj: !!input.dj, ...style, ours, prefer, app: null, key: null });
     this.changed();
     const answer = this._answer(id, START_TIMEOUT);
-    this._send({ type: 'listen', id, sing: now.sing, mood: now.mood, colors: now.colors });
+    this._send({ type: 'listen', id, sing: now.sing, dj: now.dj, mood: now.mood, colors: now.colors });
     const started = await answer;
     if (started.state !== 'listening') {
       if (this.now === now) this._forget();
@@ -337,6 +344,17 @@ class Music {
       : now.kind === 'listen' && !now.title
         ? "Done: you're singing along, mouthing to the singer's voice (you don't know what song it is, so you don't have its words)."
         : "Done: you're singing along, mouthing to the singer's voice (you couldn't find its words).");
+  }
+
+  /** Starts or stops DJing what's on: the page's musical droplets (js/sim/dj.js). */
+  async _dj(on) {
+    const now = this.now;
+    if (!now) return failed("There's no music on. Put a song on first (play, with dj: true), or listen to what's playing (listen, with dj: true).");
+    now.dj = on;
+    this._send({ type: 'dj', on });
+    return toolResult(true, on
+      ? `Done: you're DJing${now.title ? ` "${now.title}"` : ''}. Your eight musical droplets have split off and are circling you, each moving to its part of the music.`
+      : "Done: you've stopped DJing; your droplets are coming home (you're still dancing).");
   }
 
   async _pause(pause) {

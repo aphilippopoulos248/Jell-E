@@ -159,13 +159,14 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
 
   /**
    * Music to play or listen to, and dance to (js/ui/music.js lists them):
-   * { type: 'play', id, audio, mime, title, artist, duration, lyrics, sing,
+   * { type: 'play', id, audio, mime, title, artist, duration, lyrics, sing, dj,
    * mood, colors, volume } a song to play, `audio` being its sound file's
    * bytes (a Uint8Array) and `lyrics` its words, timed ([{ t, text }]) or
-   * null; { type: 'listen', id, sing, mood, colors } listen to the
+   * null; { type: 'listen', id, sing, dj, mood, colors } listen to the
    * computer's sound; { type: 'track', title, artist, duration, position, at,
    * playing, lyrics } what's playing while it listens; { type: 'lyrics', id,
    * lyrics } a song's words, come after it started; { type: 'sing', on },
+   * { type: 'dj', on } (DJ it, with its musical droplets, or stop),
    * { type: 'mood', mood, colors }, { type: 'pause' }, { type: 'resume' },
    * { type: 'volume', volume } or { type: 'stop' }.
    */

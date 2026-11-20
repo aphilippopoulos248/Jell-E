@@ -14,8 +14,9 @@
  * its buds (js/sim/buds.js, js/render/bud-views.js), changing shape
  * (js/sim/morph.js), zooming in (js/sim/close-up.js), its speech bubble
  * (js/ui/speech.js), its voice (js/ui/voice.js), and music: playing it and
- * listening (js/ui/music.js, js/sim/groove.js), dancing (js/sim/dance.js)
- * and singing along (js/sim/sing.js). And its ears: the microphone
+ * listening (js/ui/music.js, js/sim/groove.js), dancing (js/sim/dance.js),
+ * singing along (js/sim/sing.js) and DJing, with its ring of musical
+ * droplets (js/sim/dj.js). And its ears: the microphone
  * (js/ui/ears.js) and the caption of what it hears you say (js/ui/caption.js).
  */
 (function (J) {
@@ -62,11 +63,16 @@
   // and the canvases for the ones that are away (js/render/bud-views.js).
   const buds = pet ? new J.Buds(cfg.buds) : null;
   const budViews = pet ? new J.BudViews(cfg, zoom, canvas) : null;
-  // Jell-E is drawn with its droplets and the buds that are near it; the buds
-  // get first pick of the slots (droplets are just for show).
+  // Desktop pet: DJing, its ring of musical droplets (js/sim/dj.js).
+  const deck = pet ? new J.Deck(cfg.dj) : null;
+  const DJ_SPLASH = 0.35; // how many droplets it throws while it DJs, of the usual
+  // Jell-E is drawn with its droplets, its musical droplets and the buds that
+  // are near it; the musical ones and the buds get first pick of the slots
+  // (droplets are just for show). The musical ones have colours of their own.
   const BUD_SLOTS = J.shaders.MAX_DROPS - 4;
   const blobs = !pet ? droplets : {
-    pack: (out) => droplets.pack(out, buds.packNear(out, 0, BUD_SLOTS), J.shaders.MAX_DROPS),
+    pack: (out) => droplets.pack(out, buds.packNear(out, deck.pack(out, 0), BUD_SLOTS), J.shaders.MAX_DROPS),
+    packTints: (out) => deck.packTints(out, 0),
   };
 
   // Desktop pet: turning into a shape for a moment (js/sim/morph.js).
@@ -218,7 +224,7 @@
     // Up close, the droplets it throws are drawn as much bigger and fly as
     // much further on the screen: it throws fewer. None while it zooms, so it
     // glides in clean (each one also costs the GPU a lot, drawn this big).
-    droplets.rate = closeUp.busy ? 0 : 1 / closeUp.scale;
+    droplets.rate = closeUp.busy ? 0 : (deck.active ? DJ_SPLASH : 1) / closeUp.scale; // (DJing, its musical droplets are the show: fewer of the others)
     // Drawn bigger. (Back to its usual size, its usual canvas comes back once
     // it has settled: that takes new buffers, a moment you'd see on the move.)
     renderer.closeUp = closeUp.active || (renderer.closeUp && lively) ? closeUp.view : null;
@@ -239,6 +245,7 @@
     droplets.shift(dx, dy);
     face.shift(dx, dy);
     morph.shift(dx, dy);
+    deck.shift(dx, dy);
     renderer.resetSwirl();
     canvas.style.visibility = '';
     entering = null;
@@ -269,7 +276,7 @@
     if (Math.abs(pointer.x - lastPX) + Math.abs(pointer.y - lastPY) > 1e-4) pointerMovedAt = time;
     lastPX = pointer.x;
     lastPY = pointer.y;
-    if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking || dance.active || caption.hearing || closeUp.busy) return true;
+    if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking || dance.active || deck.active || caption.hearing || closeUp.busy) return true;
     if (Math.hypot(creature.headVx, creature.headVy) > 0.03) return true;
     if (Math.abs(creature.stretch) > 0.05 || creature.jiggle > 0.05) return true;
     for (const L of creature.lobes) if (Math.hypot(L.vx, L.vy) > 0.05) return true;
@@ -532,16 +539,53 @@
    */
   const danceReach = () => 1 / Math.sqrt(closeUp.scale);
 
-  /** The room Jell-E has to jump around in, from where it's sitting (in its dance's own measure: danceReach). */
+  /**
+   * The room Jell-E has to jump around in, from where it's sitting (in its
+   * dance's own measure: danceReach). DJing, with the ring its droplets
+   * make around it (`room.ring`: see ringToDance).
+   */
   function roomToDance() {
     const room = travel.roomAround(danceRoom);
     const shown = closeUp.scale * danceReach(); // (how much bigger a move looks on the screen)
+    room.ring = deck.active ? ringToDance(room, shown) : null; // (from the room as it is on the screen)
     room.left = (room.left - DANCE_MARGIN) / shown;
     room.right = (room.right - DANCE_MARGIN) / shown;
     room.down = room.down / shown; // (it's on the ground there)
     room.up = (room.up - DANCE_MARGIN) / shown;
     return room;
   }
+
+  // DJing (js/sim/dj.js): the ring of musical droplets around where Jell-E
+  // dances. It's as wide as the dancing needs (the moves of this part of the
+  // song, with room to spare between Jell-E and the droplets), at most as
+  // wide as fits on the screen; then the dancing keeps inside it.
+  const RING_SPARE = 1.06; // Jell-E goes a little further than its moves say (it's jelly): the ring allows for that
+  const ring = { inside: 0, wide: 0, up: 0, down: 0 }; // (for js/sim/dance.js, in its measure)
+  const ringNow = { radius: 0, cap: 0, lift: 0 };      // (in world units, for the droplets)
+  function ringToDance(room, shown) {
+    const d = cfg.dj;
+    const k = danceReach();
+    const scale = closeUp.scale;
+    // The droplets may go nearer the screen's edges than Jell-E's middle does.
+    const edge = cfg.pet.edgeMargin - 0.07;
+    const outer = d.pop + 1.4 * d.size; // (from the ring out to a droplet's far side, at its biggest)
+    const fits = Math.min(room.left + room.right, room.down + room.up) / 2 + edge;
+    const cap = Math.max(Math.min(d.far, fits / scale - outer), d.clear + 0.01);
+    // (its moves go `wide` to each side and `high` up: from the middle of them, this far)
+    const moves = Math.hypot(dance.reach.wide, dance.reach.high / 2) * k * dance.stage.fit;
+    const need = moves * RING_SPARE + d.clear;
+    const radius = Math.min(Math.max(need, Math.min(d.near, cap)), cap);
+    const lift = (dance.reach.high / 2) * k * dance.stage.fit; // (the middle of its jumps)
+    ringNow.radius = radius;
+    ringNow.cap = cap;
+    ringNow.lift = lift;
+    ring.inside = (cap - d.clear) / RING_SPARE / k;
+    ring.wide = ((radius + outer) * scale - edge - DANCE_MARGIN) / shown;
+    ring.up = ((lift + radius + outer) * scale - edge - DANCE_MARGIN) / shown;
+    ring.down = ((radius + outer - lift) * scale - edge) / shown;
+    return ring;
+  }
+  const ringCentre = { x: 0, y: 0 };
 
   /**
    * Moves the dance on, and the singing: called before Jell-E moves, so its
@@ -551,9 +595,21 @@
     const heard = music.update(now, voice.speaking || caption.hearing); // (its own music goes quieter while it talks or listens)
     dance.setDancing(heard.dancing);
     // (it stays put under the chat box, and doesn't dance off while it's busy)
+    // (DJing: asked to, for as long as there's music)
+    deck.set(music.active && !!(music.info && music.info.dj));
     dance.update(dt, heard.state, heard.t, !chatting && !working && !travel.busy, roomToDance());
     creature.steady = dance.on;
     creature.spin = dance.spin;
+    if (deck.active) {
+      // Its droplets circle where it's dancing (not bouncing along with it),
+      // faster the harder it dances.
+      const k = danceReach();
+      ringCentre.x = travel.lead.x + dance.stage.x * k;
+      ringCentre.y = travel.lead.y + dance.stage.y * k + ringNow.lift;
+      deck.update(dt, creature, { centre: ringCentre, radius: ringNow.radius, cap: ringNow.cap, vigour: dance.vigour, parts: heard.dancing ? heard.state.parts : null });
+      if (deck.pops) creature.poke(0.1 * deck.pops);
+    }
+    renderer.keep = deck.active ? deck.box : null; // (its canvas covers the ring at its widest: no remaking it as the ring opens up)
     face.music = dance.active ? singer.update(dt, heard.songTime, heard.state, dance.face, CALM.has(dance.mood)) : null;
   }
 
@@ -641,7 +697,7 @@
     if (morph) morph.update(dt, creature);
     if (buds) {
       buds.update(dt, creature);
-      creature.sizeTarget = buds.bodySize(); // (a little smaller for each bud that's out)
+      creature.sizeTarget = buds.bodySize() * deck.bodySize(); // (a little smaller for each bud that's out, and with its musical droplets out)
     }
     droplets.update(dt, creature);
     // The face looks at the real cursor (not the sniff-wobbled target).

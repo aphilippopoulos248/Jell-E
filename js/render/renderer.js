@@ -71,6 +71,11 @@
       this.dance = null;
       this.tintData = new Float32Array(9);
       this.warpBounds = [0, 0, 0, 0];
+      this.drawnBounds = [0, 0, 0, 0];
+      // Pet: a box ([x0, y0, x1, y1], world units) its canvas covers whatever
+      // else, or null (js/main.js sets it: the ring of musical droplets,
+      // js/sim/dj.js, so the canvas isn't remade as the ring widens).
+      this.keep = null;
       // Pet, zoomed in (js/sim/close-up.js; js/main.js sets it every frame,
       // null when it isn't): { x, y, scale }, all of it drawn `scale` times
       // as big around (x, y).
@@ -103,6 +108,9 @@
       this.bodyData = new Float32Array(S.MAX_BODY * 4);
       this.lobeData = new Float32Array(S.MAX_LOBES * 4);
       this.dropData = new Float32Array(S.MAX_DROPS * 4);
+      this.dropTint = new Float32Array(S.MAX_DROPS * 4); // the droplets' own colours (see _packCreature)
+      this.tinted = false;     // ...any?
+      this.bodyBound = [0, 0, -1]; // a circle around the body and its lobes (x, y, radius; -1: no body)
 
       this.width = 0;
       this.height = 0;
@@ -363,7 +371,17 @@
       return m;
     }
 
-    /** Packs the creature into uniform arrays and works out its bounding box. */
+    /**
+     * Packs the creature into uniform arrays and works out its bounding
+     * boxes: its body's (`body`: with its lobes and face, as it is before
+     * dancing squashes it) and its droplets' (`drops`, null if there are
+     * none), each with room for the glow and the shadow.
+     *
+     * `droplets.pack(out)` writes the droplets (vec4s: x, y, radius, blend)
+     * and returns how many; if it has `packTints(out, count)`, that writes
+     * a colour of its own for each that has one (vec4s: turn of hue,
+     * saturation, brightness (0: none), glow).
+     */
     _packCreature(creature, droplets, face) {
       const k = this.cfg.creature.softness;
       const bodyCount = this._packBody(creature, k);
@@ -391,13 +409,32 @@
         maxR = Math.max(maxR, L.r);
       }
 
+      // a circle around the body and its lobes (the shader skips them for pixels far from it)
+      const bound = this.bodyBound;
+      if (bodyCount + lobeCount > 0) {
+        bound[0] = (minX + maxX) / 2;
+        bound[1] = (minY + maxY) / 2;
+        bound[2] = Math.hypot(maxX - minX, maxY - minY) / 2;
+      } else {
+        bound[2] = -1;
+      }
+
       const drops = this.dropData;
       const dropCount = droplets.pack(drops);
+      let dMinX = Infinity, dMinY = Infinity, dMaxX = -Infinity, dMaxY = -Infinity;
       for (let i = 0; i < dropCount; i++) {
         const x = drops[i * 4], y = drops[i * 4 + 1], r = drops[i * 4 + 2];
-        minX = Math.min(minX, x - r); maxX = Math.max(maxX, x + r);
-        minY = Math.min(minY, y - r); maxY = Math.max(maxY, y + r);
+        dMinX = Math.min(dMinX, x - r); dMaxX = Math.max(dMaxX, x + r);
+        dMinY = Math.min(dMinY, y - r); dMaxY = Math.max(dMaxY, y + r);
         maxR = Math.max(maxR, r); // (a bud on its own is all droplets)
+      }
+      if (droplets.packTints) {
+        this.dropTint.fill(0);
+        droplets.packTints(this.dropTint, dropCount);
+        this.tinted = true;
+      } else if (this.tinted) {
+        this.dropTint.fill(0);
+        this.tinted = false;
       }
 
       // the joy marks pop out past the blob's upper right
@@ -424,9 +461,33 @@
         bodyK: k,
         lobeCount,
         dropCount,
-        bounds: [minX - margin, minY - margin, maxX + margin, maxY + margin],
+        body: minX <= maxX ? [minX - margin, minY - margin, maxX + margin, maxY + margin] : null,
+        drops: dropCount ? [dMinX - margin, dMinY - margin, dMaxX + margin, dMaxY + margin] : null,
         zTop,
       };
+    }
+
+    /**
+     * The box around all of it as it's drawn: its body (dancing: squashed,
+     * stretched and leant by `warp`), its droplets where they are, and the
+     * box to keep (`keep`), if there's one.
+     */
+    _drawnBounds(pack, warp) {
+      const out = this.drawnBounds;
+      out[0] = out[1] = Infinity;
+      out[2] = out[3] = -Infinity;
+      const add = (b) => {
+        if (!b) return;
+        out[0] = Math.min(out[0], b[0]);
+        out[1] = Math.min(out[1], b[1]);
+        out[2] = Math.max(out[2], b[2]);
+        out[3] = Math.max(out[3], b[3]);
+      };
+      add(pack.body && warp ? this._warpBounds(pack.body, warp) : pack.body);
+      add(pack.drops);
+      add(this.keep);
+      if (out[0] > out[2]) out[0] = out[1] = out[2] = out[3] = 0; // (nothing at all)
+      return out;
     }
 
     /**
@@ -588,9 +649,10 @@
       const pack = this._packCreature(creature, droplets, face);
       const dance = this.dance;
       const closeUp = this.closeUp;
+      // (as it's drawn: its body squashed if it's dancing, its droplets where they are)
+      const drawn = this._drawnBounds(pack, dance && dance.warp);
       if (this.pet) {
-        // (as it's drawn: dancing, then zoomed in)
-        const drawn = dance ? this._warpBounds(pack.bounds, dance.warp) : pack.bounds;
+        // (...then zoomed in)
         if (closeUp) {
           this._fitCloseUp(this._closeUpBounds(drawn, closeUp)); // (may make new targets, as it starts)
         } else {
@@ -629,7 +691,9 @@
       gl.uniform4fv(U.uDrops, this.dropData);
       gl.uniform1i(U.uDropCount, pack.dropCount);
       gl.uniform1f(U.uClear, (extra && extra.clear) || 0);
-      gl.uniform4f(U.uBounds, pack.bounds[0], pack.bounds[1], pack.bounds[2], pack.bounds[3]);
+      gl.uniform4fv(U.uDropTint, this.dropTint);
+      gl.uniform3f(U.uBodyBound, this.bodyBound[0], this.bodyBound[1], this.bodyBound[2]);
+      gl.uniform4f(U.uBounds, drawn[0], drawn[1], drawn[2], drawn[3]);
       gl.uniform1f(U.uZTop, pack.zTop);
       if (face) {
         gl.uniform4f(U.uFace, face.x, face.y, face.scale, face.tilt + (face.roll || 0));
