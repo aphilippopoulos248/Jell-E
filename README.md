@@ -55,6 +55,11 @@ jelle stop         # stop the music
 jelle zoom         # zoom in: Jell-E comes up close, big, in the middle of the screen
 jelle zoom out     # zoom back out: Jell-E goes back to its spot
 
+jelle celebrate    # see Jell-E celebrate good news of yours (jelle celebrate 1, 2 or 3: how big the news is)
+jelle comfort      # ...feel for you over bad news (1, 2 or 3 likewise)
+jelle upset        # ...get upset with you, as when you're mean to it (1, 2 or 3)
+jelle forgive      # ...and forgive you, as when you say sorry
+
 jelle sub          # think with your Claude subscription (through Claude Code)
 jelle api          # think with the API key (ANTHROPIC_API_KEY in .env)
 jelle voice on     # say replies out loud (ElevenLabs)
@@ -76,7 +81,9 @@ Jell-E if it's off). The tray menu has the same switches. See
 what you'd ask Jell-E for, without Claude (so without any API use), and start
 it if it's off: see [Jamming to music](#jamming-to-music). So do `jelle zoom`
 and `jelle zoom out` (zooming out doesn't start it): see
-[Zooming in](#zooming-in). (`npm start` also starts it, attached to the
+[Zooming in](#zooming-in). And `jelle celebrate`, `jelle comfort`,
+`jelle upset` and `jelle forgive` show how it feels about what you tell it:
+see [Feelings](#feelings). (`npm start` also starts it, attached to the
 terminal, which is handy for seeing its logs while working on it.)
 
 - It's half the size of the browser version. It sits in its **spot** (the
@@ -91,6 +98,9 @@ terminal, which is handy for seeing its logs while working on it.)
 - Ask it to **zoom in** and it comes up close: it glides to the middle of
   the screen and grows big, until you ask it to zoom out (see
   [Zooming in](#zooming-in)).
+- It has **feelings** about what you tell it: it celebrates your good news,
+  feels for you over your bad news, and gets upset with you if you're mean
+  to it, until you say sorry (see [Feelings](#feelings)).
 - **More than one monitor**: Jell-E travels between them. It glides to the
   edge your monitors share, slips off it and comes in from the matching edge
   on the other one, at the same height. It does that when it follows your
@@ -270,6 +280,73 @@ Jelly, Jolly...) and, in a conversation, sends the rest to Jell-E
 misheard, or not meant for it at all. The models come from sherpa-onnx's
 releases on GitHub, checked against their hashes, and are kept in
 `%APPDATA%\jell-e\ears`.
+
+### Feelings
+
+Tell Jell-E what's going on with you, typed or out loud, and it reacts the
+way a friend would, with its whole body, as it starts to answer.
+
+- **Good news, and it celebrates with you.** "I fixed that bug" gets a happy
+  hop and a cheer. "I passed my exam" and it jumps for joy. "I GOT THE JOB!"
+  and it's a whole celebration: it gasps, eyes wide and shining, crouches,
+  and then leaps about and turns somersaults, changing colour every time it
+  lands, with jelly fireworks (colourful droplets) going off at the top of
+  its jumps, and ends on a "ta-da!". It's a different routine each time. It
+  stays bubbly for a while after: it glows a little, giggles, and can't help
+  a hop now and then.
+- **Bad news, and it feels for you.** A spilled coffee, and its face falls
+  for a moment: worried brows, drooping eyes, a little frown. Something that
+  really hurts, and it sags, its colour drains and its glow dims, its eyes go
+  wet, and it comes a little closer to your cursor, looking down and up at
+  you. For the heavy things, tears well up and roll down its cheeks, and now
+  and then it sighs. It stays sad with you for a while (up to a minute for
+  the worst news) and comes round slowly. It keeps what it says short and
+  gentle. Click it while it's sad and, instead of cheering, it closes its
+  eyes and leans into it.
+- **Be mean to it, and it gets upset with you.** Insult it and it doesn't
+  just take it: it starts ("what?!"), then bristles. Its brows come down, it
+  glares at your cursor and pouts, an anger mark throbs by its head, it
+  puffs itself up and flushes from blue through purple to red, the more
+  upset the redder. Really cross, it stamps and fumes (little puffs of
+  steam), then sulks: it turns away with a "hmph!", eyes shut, and looks
+  back to glare. It talks back and stands up for itself (it's never cruel in
+  return), and still does what you ask, only curtly. Bring your cursor close
+  and it leans back and puffs up some more; click it and you get a huff.
+- **Say sorry, and it forgives you**: it lets its breath out and deflates,
+  its colour comes back, it looks at you with soft eyes, and it's glad
+  again. If you don't, it simmers down by itself after a while (a few
+  minutes, when it was really upset).
+- Sad for you or upset with you, it doesn't dance to music until that has
+  passed. If it's already dancing when good news comes, it carries on, and
+  celebrates with a cheer, a flash and the fireworks.
+- With its voice on, how it feels is in its voice too: a little faster and
+  higher when it's happy for you, slower and lower when it's sad, brisker
+  when it's cross.
+- Friendly teasing isn't being mean, and neither is grumbling about your
+  computer or telling Jell-E it got something wrong. Claude decides what
+  calls for a feeling, and how big.
+- `jelle celebrate`, `jelle comfort`, `jelle upset` and `jelle forgive` show
+  each one without Claude (no API use). Add 1, 2 or 3 for how big:
+  `jelle celebrate 1` is the little hop, `jelle celebrate` (or 3) the whole
+  celebration. They start Jell-E if it's off.
+- How big it celebrates, how long each feeling lasts and how far it sags or
+  puffs up are `feel` in `js/config.js`.
+
+How it works: Claude starts its reply with a tag saying how Jell-E feels,
+like `[celebrate 3]`, `[comfort 2]`, `[upset 1]` or `[forgive]`
+(`desktop/feel.js` has what it's told about them). It costs nothing extra:
+the tag is part of the reply Claude was writing anyway, so there's no second
+request, and Jell-E reacts the moment the reply starts. The app takes the tag
+out of the reply as it streams in, so it never shows in the bubble and is
+never read out, and sends it to the page, where `js/sim/feel.js` acts it out.
+Celebrating is made of its dance moves (`js/sim/dance.js`), without the
+music, at a beat of its own; the fireworks are droplets with colours of their
+own, drawn with it like its musical droplets. The sad and cross faces (the
+brows, the drooping or lowered eyelids, the frown, the tears, the anger mark)
+are drawn in the shader with the rest of its face (`js/shaders/jelly.js`,
+from `js/sim/face.js`), and its colour is the same turn of hue the dancing
+uses. A feeling isn't switched off when the reply ends: it wears off over
+time, and the next tag (a sorry, say) changes it.
 
 ### Changing shape
 

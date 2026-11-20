@@ -50,6 +50,14 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
    */
   onVoice: (listener) => ipcRenderer.on('jelle:voice', (_event, event) => listener(event)),
 
+  /**
+   * How Jell-E feels about what you told it (desktop/feel.js; js/sim/feel.js
+   * acts it out): { feeling: 'celebrate' | 'comfort', level: 1 | 2 | 3 }.
+   * Good news, and it celebrates with you; bad news, and it feels for you.
+   * The level is how big the news is.
+   */
+  onFeel: (listener) => ipcRenderer.on('jelle:feel', (_event, event) => listener(event)),
+
   // ---- hearing you (desktop/ears.js) ----
 
   /**

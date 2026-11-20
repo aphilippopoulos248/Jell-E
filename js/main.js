@@ -18,6 +18,9 @@
  * singing along (js/sim/sing.js) and DJing, with its ring of musical
  * droplets (js/sim/dj.js). And its ears: the microphone
  * (js/ui/ears.js) and the caption of what it hears you say (js/ui/caption.js).
+ * And its feelings: celebrating your good news with you, feeling for you
+ * over your bad news, and getting upset with you when you're mean to it
+ * (js/sim/feel.js).
  */
 (function (J) {
   'use strict';
@@ -54,6 +57,19 @@
   if (pet) pointer.box = document.documentElement;
 
   pointer.onTap = () => {
+    if (feel && feel.soft) {
+      // Sad for you: a gentle one. It closes its eyes and leans into it.
+      creature.poke(0.35);
+      face.nuzzle();
+      feel.touched();
+      return;
+    }
+    if (feel && feel.guarded) {
+      // Upset with you: it doesn't want to be poked. A huff, and it turns away.
+      creature.poke(0.6);
+      feel.prodded();
+      return;
+    }
     droplets.splash(creature, cfg.droplets.splashCount);
     creature.poke(1);
     face.cheer();
@@ -66,13 +82,18 @@
   // Desktop pet: DJing, its ring of musical droplets (js/sim/dj.js).
   const deck = pet ? new J.Deck(cfg.dj) : null;
   const DJ_SPLASH = 0.35; // how many droplets it throws while it DJs, of the usual
-  // Jell-E is drawn with its droplets, its musical droplets and the buds that
-  // are near it; the musical ones and the buds get first pick of the slots
-  // (droplets are just for show). The musical ones have colours of their own.
+  // Desktop pet: its feelings (js/sim/feel.js): celebrating with you, with
+  // jelly fireworks, feeling for you, and getting upset with you.
+  const feel = pet ? new J.Feel(cfg.feel, cfg.dance) : null;
+  // Jell-E is drawn with its droplets, its musical droplets, its fireworks
+  // and the buds that are near it; the musical ones, the fireworks and the
+  // buds get first pick of the slots (droplets are just for show). The
+  // musical ones and the fireworks have colours of their own.
   const BUD_SLOTS = J.shaders.MAX_DROPS - 4;
+  const SPARK_SLOTS = BUD_SLOTS - 2; // (a bud or two always has a slot)
   const blobs = !pet ? droplets : {
-    pack: (out) => droplets.pack(out, buds.packNear(out, deck.pack(out, 0), BUD_SLOTS), J.shaders.MAX_DROPS),
-    packTints: (out) => deck.packTints(out, 0),
+    pack: (out) => droplets.pack(out, buds.packNear(out, feel.pack(out, deck.pack(out, 0), SPARK_SLOTS), BUD_SLOTS), J.shaders.MAX_DROPS),
+    packTints: (out) => feel.packTints(out, deck.packTints(out, 0)),
   };
 
   // Desktop pet: turning into a shape for a moment (js/sim/morph.js).
@@ -213,7 +234,7 @@
     const lead = travel.update(t, dt, { chatting, working });
     const [sx, sy] = sniff(t);
     const k = danceReach();
-    return [lead.x + sx + dance.offset.x * k, lead.y + sy + dance.offset.y * k];
+    return [lead.x + sx + (dance.offset.x + feel.offset.x) * k, lead.y + sy + (dance.offset.y + feel.offset.y) * k];
   }
 
   /** Zooming in or out (js/sim/close-up.js), now Jell-E has moved. */
@@ -246,6 +267,7 @@
     face.shift(dx, dy);
     morph.shift(dx, dy);
     deck.shift(dx, dy);
+    feel.shift(dx, dy);
     renderer.resetSwirl();
     canvas.style.visibility = '';
     entering = null;
@@ -277,6 +299,7 @@
     lastPX = pointer.x;
     lastPY = pointer.y;
     if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking || dance.active || deck.active || caption.hearing || closeUp.busy) return true;
+    if (feel.lively || face.nuzzleT > 0) return true;
     if (Math.hypot(creature.headVx, creature.headVy) > 0.03) return true;
     if (Math.abs(creature.stretch) > 0.05 || creature.jiggle > 0.05) return true;
     for (const L of creature.lobes) if (Math.hypot(L.vx, L.vy) > 0.05) return true;
@@ -343,16 +366,17 @@
     return blobBox;
   }
 
-  // Dancing, Jell-E jumps around: its speech bubble (the words it's singing)
-  // and its caption don't jump with it. They go by where it is on the whole:
-  // above the top of its jumps, in the middle of its leaps.
+  // Dancing (or celebrating), Jell-E jumps around: its speech bubble (the
+  // words it's singing, or saying) and its caption don't jump with it. They
+  // go by where it is on the whole: above the top of its jumps, in the
+  // middle of its leaps.
   const BUBBLE_FOLLOW = 1;  // per second: how quickly they follow where it is, side to side
   const BUBBLE_SETTLE = 0.6; // per second: how quickly they come back in after a jump
   let steadyBox = null;
   let steadyAt = 0;
   function blobForBubbles(now) {
     const box = blobOnScreen();
-    if (!dance.active) {
+    if (!dance.active && !feel.jumping) {
       steadyBox = null;
       return box;
     }
@@ -401,6 +425,12 @@
       }
     });
     desktop.onVoice((event) => voice.handle(event));
+
+    // How it feels about what you told it (desktop/feel.js): { feeling,
+    // level }. Good news, and it celebrates with you; bad news, and it
+    // feels for you; mean to it, and it gets upset with you, until you say
+    // sorry (js/sim/feel.js).
+    desktop.onFeel((event) => feel.start(event.feeling, event.level));
 
     // Hearing you (desktop/ears.js). "Hey Jell-E": a chime, a happy wiggle,
     // and it's all ears until "Bye Jell-E".
@@ -528,7 +558,7 @@
   // -- dancing and singing along (js/sim/dance.js, js/sim/sing.js)
 
   const CALM = new Set(['chill', 'tender', 'sad', 'dreamy']);
-  const danceLook = { warp: { sx: 1, sy: 1, lean: 0, px: 0, py: 0 }, tint: null }; // (for the renderer)
+  const danceLook = { warp: { sx: 1, sy: 1, lean: 0, px: 0, py: 0 }, tint: { hue: 0, sat: 1, gain: 1, glow: 1 } }; // (for the renderer)
   const DANCE_MARGIN = 0.04; // dancing, it keeps this much (world units) further from the screen's edges than otherwise: it lands wide, and overshoots
   const danceRoom = { left: 0, right: 0, down: 0, up: 0 };
 
@@ -587,19 +617,45 @@
   }
   const ringCentre = { x: 0, y: 0 };
 
+  // Its canvas covers these whatever else, so it isn't remade as they change:
+  // the ring of musical droplets at its widest, and the whole of a celebration.
+  const kept = [0, 0, 0, 0];
+  function keepBox() {
+    const a = deck.active ? deck.box : null;
+    const b = feel.box;
+    if (!a || !b) return a || b;
+    kept[0] = Math.min(a[0], b[0]);
+    kept[1] = Math.min(a[1], b[1]);
+    kept[2] = Math.max(a[2], b[2]);
+    kept[3] = Math.max(a[3], b[3]);
+    return kept;
+  }
+
   /**
-   * Moves the dance on, and the singing: called before Jell-E moves, so its
-   * moves go into where it's heading, and its face into how it looks.
+   * Moves the dance on, and the singing, and how it feels: called before
+   * Jell-E moves, so its moves go into where it's heading, and its face into
+   * how it looks.
    */
   function jam(now, dt) {
     const heard = music.update(now, voice.speaking || caption.hearing); // (its own music goes quieter while it talks or listens)
-    dance.setDancing(heard.dancing);
+    dance.setDancing(heard.dancing && !feel.hush); // (sad for you, or upset with you, it doesn't dance)
     // (it stays put under the chat box, and doesn't dance off while it's busy)
     // (DJing: asked to, for as long as there's music)
     deck.set(music.active && !!(music.info && music.info.dj));
-    dance.update(dt, heard.state, heard.t, !chatting && !working && !travel.busy, roomToDance());
-    creature.steady = dance.on;
-    creature.spin = dance.spin;
+    const free = !working && !travel.busy;
+    const room = roomToDance();
+    dance.update(dt, heard.state, heard.t, free && !chatting, room);
+    // How it feels (js/sim/feel.js): celebrating with you, sad for you, or upset with you.
+    // (With the chat box open, too: the box stays where it is, and it
+    // comes back to it. Dancing to music, it celebrates with its face and
+    // its fireworks.)
+    feel.update(dt, {
+      free, dancing: dance.active, room, reach: danceReach(), scale: closeUp.scale,
+      at: travel.lead, cr: creature, cursor: pointer,
+    });
+    face.feel = feel.face;
+    creature.steady = Math.max(dance.on, feel.on);
+    creature.spin = dance.spin + feel.spin;
     if (deck.active) {
       // Its droplets circle where it's dancing (not bouncing along with it),
       // faster the harder it dances.
@@ -610,29 +666,42 @@
       deck.update(dt, creature, { centre: ringCentre, radius: ringNow.radius, cap: ringNow.cap, vigour: dance.vigour, parts: live ? heard.state.parts : null, live, home: dance.tint });
       if (deck.pops) creature.poke(0.1 * deck.pops);
     }
-    renderer.keep = deck.active ? deck.box : null; // (its canvas covers the ring at its widest: no remaking it as the ring opens up)
+    renderer.keep = keepBox(); // (its canvas covers the ring at its widest: no remaking it as the ring opens up)
     face.music = dance.active ? singer.update(dt, heard.songTime, heard.state, dance.face, CALM.has(dance.mood)) : null;
   }
 
-  /** After Jell-E has moved: the beat's squishes and splashes, the song's words in the bubble, how it's drawn. */
+  /**
+   * After Jell-E has moved: the beat's squishes and splashes (and its
+   * feelings'), the song's words in the bubble, how it's drawn.
+   */
   function jamLook() {
     if (dance.poke) creature.poke(dance.poke);
     if (dance.splash) droplets.splash(creature, dance.splash);
     if (dance.cheer) face.cheer();
+    if (feel.poke) creature.poke(feel.poke);
+    if (feel.splash) droplets.splash(creature, feel.splash);
+    if (feel.cheer) face.cheer();
+    if (feel.giggle) face.giggle();
     speech.sing(dance.active && singer.on ? singer.line : '');
-    if (!dance.active) {
+    if (!dance.active && !feel.shows) {
       renderer.dance = null;
       return;
     }
-    // squashing down onto its bottom, leaning from there
+    // squashing down onto its bottom, leaning from there (the dance's
+    // squash and its feeling's together: each is none when it isn't on)
     creature.silhouetteBounds(sil);
     const w = danceLook.warp;
-    w.sx = dance.warp.sx;
-    w.sy = dance.warp.sy;
-    w.lean = dance.warp.lean;
+    w.sx = dance.warp.sx * feel.warp.sx;
+    w.sy = dance.warp.sy * feel.warp.sy;
+    w.lean = dance.warp.lean + feel.warp.lean;
     w.px = creature.cx;
     w.py = sil[1];
-    danceLook.tint = dance.tint;
+    // its colour: the music's, turned, drained or brightened by how it feels
+    const t = danceLook.tint;
+    t.hue = dance.tint.hue + feel.tint.hue;
+    t.sat = dance.tint.sat * feel.tint.sat;
+    t.gain = dance.tint.gain * feel.tint.gain;
+    t.glow = dance.tint.glow * feel.tint.glow;
     renderer.dance = danceLook;
   }
 
@@ -698,7 +767,8 @@
     if (morph) morph.update(dt, creature);
     if (buds) {
       buds.update(dt, creature);
-      creature.sizeTarget = buds.bodySize() * deck.bodySize(); // (a little smaller for each bud that's out, and with its musical droplets out)
+      // (a little smaller for each bud that's out, and with its musical droplets out; bigger when it puffs itself up, upset)
+      creature.sizeTarget = buds.bodySize() * deck.bodySize() * feel.size;
     }
     droplets.update(dt, creature);
     // The face looks at the real cursor (not the sniff-wobbled target).

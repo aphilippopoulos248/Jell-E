@@ -26,6 +26,19 @@
  *                and, singing, the shape of its mouth for each vowel. Its
  *                voice still moves the mouth when it talks. Turning a
  *                somersault, its face goes right round with it (`roll`).
+ *   feelings     (desktop pet, happy for you or sad for you: js/sim/feel.js)
+ *                its feeling says how it looks (`feel`), the way the music
+ *                does, and comes first. Celebrating: eyes wide and shining
+ *                at the news, squeezed happy as it jumps, mouth open in a
+ *                cheer; bubbly afterwards, it giggles more. Sad for you:
+ *                worried brows, drooping eyes and a little frown (`sad`),
+ *                wet eyes (`shine`), tears (`tears`), a trembling lip
+ *                (`tremble`); no giggling, slow blinks, and a click on it
+ *                is a gentle one: it closes its eyes and leans into it
+ *                (nuzzle) instead of cheering. Upset with you: brows down,
+ *                narrowed eyes glaring at you, a pout, red in the face
+ *                (`cross`), an anger mark by its head (`mark`); it turns
+ *                away with its eyes shut ("hmph!"), and it doesn't cheer.
  *
  * Looking
  *   The face looks the way the blob is travelling: it slides that way and the
@@ -62,6 +75,15 @@
       this.mouthOpen = 0;      // 0 = ω, 1 = wide open
       this.talk = 0;           // 0..1, how loud it's speaking right now (set by js/main.js)
       this.music = null;       // dancing or singing along, how it looks (set by js/main.js; see js/sim/dance.js), or null
+      this.feel = null;        // its feelings, how they look (set by js/main.js; see js/sim/feel.js), or null
+      this.sad = 0;            // 0..1: sad for you (worried brows, drooping eyes, a little frown)
+      this.shine = 0;          // 0..1: its eyes shining (wet, or starry)
+      this.tremble = 0;        // 0..1: its lip trembling
+      this.tears = [0, 0, 0, 0]; // the tear under its left eye (its size, 0: none, and how far down the cheek it is, 0..1), and its right
+      this.cross = 0;          // 0..1: upset with you (brows down, glaring, a pout)
+      this.mark = 0;           // its anger mark (springy, may overshoot)
+      this.markVel = 0;
+      this.nuzzleT = 0;        // seconds left of leaning into a gentle click
       this.listen = false;     // listening to you talk (set by js/main.js)...
       this.hear = 0;           // ...and how loud you are right now, 0..1
       this.lastHear = 0;
@@ -98,11 +120,29 @@
       this.y += dy;
     }
 
-    /** Click: a big happy cheer. */
+    /** Click: a big happy cheer. (Sad for you, or upset with you, it isn't up to one: just a little start.) */
     cheer() {
+      if (this.sad > 0.3 || this.cross > 0.3) {
+        this.bounceVel += 1;
+        return;
+      }
       this.cheerT = 0.9;
       this.bounceVel += 2.2;
       this.joyVel += 6;
+    }
+
+    /** A gentle click while it's sad for you: it closes its eyes and leans into it. */
+    nuzzle() {
+      this.nuzzleT = 1.5;
+      this.bounceVel -= 0.9;
+    }
+
+    /** A giggle, right now (still bubbly after celebrating: js/sim/feel.js). */
+    giggle() {
+      if (this.giggleT >= 0 || this.cheerT > 0) return;
+      this.giggleT = 0;
+      this.bounceVel += 1.4;
+      this.joyVel += 4;
     }
 
     /** `focus` (desktop pet): a piece of the blob that's out doing a task, { x, y }, or null. */
@@ -141,18 +181,32 @@
       const ex = clamp(speed / c.exciteSpeed, 0, 1);
       this.excite = approach(this.excite, ex, ex > this.excite ? 8 : 2.5, dt);
       const moving = this.excite > 0.25;
-      const m = this.music;
+      // Its feeling says how it looks, or else the music does.
+      const feel = this.feel;
+      const m = feel && feel.act > 0.5 ? feel : this.music;
+      this.sad = approach(this.sad, feel ? feel.sad : 0, 8, dt);
+      this.shine = approach(this.shine, feel ? feel.shine : 0, 7, dt);
+      this.tremble = approach(this.tremble, feel ? feel.tremble : 0, 6, dt);
+      for (let i = 0; i < 4; i++) this.tears[i] = feel ? feel.tears[i] : 0;
+      this.cross = approach(this.cross, feel ? feel.cross : 0, 9, dt);
+      // (its anger mark pops in on a bouncy spring, like the joy marks)
+      this.markVel += (((feel ? feel.mark : 0) - this.mark) * 160 - this.markVel * 12) * dt;
+      this.mark = clamp(this.mark + this.markVel * dt, 0, 1.6);
+      const sad = this.sad;
+      const cross = this.cross;
       const listening = this.listen && !m; // (dancing, the music says how it looks)
-      const idle = !moving && this.idleTime > 1.2 && !m && !listening; // (no giggling or peeking around while dancing or listening)
+      const idle = !moving && this.idleTime > 1.2 && !m && !listening && sad < 0.1 && cross < 0.1; // (no giggling or peeking around while dancing or listening, or sad, or cross)
 
       // ---- little scripted moments
       this.cheerT = Math.max(0, this.cheerT - dt);
+      this.nuzzleT = Math.max(0, this.nuzzleT - dt);
+      if (feel && m === feel && !feel.joy) this.giggleT = -1; // (its feeling has its face now: no giggle goes on over that)
 
       if (this.giggleT >= 0) {
         this.giggleT += dt;
         if (this.giggleT > 0.75) this.giggleT = -1;
       } else if (idle && !busy && this.cheerT === 0 && this.peekT < 0) {
-        this.nextGiggle -= dt;
+        this.nextGiggle -= dt * (1 + 2.5 * (feel ? feel.glee : 0)); // (still bubbly after celebrating: more giggles)
         if (this.nextGiggle <= 0) {
           this.giggleT = 0;
           this.nextGiggle = rand(4, 8);
@@ -250,26 +304,34 @@
         eye = m.eyes;
         joy = Math.max(joy, m.joy);
       }
-      // Only its voice moves the mouth, or singing along when it isn't talking.
+      // A gentle click while it's sad for you: eyes closed, leaning into it.
+      const nuzzling = this.nuzzleT > 0;
+      if (nuzzling) {
+        eye = 0;
+        joy = 0;
+      }
+      // Only its voice moves the mouth, or singing along (or cheering) when it isn't talking.
+      // (Sad, it talks with a small round mouth, not its usual grin; cross, with a wide one.)
       const talking = this.talk > 0.02 || !m;
       const mouth = talking ? this.talk : m.mouth;
-      this.mouthWide = approach(this.mouthWide, talking ? 0 : m.wide, 16, dt);
-      this.mouthRound = approach(this.mouthRound, talking ? 0 : m.round, 16, dt);
-      this.eyeCalm = approach(this.eyeCalm, m && eye === 0 ? m.calm : 0, 10, dt);
+      this.mouthWide = approach(this.mouthWide, talking ? 0.3 * cross - 0.35 * sad : m.wide, 16, dt);
+      this.mouthRound = approach(this.mouthRound, talking ? 0.8 * sad : m.round, 16, dt);
+      this.eyeCalm = approach(this.eyeCalm, nuzzling ? 1 : m && eye === 0 ? m.calm : 0, 10, dt);
 
       this.eyeOpen = approach(this.eyeOpen, eye, 12, dt);
       this.squint = approach(this.squint, busy && !moving && this.cheerT === 0 ? 1 : m ? m.squint : 0, 8, dt);
       this.mouthOpen = approach(this.mouthOpen, mouth, mouth > 0 ? 30 : 10, dt);
-      this.blush = approach(this.blush, this.cheerT > 0 || giggling || (m && m.blush) ? 1 : 0.7, 6, dt);
+      this.blush = approach(this.blush, this.cheerT > 0 || giggling || nuzzling || (m && m.blush) ? 1 : 0.7 - 0.25 * sad, 6, dt);
 
       // joy marks pop in on a bouncy spring
       this.joyVel += ((joy - this.joy) * 160 - this.joyVel * 12) * dt;
       this.joy = clamp(this.joy + this.joyVel * dt, 0, 1.4);
 
-      // blinking (sometimes a double blink)
+      // blinking (sometimes a double blink; slow, heavy blinks when it's sad)
+      const blinkTime = c.blinkDuration * (1 + 1.2 * sad);
       if (this.blinkT >= 0) {
         this.blinkT += dt;
-        if (this.blinkT > c.blinkDuration) this.blinkT = -1;
+        if (this.blinkT > blinkTime) this.blinkT = -1;
       } else {
         this.nextBlink -= dt;
         if (this.nextBlink <= 0) {
@@ -277,7 +339,7 @@
           this.nextBlink = Math.random() < 0.2 ? 0.25 : rand(2, 4.5);
         }
       }
-      this.blink = this.blinkT >= 0 ? Math.sin((Math.PI * this.blinkT) / c.blinkDuration) : 0;
+      this.blink = this.blinkT >= 0 ? Math.sin((Math.PI * this.blinkT) / blinkTime) : 0;
 
       // Listening, it nods along as you talk: a little dip as your voice picks up.
       this.nodT = Math.max(0, this.nodT - dt);
@@ -340,7 +402,7 @@
       this.y += this.vy * dt;
 
       // lean into the motion
-      const lean = (m ? m.tilt : 0) + (listening ? c.listenTilt : 0);
+      const lean = (m ? m.tilt : 0) + (listening ? c.listenTilt : 0) + (nuzzling ? 0.1 * Math.sin((Math.PI * this.nuzzleT) / 1.5) : 0);
       this.tilt = approach(this.tilt, clamp(-cr.svx * 0.22 + lean, -0.4, 0.4), m ? 12 : 6, dt);
     }
   }

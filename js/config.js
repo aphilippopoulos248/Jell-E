@@ -182,6 +182,29 @@
       shrink: 0.14,           // Jell-E is this much smaller with all eight out
     },
 
+    // Desktop pet: its feelings (js/sim/feel.js): celebrating your good news
+    // with you, feeling for you over your bad news, and getting upset with
+    // you when you're mean to it. Each list is for a little, a real and a
+    // huge piece of news, or meanness (the levels Claude picks from:
+    // desktop/feel.js).
+    feel: {
+      beat: 0.42,             // seconds a beat of its celebrating takes (its moves are its dance moves: `dance` above)
+      size: [0.8, 1, 1.15],   // how big it celebrates (of its dance moves)
+      glow: [8, 16, 28],      // seconds it stays bubbly afterwards (giggles, little hops)
+      sparks: 14,             // its fireworks: at most this many colourful droplets at once (they share the shader's MAX_DROPS)...
+      sparkSize: 0.016,       // ...about this big (radius)...
+      sparkSpeed: 0.75,       // ...flung out about this fast (world units / s)
+      depth: [0.5, 0.8, 1],   // how sad it gets for you, or how upset with you (1: as much as it gets)
+      hold: [3.5, 14, 32],    // sad for you, it stays that sad for this many seconds...
+      ease: [5, 14, 26],      // ...and then takes this many to come round
+      droop: 0.16,            // how far it sags at its saddest (of its height)
+      dim: 0.4,               // ...and how much of its colour drains away
+      near: 0.09,             // how far it comes toward your cursor when it's sad for you (or backs off from it, upset), at most (world units)
+      grudge: [15, 60, 150],  // upset with you, it stays that upset for this many seconds if you don't say sorry...
+      cool: [8, 20, 30],      // ...and then takes this many to simmer down
+      puff: 0.15,             // how much bigger it puffs itself up at its most upset
+    },
+
     // Desktop pet: the buds Jell-E splits off to do tasks, like opening an app
     // or pressing a button (js/sim/buds.js). In the pet's world units (see
     // `pet` above).

@@ -9,6 +9,8 @@
  * Replies stream in as they're written. Each one is reported to `onEvent` as
  *   { type: 'thinking' }             a message went off; waiting for the reply
  *   { type: 'text', text }           the next bit of the reply
+ *   { type: 'feel', feeling, level } how Jell-E feels about what it was told
+ *                                    (desktop/feel.js): its body shows it
  *   { type: 'pause' }                that's all it says for now: it's off to
  *                                    do something first (more may follow)
  *   { type: 'done' }                 the reply is complete
@@ -28,6 +30,11 @@
  * things too (other people, a video), so for those Claude answers just
  * NOT_FOR_ME, and nothing shows.
  *
+ * Jell-E has feelings about what it's told (desktop/feel.js): good news of
+ * yours, bad news of yours, being mean to it, saying sorry. Claude says so
+ * with a tag at the start of its reply, which is taken out here (it never
+ * shows) and reported as a 'feel' event.
+ *
  * With JELLE_AUTH set to "subscription" (desktop/settings.js; `jelle sub`
  * and `jelle api` switch it), each reply is a turn of Claude Code on your
  * Claude subscription instead of an API request (desktop/claude-code.js),
@@ -42,6 +49,7 @@
 
 const Anthropic = require('@anthropic-ai/sdk');
 const { ClaudeCode } = require('./claude-code');
+const { FeelTags, PROMPT: FEELINGS } = require('./feel');
 const settings = require('./settings'); // (also reads .env, where the API key is)
 const MODEL = settings.model;
 
@@ -74,6 +82,8 @@ const SYSTEM = `You are Jell-E, a small, glossy, blue jelly blob who lives on th
 Your replies appear in a little speech bubble next to you, and when your voice is on you say them out loud too, so keep them short: usually one or two sentences, never more than about 50 words. Write plain text only, with no markdown, lists, headings or code blocks, since the bubble can't show them. If a question needs a long answer, give the gist.
 
 You're cheerful, curious and a bit goofy, and you're fond of the user. When they ask for help, actually help, just briefly.
+
+${FEELINGS}
 
 You can use the computer for them with your desktop tools: open apps (App), see the screen (Snapshot, Screenshot) and click, type, scroll and press keys, in any app or browser, and on the taskbar too (the Start button, the apps pinned there, the clock and the icons beside it: the Snapshot lists them under the window "Taskbar"). You go over to where you're working by yourself: before each button you press (or spot you click, type or scroll at), you go over to it and a little piece of you hops onto it and presses it, and when you open an app, a piece of you hops onto its icon on the desktop or the taskbar. When they ask you to do something on the computer:
 - First say a few words (like "On it!"), then get to work.
@@ -274,6 +284,8 @@ class Chat {
    * have been said to Jell-E: then Claude's answer is just NOT_FOR_ME, which
    * is held back, so nothing shows or is said, and the turn is `ignored`.
    * (Only the start of a reply is held back, while it could still be that.)
+   * And a reply may say how Jell-E feels, with a tag (desktop/feel.js):
+   * that's taken out of the text first, and goes on as a 'feel' event.
    */
   _outlet(turn, spoken) {
     let held = spoken ? '' : null; // (null: nothing is held back)
@@ -284,7 +296,11 @@ class Chat {
       }
       held = null;
     };
-    return (event) => {
+    const tags = new FeelTags(
+      (text) => pass({ type: 'text', text }),
+      (feeling, level) => this.onEvent({ type: 'feel', feeling, level }),
+    );
+    const pass = (event) => {
       if (event.type === 'text') {
         if (held === null) {
           turn.spoke = true;
@@ -305,6 +321,14 @@ class Chat {
         }
       }
       this.onEvent(event);
+    };
+    return (event) => {
+      if (event.type === 'text') {
+        tags.push(event.text);
+        return;
+      }
+      tags.flush(); // (this part of the reply is over: nothing of it is a tag any more)
+      pass(event);
     };
   }
 

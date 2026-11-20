@@ -6,9 +6,9 @@
  *
  * The settings it switches (sub/api, voice on/off, listen on/off) are saved
  * in .env and switch a running Jell-E straight away; they don't start one.
- * The music commands (play, sing, dj, jam, stop) and zooming in and out go to
- * the running Jell-E, which starts first if it's off (except to stop or to
- * zoom out).
+ * The music commands (play, sing, dj, jam, stop), zooming in and out and the
+ * feelings (celebrate, comfort, upset, forgive) go to the running Jell-E,
+ * which starts first if it's off (except to stop or to zoom out).
  *
  * Set it up once with `npm link` in the project folder (see README.md).
  *
@@ -22,6 +22,7 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const electron = require('electron'); // (from plain Node, this is the path to the Electron app)
+const { parseFeeling } = require('./feel');
 
 const HELP = `usage: jelle [command]
 
@@ -38,6 +39,12 @@ const HELP = `usage: jelle [command]
 
   jelle zoom         zoom in: Jell-E comes up close, big, in the middle of the screen
   jelle zoom out     zoom back out: Jell-E goes back to its spot
+
+  jelle celebrate    see Jell-E celebrate good news of yours (jelle celebrate 1, 2 or 3:
+                     a little win, a real one, a huge one; 3 if you don't say)
+  jelle comfort      ...feel for you over bad news (1, 2 or 3 likewise)
+  jelle upset        ...get upset with you, as when you're mean to it (1, 2 or 3)
+  jelle forgive      ...and forgive you, as when you say sorry
 
   jelle sub          think with your Claude subscription (through Claude Code)
   jelle api          think with the API key (ANTHROPIC_API_KEY in .env)
@@ -69,7 +76,9 @@ if (['help', '-h', '--help'].includes(typed)) {
 const djOff = /^dj (off|stop)$/.test(typed);
 const tune = djOff ? null : /^(play|sing|dj)(?:\s+(.*))?$/i.exec(words);
 const song = tune ? (tune[2] || '').trim() : '';
-const command = djOff ? 'dj-off' : tune ? tune[1].toLowerCase() : typed === 'jam' || typed === 'stop' ? typed : COMMANDS[typed];
+// The feelings: `celebrate`, `comfort` and `upset` (each with 1, 2 or 3, if you like) and `forgive`.
+const feeling = parseFeeling(typed);
+const command = feeling ? 'feel' : djOff ? 'dj-off' : tune ? tune[1].toLowerCase() : typed === 'jam' || typed === 'stop' ? typed : COMMANDS[typed];
 if (!command) {
   console.log(`jelle: unknown command "${typed}"\n\n${HELP}`);
   process.exit(1);
@@ -79,7 +88,9 @@ if (tune && !song && command !== 'dj') {
   process.exit(1);
 }
 
-const child = spawn(electron, [path.join(__dirname, '..'), `--jelle=${command}`, ...(song ? [`--jelle-song=${song}`] : [])], {
+// (what goes with the command: the song, or which feeling, as "celebrate 3")
+const what = feeling ? `${feeling.feeling} ${feeling.level}` : song;
+const child = spawn(electron, [path.join(__dirname, '..'), `--jelle=${command}`, ...(what ? [`--jelle-song=${what}`] : [])], {
   detached: true,                    // keeps running after this command returns
   stdio: ['ignore', 'pipe', 'ignore'],
   windowsHide: true,

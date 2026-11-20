@@ -48,6 +48,11 @@
  * and dances to it, changing colour with the beat, and sings along when
  * asked (desktop/music.js; js/ui/music.js and js/sim/dance.js on the page).
  *
+ * Feelings: Jell-E celebrates your good news with you, feels for you over
+ * your bad news, and gets upset with you when you're mean to it, until you
+ * say sorry. Claude says which with a tag in its reply (desktop/feel.js),
+ * and Jell-E acts it out (js/sim/feel.js on the page).
+ *
  * This file is where the parts are put together (start()). Each part talks
  * to the page over channels of its own ('jelle:...'); desktop/preload.js
  * lists them all, as the page sees them.
@@ -66,12 +71,15 @@
  * `dj` without one DJs what's on), `--jelle=dj-off`, `--jelle=jam`
  * and `--jelle=stop` are music (MUSIC below): the running Jell-E does them,
  * starting first if it's off (apart from stop). So are `--jelle=zoom-in` and
- * `--jelle=zoom-out` (ZOOM below; zooming out doesn't start it).
+ * `--jelle=zoom-out` (ZOOM below; zooming out doesn't start it), and
+ * `--jelle=feel` with `--jelle-song=celebrate 3` and the like (FEEL below:
+ * how it reacts to your news, shown without Claude).
  */
 'use strict';
 
 const { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, screen } = require('electron');
 const path = require('path');
+const { parseFeeling } = require('./feel');
 const { trayIcon } = require('./icon');
 const { Screens } = require('./screens');
 const settings = require('./settings');
@@ -171,11 +179,23 @@ const ZOOM = {
 };
 const zooming = ZOOM[command];
 
+// Feelings (`jelle celebrate`, `jelle comfort 2`, `jelle upset`, `jelle
+// forgive`): how Jell-E reacts to your news (desktop/feel.js), shown without
+// Claude. Which one comes the way a song does (`--jelle-song`): "celebrate 3".
+const FEEL = {
+  celebrate: 'Jell-E is celebrating.',
+  comfort: 'Jell-E feels for you.',
+  upset: 'Jell-E is upset with you.',
+  forgive: 'Jell-E forgives you.',
+};
+const feeling = command === 'feel' ? parseFeeling(song) : null;
+
 if (!app.requestSingleInstanceLock({ command, song })) {
   // Already running: that one does what was asked (see 'second-instance').
   if (change) report(`Jell-E now ${change.does}.`);
   else if (tune) report(tune.says(song));
   else if (zooming) report(zooming.says);
+  else if (feeling) report(FEEL[feeling.feeling]);
   else report(command === 'on' ? 'Jell-E is on.' : 'Jell-E is off.');
   app.quit();
 } else if (change) {
@@ -196,13 +216,19 @@ if (!app.requestSingleInstanceLock({ command, song })) {
     } else if (ZOOM[asked]) {
       if (asked === 'zoom-in') show();
       if (zoom) zoom.run({ action: ZOOM[asked].action });
+    } else if (asked === 'feel') {
+      const felt = parseFeeling((data && data.song) || '');
+      if (felt) {
+        show();
+        sendTo(win, 'jelle:feel', felt);
+      }
     } else if (asked === 'on') {
       show();
     } else {
       app.quit(); // off, or toggle while it's on
     }
   });
-  report(tune ? `Jell-E is on. ${tune.says(song)}` : zooming ? `Jell-E is on. ${zooming.says}` : 'Jell-E is on.');
+  report(tune ? `Jell-E is on. ${tune.says(song)}` : zooming ? `Jell-E is on. ${zooming.says}` : feeling ? `Jell-E is on. ${FEEL[feeling.feeling]}` : 'Jell-E is on.');
   app.whenReady().then(start);
 }
 
@@ -281,7 +307,9 @@ function start() {
   });
 
   const onSpeech = (event) => {
-    sendTo(win, 'jelle:speech', event);
+    // (how it feels about what it was told goes to its body, and into its voice)
+    if (event.type === 'feel') sendTo(win, 'jelle:feel', { feeling: event.feeling, level: event.level });
+    else sendTo(win, 'jelle:speech', event);
     voice.hear(event);
   };
   chat = new Chat(onSpeech, {
@@ -338,6 +366,8 @@ function start() {
   // Started by a music or zoom command (`jelle play ...`, `jelle zoom`): once the page is ready.
   if (tune) win.webContents.once('did-finish-load', () => playMusic(command, song));
   if (zooming) win.webContents.once('did-finish-load', () => zoom.run({ action: zooming.action }));
+  // (a feeling: a moment after it has appeared, so it's seen from the start)
+  if (feeling) win.webContents.once('did-finish-load', () => setTimeout(() => sendTo(win, 'jelle:feel', feeling), 1500));
 
   // resolution, scaling or taskbar changed, or a monitor came or went
   screen.on('display-metrics-changed', () => screens.refit());

@@ -13,8 +13,9 @@
  * transparent canvas covering the whole screen costs a lot of GPU time to
  * composite every frame, even with nothing drawn on it.
  *
- * While the pet dances (js/sim/dance.js), `dance` squashes, stretches and
- * leans the whole of it as it's drawn, and turns its colour. Zoomed in
+ * While the pet dances (js/sim/dance.js), or shows how it feels
+ * (js/sim/feel.js), `dance` squashes, stretches and leans its body as it's
+ * drawn, and turns its colour. Zoomed in
  * (js/sim/close-up.js), `closeUp` draws the whole of it bigger, on a canvas
  * that grows with it but keeps the same drawing buffer (_fitCloseUp).
  */
@@ -66,8 +67,9 @@
       this.morphTex = null;    // pet: a shape it's turned into (see _morphTexture)...
       this.morphShape = null;  // ...made from this shape
       this.morphBounds = [0, 0, 0, 0];
-      // Pet, dancing (js/sim/dance.js; js/main.js sets it every frame, null
-      // when it isn't): { warp: { sx, sy, lean, px, py }, tint: { hue, sat, gain, glow } }.
+      // Pet, dancing (js/sim/dance.js) or showing how it feels (js/sim/feel.js;
+      // js/main.js sets it every frame, null when it's neither):
+      // { warp: { sx, sy, lean, px, py }, tint: { hue, sat, gain, glow } }.
       this.dance = null;
       this.tintData = new Float32Array(9);
       this.warpBounds = [0, 0, 0, 0];
@@ -437,9 +439,9 @@
         this.tinted = false;
       }
 
-      // the joy marks pop out past the blob's upper right
+      // the joy marks pop out past the blob's upper right (and its anger mark past its upper left)
       if (face) {
-        minX = Math.min(minX, face.x - 0.5 * face.scale);
+        minX = Math.min(minX, face.x - (face.mark > 0.01 ? 1.7 : 0.5) * face.scale);
         maxX = Math.max(maxX, face.x + 1.9 * face.scale);
         maxY = Math.max(maxY, face.y + 1.9 * face.scale);
       }
@@ -699,11 +701,16 @@
         gl.uniform4f(U.uFace, face.x, face.y, face.scale, face.tilt + (face.roll || 0));
         gl.uniform4f(U.uFaceLook, face.lookX, face.lookY, face.eyeOpen, face.blink);
         gl.uniform4f(U.uFaceMood, face.mouthOpen, face.joy, face.blush, face.squint);
-        gl.uniform4f(U.uFaceShape, face.mouthWide || 0, face.mouthRound || 0, face.eyeCalm || 0, 0);
+        gl.uniform4f(U.uFaceShape, face.mouthWide || 0, face.mouthRound || 0, face.eyeCalm || 0, face.mark || 0);
+        const tears = face.tears;
+        gl.uniform4f(U.uFaceFeel, face.sad || 0, face.shine || 0, face.tremble || 0, face.cross || 0);
+        gl.uniform4f(U.uFaceTears, tears ? tears[0] : 0, tears ? tears[1] : 0, tears ? tears[2] : 0, tears ? tears[3] : 0);
       } else {
         gl.uniform4f(U.uFace, 1e3, 1e3, 1, 0); // no face: park it far away
         gl.uniform4f(U.uFaceMood, 0, 0, 0, 0);
         gl.uniform4f(U.uFaceShape, 0, 0, 0, 0);
+        gl.uniform4f(U.uFaceFeel, 0, 0, 0, 0);
+        gl.uniform4f(U.uFaceTears, 0, 0, 0, 0);
       }
       // Zoomed in: drawn bigger around its middle.
       gl.uniform3f(U.uCloseUp, closeUp ? closeUp.x : 0, closeUp ? closeUp.y : 0, closeUp ? closeUp.scale : 1);

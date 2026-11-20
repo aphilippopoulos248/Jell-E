@@ -48,7 +48,7 @@
 (function (J) {
   'use strict';
 
-  const { clamp, lerp, smooth, approach } = J.math;
+  const { clamp, lerp, smooth, approach, approachAngle } = J.math;
 
   // The moods Claude can pick (desktop/music.js lists them for it), each
   // with its colours, its moves for each level of the music (0: a break, 1:
@@ -140,14 +140,6 @@
       sat: 0.3 + 0.9 * sat,
       gain: 0.7 + 0.4 * max,
     };
-  }
-
-  /** Turns `a` toward `b` (radians) the short way round, at `rate` per second. */
-  function approachAngle(a, b, rate, dt) {
-    let d = b - a;
-    d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
-    const turned = a + d * (1 - Math.exp(-rate * dt));
-    return turned - Math.round(turned / (2 * Math.PI)) * 2 * Math.PI; // (kept between -pi and pi)
   }
 
   const newPose = () => ({ x: 0, y: 0, squash: 0, lean: 0, lookX: 0, lookY: 0, tilt: 0, spin: 0, roll: 0 });
@@ -286,8 +278,8 @@
         // the moves, a moment ahead for where it goes (its jelly lags behind)
         const ahead = beat + c.lead / beatTime;
         const blend = smooth(clamp((beat - this.now.start) / BLEND_BEATS, 0, 1));
-        pose = this._pose(this.now, beat, ahead, sizes, this._a);
-        if (blend < 1 && this.before !== this.now) pose = mixPose(this._pose(this.before, beat, ahead, sizes, this._b), pose, blend);
+        pose = Dance.pose(this.now, beat, ahead, sizes, this._a);
+        if (blend < 1 && this.before !== this.now) pose = mixPose(Dance.pose(this.before, beat, ahead, sizes, this._b), pose, blend);
         this._windUp(s, t, beatTime, pose, sizes);
       } else {
         // No clear beat: it floats and sways with the music.
@@ -576,12 +568,14 @@
     }
 
     /**
-     * Where a move puts Jell-E: `beat` is the beat now (how it looks) and
-     * `ahead` a moment later (where it goes); `z` has how high it hops, how
-     * far it sways, how high it jumps and how far it roams (H, S, J, R), and
-     * the seconds a beat takes.
+     * Where a move puts Jell-E. `m` is the move ({ name, start, side, size }:
+     * which one, the beat it started on, which way it goes and how big it
+     * is); `beat` is the beat now (how it looks) and `ahead` a moment later
+     * (where it goes); `z` has how high it hops, how far it sways, how high
+     * it jumps and how far it roams (H, S, J, R), and the seconds a beat
+     * takes. (Its celebrating, js/sim/feel.js, is made of the same moves.)
      */
-    _pose(m, beat, ahead, z, pose) {
+    static pose(m, beat, ahead, z, pose) {
       const b = beat - m.start;      // beats into the move
       const a = ahead - m.start;
       const p = frac(b);
@@ -751,5 +745,9 @@
 
   Dance.MOODS = Object.keys(MOODS);
   Dance.tintOf = tintOf; // (the musical droplets' colours are worked out the same way: js/sim/dj.js)
+  // Its moves, for celebrating with (js/sim/feel.js): the same jumps, leaps and somersaults, without the music.
+  Dance.AIR = AIR;
+  Dance.newPose = newPose;
+  Dance.mixPose = mixPose;
   J.Dance = Dance;
 })(window.JellE = window.JellE || {});

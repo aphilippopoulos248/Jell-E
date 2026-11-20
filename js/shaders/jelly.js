@@ -86,7 +86,9 @@ ${J.shaders.hidden}
 uniform vec4      uFace;               // xy = centre, z = size of one face unit, w = tilt
 uniform vec4      uFaceLook;           // xy = look direction, z = eyes open (0 = ^ ^), w = blink
 uniform vec4      uFaceMood;           // x = mouth open (0 = ω), y = joy marks, z = blush, w = squint (concentrating)
-uniform vec4      uFaceShape;          // x = open mouth's width (-1 narrow .. 1 wide), y = how round it is (an "o"), z = closed eyes calm (‿) rather than happy (^)
+uniform vec4      uFaceShape;          // x = open mouth's width (-1 narrow .. 1 wide), y = how round it is (an "o"), z = closed eyes calm (‿) rather than happy (^), w = its anger mark
+uniform vec4      uFaceFeel;           // its feelings (js/sim/feel.js): x = sad (worried brows, drooping eyes, a little frown), y = eyes shining (wet, or starry), z = its lip trembling, w = cross (brows down, glaring eyes, a pout)
+uniform vec4      uFaceTears;          // a tear under each eye: xy = the left one's size (0: none) and how far down the cheek it has rolled (0..1), zw = the right one's
 
 // Zoomed in (js/sim/close-up.js): all of it drawn uCloseUp.z times as big
 // around uCloseUp.xy, undone: what's drawn at p is what's at
@@ -132,6 +134,8 @@ const vec3 MOUTH    = vec3(0.060, 0.006, 0.050);  // inside of the open mouth
 const vec3 TONGUE   = vec3(0.850, 0.170, 0.300);
 const vec3 BLUSH    = vec3(1.000, 0.220, 0.520);
 const vec3 JOY      = vec3(0.300, 0.720, 1.000);  // the glowing joy marks
+const vec3 TEAR     = vec3(0.620, 0.900, 1.350);  // a tear: paler and brighter than the jelly it's on
+const vec3 ANGER    = vec3(1.000, 0.060, 0.120);  // its anger mark (red, whatever colour it has gone)
 
 // ---------------------------------------------------------------- SDF ----
 
@@ -324,6 +328,9 @@ vec4 faceInk(vec2 p, float px) {
   float eyeOpen = uFaceLook.z;
   float open = eyeOpen * (1.0 - uFaceLook.w);
   float mouthOpen = uFaceMood.x;
+  float sad = uFaceFeel.x;
+  float shine = uFaceFeel.y;
+  float cross = uFaceFeel.w;
   vec4 acc = vec4(0.0);
 
   // features slide a little further than the face: reads as the head turning
@@ -352,15 +359,27 @@ vec4 faceInk(vec2 p, float px) {
 
     // open eye: a tall dark oval whose pupil glances where it looks
     vec2 ep = e - look * vec2(0.035, 0.025);
-    // (squinting, the eyes narrow to flat ovals: concentrating)
-    float dOpen = sdEllipse(ep, vec2(0.085, mix(0.018, 0.12, open) * (1.0 - 0.5 * uFaceMood.w)));
+    // (squinting, the eyes narrow to flat ovals: concentrating; shining, they're a little bigger)
+    float dOpen = sdEllipse(ep, vec2(0.085, mix(0.018, 0.12, open) * (1.0 - 0.5 * uFaceMood.w)) * (1.0 + 0.1 * shine));
+    // (sad: its top slants down toward the outside, a drooping lid; cross:
+    // down toward the inside, under a lowered brow)
+    dOpen = max(dOpen, dot(ep - vec2(0.0, mix(0.2, 0.04, sad)), normalize(vec2(s * 0.6 * sad, 1.0))));
+    dOpen = max(dOpen, dot(ep - vec2(0.0, mix(0.2, 0.05, cross)), normalize(vec2(-s * 0.75 * cross, 1.0))));
     float aOpen = smoothstep(0.0, 0.35, eyeOpen) * smoothstep(aa, -aa, dOpen);
     layer(acc, INK, 0.97 * aOpen);
 
-    // sparkles in the open eye
-    float sp = min(length(ep - vec2(-0.028, 0.045) * open) - 0.03 * open,
-                   length(ep - vec2(0.032, -0.042) * open) - 0.014 * open);
+    // sparkles in the open eye: bigger, and shimmering, when its eyes shine
+    // (lower down under a drooping lid)
+    float glint = 1.0 + shine * (0.45 + 0.12 * sin(uTime * 9.0 + s));
+    float sp = min(length(ep - vec2(-0.028 + 0.02 * s * cross, 0.045 - 0.04 * sad - 0.05 * cross) * open) - 0.03 * open * glint * (1.0 - 0.35 * cross),
+                   length(ep - vec2(0.032, -0.042) * open) - 0.014 * open * (2.0 * glint - 1.0));
+    sp = min(sp, length(ep - vec2(-0.034, -0.05) * open) - 0.012 * open * shine);
     layer(acc, vec3(1.6), aOpen * smoothstep(0.25, 0.6, open) * smoothstep(aa, -aa, sp));
+
+    // a little brow over it: worried when it's sad (its inner end up), and
+    // when it's cross, down hard on the eye (its inner end down)
+    float dBrow = sdSegment(e, vec2(-s * 0.08, 0.2 + 0.04 * sad - 0.085 * cross), vec2(s * 0.075, 0.2 - 0.02 * sad + 0.005 * cross), 0.021 + 0.007 * cross);
+    layer(acc, INK, 0.92 * smoothstep(0.05, 0.35, max(sad, cross)) * smoothstep(aa, -aa, dBrow));
   }
 
   // ---- mouth
@@ -369,7 +388,14 @@ vec4 faceInk(vec2 p, float px) {
   // ω: two little ∪ arcs side by side
   vec2 mw = vec2(abs(m.x) - 0.072, -(m.y - 0.035));
   float dW = sdArc(mw, 1.45, 0.072, 0.03);
-  layer(acc, INK, 0.95 * (1.0 - smoothstep(0.08, 0.4, mouthOpen)) * smoothstep(aa, -aa, dW));
+  float frown = smoothstep(0.2, 0.3, max(sad, cross));
+  float lips = 0.95 * (1.0 - smoothstep(0.08, 0.4, mouthOpen));
+  layer(acc, INK, lips * (1.0 - frown) * smoothstep(aa, -aa, dW));
+
+  // sad: a little frown instead, trembling when it's close to tears; cross:
+  // a tight pout
+  vec2 mf = m - vec2(0.006 * uFaceFeel.z * sin(uTime * 31.0), -0.075 + 0.004 * uFaceFeel.z * sin(uTime * 23.0) + 0.02 * cross);
+  layer(acc, INK, lips * frown * smoothstep(aa, -aa, sdArc(mf, 0.95 + 0.25 * cross, mix(0.09, 0.062, cross), 0.027 + 0.005 * cross)));
 
   // open mouth: a happy bowl that grows with mouthOpen, with a tongue.
   // Singing, it's wider or narrower for the vowel, and round for an "o".
@@ -387,6 +413,21 @@ vec4 faceInk(vec2 p, float px) {
   layer(acc, MOUTH, aIn);
   float dTongue = max(sdEllipse(mo - vec2(0.0, -mh * 0.95), vec2(mwid * 0.62, mh * 0.55 * (1.0 - 0.5 * roundness))), dBowl + 0.012);
   layer(acc, TONGUE, aIn * smoothstep(aa, -aa, dTongue));
+
+  // ---- tears: one wells up under an eye's outer corner, rolls down the
+  // cheek and melts back into the jelly
+  for (int i = 0; i < 2; i++) {
+    float s = i == 0 ? -1.0 : 1.0;
+    vec2 tear = i == 0 ? uFaceTears.xy : uFaceTears.zw; // its size, and how far it has rolled
+    if (tear.x <= 0.0) continue;
+    float r = 0.046 * tear.x;
+    vec2 t = q - feat - vec2(s * (spread + 0.05 + 0.04 * tear.y), 0.12 - 0.15 - 0.42 * tear.y);
+    // a bead, drawn out to a point at the top
+    float dT = min(min(length(t) - r, length(t - vec2(0.0, 0.8 * r)) - 0.62 * r), length(t - vec2(0.0, 1.45 * r)) - 0.3 * r);
+    float aT = smoothstep(0.0, 0.3, tear.x) * (1.0 - smoothstep(0.72, 1.0, tear.y));
+    layer(acc, TEAR, 0.92 * aT * smoothstep(aa, -aa, dT));
+    layer(acc, vec3(1.8), aT * smoothstep(aa, -aa, length(t - vec2(-0.3, 0.25) * r) - 0.3 * r));
+  }
 
   return acc;
 }
@@ -409,6 +450,20 @@ vec4 joyMarks(vec2 p, float px) {
   }
   float a = k * smoothstep(aa, -aa, d);
   return vec4(uTint * JOY * 2.2 * a, a);
+}
+
+// Its anger mark, throbbing by its head (upper left) when it's upset with
+// you: four little brackets back to back.
+vec4 angerMark(vec2 p, float px) {
+  float mark = uFaceShape.w;
+  if (mark < 0.01) return vec4(0.0);
+  float size = min(mark, 1.3) * (1.0 + 0.1 * sin(uTime * 11.0));
+  float aa = px / uFace.z;
+  vec2 q = abs(rot2(0.35) * (toFace(p) - vec2(-0.92, 0.8))) / max(size, 1e-3);
+  // (in each quarter, an arc bulging toward the middle)
+  float d = max(abs(length(q - vec2(0.2)) - 0.125) - 0.034, max(q.x, q.y) - 0.2) * size;
+  float a = min(mark, 1.0) * smoothstep(aa, -aa, d);
+  return vec4(ANGER * 1.3 * a, a);
 }
 
 vec2 bgUv(vec2 p) { return p * uBgMap.xy + uBgMap.zw; }
@@ -551,6 +606,11 @@ void main() {
 
   float d0 = map(vec3(q, 0.0));
   vec4 joy = gBody ? joyMarks(p, px) : vec4(0.0); // (they're by its face)
+  if (gBody && uFaceShape.w > 0.0) {
+    // (its anger mark: on the other side of its head)
+    vec4 anger = angerMark(p, px);
+    joy = anger + joy * (1.0 - anger.a);
+  }
 
   // Its colour here: a droplet's own where its surface is the nearest thing,
   // blending into Jell-E's where they join.

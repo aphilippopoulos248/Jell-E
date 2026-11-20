@@ -21,5 +21,13 @@
   /** Moves `v` toward `target` at `rate` per second: the same at any frame rate. */
   const approach = (v, target, rate, dt) => v + (target - v) * (1 - Math.exp(-rate * dt));
 
-  J.math = { clamp, lerp, smooth, smoothstep, rand, approach };
+  /** Turns angle `a` toward `b` (radians) the short way round, at `rate` per second. */
+  function approachAngle(a, b, rate, dt) {
+    let d = b - a;
+    d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+    const turned = a + d * (1 - Math.exp(-rate * dt));
+    return turned - Math.round(turned / (2 * Math.PI)) * 2 * Math.PI; // (kept between -pi and pi)
+  }
+
+  J.math = { clamp, lerp, smooth, smoothstep, rand, approach, approachAngle };
 })(window.JellE = window.JellE || {});

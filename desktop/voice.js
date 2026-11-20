@@ -20,6 +20,12 @@
  * go together in the next one (and the lowest ElevenLabs plans allow very
  * few requests at once anyway).
  *
+ * How Jell-E feels about what it was told (desktop/feel.js) is in its voice
+ * too, for that reply: happy for you, it talks a little faster and higher;
+ * sad for you, slower and lower; upset with you, brisker and lower (TONES).
+ * That's done the same way: the pace asked of ElevenLabs, and how fast the
+ * page plays it.
+ *
  * When ElevenLabs says no for good (a bad key, no credits left, a voice it
  * doesn't know), Jell-E says why once, in its bubble (`told`), and keeps
  * quiet until it's restarted. Voices from the Voice Library need a paid
@@ -35,6 +41,16 @@ const STAND_IN = 'cgSgspJ2msm6clMCkdW9';  // "Jessica", one of ElevenLabs' own v
 const CONTEXT = 300;                      // this much of what it just said goes along, so the next bit follows on naturally
 const TIMEOUT = 20000;                    // ms before giving up on a request
 const PITCH = [-3, 6];                    // semitones: as far as ElevenLabs can slow down or speed up to make up for it
+const SPEED = [0.7, 1.2];                 // how slow and how fast ElevenLabs can be asked to speak
+
+// How a feeling sounds, for a little, a real and a huge one: how much faster
+// it talks (`pace`, 1: as usual) and how many notes higher (`pitch`).
+const TONES = {
+  celebrate: { pace: [1.03, 1.06, 1.08], pitch: [0.3, 0.6, 0.9] },
+  comfort: { pace: [0.95, 0.9, 0.86], pitch: [-0.3, -0.6, -0.9] },
+  upset: { pace: [1.02, 1.05, 1.08], pitch: [-0.2, -0.4, -0.6] },
+  forgive: { pace: [0.97, 0.97, 0.97], pitch: [0, 0, 0] },
+};
 
 // Everything written so far that's whole sentences (the rest waits for its end).
 const SENTENCES = /^[\s\S]*[.!?…]["')\]]*\s+/;
@@ -65,6 +81,7 @@ class Voice {
     this.changed = changed;
     this.on = !!on;       // (`jelle voice on/off` and the tray menu turn it off and on)
     this.broken = false;  // ElevenLabs said no for good: quiet until restarted
+    this.tone = null;     // how it feels in this reply: { pace, pitch } (see TONES), or null
     this.pending = '';    // the sentence that's still being written
     this.said = '';       // the end of what it has said so far in this reply
     this.queue = [];      // sentences waiting to be spoken
@@ -96,6 +113,12 @@ class Voice {
       case 'thinking': // a new message: it stops what it was saying
         this.hush();
         break;
+      case 'feel': { // how it feels about what it was told: its tone for this reply
+        const tone = TONES[event.feeling];
+        const i = clamp(Math.round(event.level) || 1, 1, 3) - 1;
+        this.tone = tone ? { pace: tone.pace[i], pitch: tone.pitch[i] } : null;
+        break;
+      }
       case 'text': {
         this.pending += event.text;
         const whole = SENTENCES.exec(this.pending);
@@ -124,7 +147,21 @@ class Voice {
     this.queue = [];
     this.pending = '';
     this.said = '';
+    this.tone = null;
     sendTo(this.win, 'jelle:voice', { type: 'stop' });
+  }
+
+  /**
+   * How the next bit is spoken: `speed` is the pace asked of ElevenLabs and
+   * `rate` how fast the page plays it back (which makes it that much
+   * higher). Together they give its usual pitch at its usual pace, or, with
+   * a feeling in its voice, a little off both.
+   */
+  _delivery() {
+    const tone = this.tone;
+    const rate = this.rate * (tone ? 2 ** (tone.pitch / 12) : 1);
+    const speed = clamp((tone ? tone.pace : 1) / rate, ...SPEED);
+    return { rate, speed: +speed.toFixed(3) };
   }
 
   _say(text) {
@@ -139,20 +176,21 @@ class Voice {
   async _speak(run) {
     if (run !== this.run || !this.queue.length || !this.speaking) return; // hushed, or it went along with an earlier bit
     const text = this.queue.splice(0).join(' ');
+    const { rate, speed } = this._delivery();
     try {
       let audio;
       try {
-        audio = await this._fetch(text, run.signal);
+        audio = await this._fetch(text, run.signal, speed);
       } catch (err) {
         // A Voice Library voice on a free plan: on with the stand-in.
         if (!needsPlan(err) || this.voice === STAND_IN || run !== this.run) throw err;
         this.told("The voice I'm set to needs a paid ElevenLabs plan, so I'm using a stand-in. JELLE_VOICE in .env picks another.");
         this.voice = STAND_IN;
-        audio = await this._fetch(text, run.signal);
+        audio = await this._fetch(text, run.signal, speed);
       }
       if (run !== this.run) return;
       this.said = `${this.said} ${text}`.trim().slice(-CONTEXT);
-      sendTo(this.win, 'jelle:voice', { type: 'audio', audio, rate: this.rate });
+      sendTo(this.win, 'jelle:voice', { type: 'audio', audio, rate });
     } catch (err) {
       if (run !== this.run) return; // (hushed: we stopped it ourselves)
       console.error('Jell-E voice:', err.message);
@@ -167,8 +205,8 @@ class Voice {
     }
   }
 
-  /** Resolves with `text` spoken, as MP3 bytes. */
-  async _fetch(text, signal) {
+  /** Resolves with `text` spoken at pace `speed` (1: the voice's own), as MP3 bytes. */
+  async _fetch(text, signal, speed = 1) {
     const res = await fetch(`${API}/${encodeURIComponent(this.voice)}?output_format=${FORMAT}`, {
       method: 'POST',
       headers: { 'xi-api-key': this.key, 'content-type': 'application/json' },
@@ -176,7 +214,7 @@ class Voice {
         text,
         model_id: this.model,
         ...(this.said && { previous_text: this.said }),
-        ...(this.rate !== 1 && { voice_settings: { speed: +(1 / this.rate).toFixed(3) } }),
+        ...(speed !== 1 && { voice_settings: { speed } }),
       }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]),
     });
