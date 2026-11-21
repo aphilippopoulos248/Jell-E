@@ -431,6 +431,17 @@
         dMinY = Math.min(dMinY, y - r); dMaxY = Math.max(dMaxY, y + r);
         maxR = Math.max(maxR, r); // (a bud on its own is all droplets)
       }
+      // a bud reading, shaped like a magnifying glass (js/sim/buds.js): its ring and handle
+      const lens = creature.lens && creature.lens.r > 0 ? creature.lens : null;
+      if (lens) {
+        const reach = lens.r + lens.tube;
+        const hx = lens.x + lens.hx * (lens.r + lens.hlen);
+        const hy = lens.y + lens.hy * (lens.r + lens.hlen);
+        const hr = lens.hr * 1.15;
+        dMinX = Math.min(dMinX, lens.x - reach, hx - hr); dMaxX = Math.max(dMaxX, lens.x + reach, hx + hr);
+        dMinY = Math.min(dMinY, lens.y - reach, hy - hr); dMaxY = Math.max(dMaxY, lens.y + reach, hy + hr);
+        maxR = Math.max(maxR, lens.tube, hr);
+      }
       if (droplets.packTints) {
         this.dropTint.fill(0);
         droplets.packTints(this.dropTint, dropCount);
@@ -465,8 +476,9 @@
         lobeCount,
         dropCount,
         body: minX <= maxX ? [minX - margin, minY - margin, maxX + margin, maxY + margin] : null,
-        drops: dropCount ? [dMinX - margin, dMinY - margin, dMaxX + margin, dMaxY + margin] : null,
+        drops: dropCount || lens ? [dMinX - margin, dMinY - margin, dMaxX + margin, dMaxY + margin] : null,
         zTop,
+        lens,
       };
     }
 
@@ -694,6 +706,16 @@
       gl.uniform4fv(U.uDrops, this.dropData);
       gl.uniform1i(U.uDropCount, pack.dropCount);
       gl.uniform1f(U.uClear, (extra && extra.clear) || 0);
+      const lens = pack.lens;
+      if (lens) {
+        gl.uniform4f(U.uLens, lens.x, lens.y, lens.r, lens.tube);
+        gl.uniform4f(U.uLensHandle, lens.hx, lens.hy, lens.hlen, lens.hr);
+        gl.uniform2f(U.uLensMag, lens.mag, lens.glass);
+      } else {
+        gl.uniform4f(U.uLens, 0, 0, 0, 0);
+        gl.uniform4f(U.uLensHandle, 0, 0, 0, 0);
+        gl.uniform2f(U.uLensMag, 1, 0);
+      }
       gl.uniform4fv(U.uDropTint, this.dropTint);
       gl.uniform3f(U.uBodyBound, this.bodyBound[0], this.bodyBound[1], this.bodyBound[2]);
       gl.uniform4f(U.uBounds, drawn[0], drawn[1], drawn[2], drawn[3]);

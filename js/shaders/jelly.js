@@ -81,6 +81,12 @@ uniform vec2      uMorphScale;         // x = texture distances -> world units, 
 uniform sampler2D uBackdrop;
 uniform vec4      uBackdropMap;        // world position -> backdrop uv: uv = p * xy + zw
 uniform vec2      uBackdropMix;        // x = how much of it shows (0 = none: refract the swirl), y = its mip bias
+// A pet's bud reading (js/sim/buds.js): shaped like a magnifying glass, a
+// ring of jelly with a handle, and through its glass the page under it,
+// magnified (from the backdrop picture).
+uniform vec4      uLens;               // xy = the glass's centre, z = the ring's radius (0: no glass), w = how thick the ring is (its radius)
+uniform vec4      uLensHandle;         // xy = which way the handle points, z = how long it is, w = how thick (its radius)
+uniform vec2      uLensMag;            // x = how much the glass magnifies, y = how much of the glass there is (0..1)
 ${J.shaders.hidden}
 // the face (values come from js/sim/face.js)
 uniform vec4      uFace;               // xy = centre, z = size of one face unit, w = tilt
@@ -229,6 +235,19 @@ float map(vec3 p) {
     if (i >= gNearCount) break;
     vec4 D = uDrops[gNear[i]];
     d = smin(d, length(p - vec3(D.xy, 0.0)) - D.z, D.w);
+  }
+
+  // a magnifying glass: a ring (a torus lying flat) and its handle (a
+  // capsule, a little thicker toward its end), melted together
+  if (uLens.z > 0.0) {
+    vec2 v = p.xy - uLens.xy;
+    float ring = length(vec2(length(v) - uLens.z, p.z)) - uLens.w;
+    vec2 a = uLens.xy + uLensHandle.xy * uLens.z;
+    vec3 pa = p - vec3(a, 0.0);
+    vec3 ba = vec3(uLensHandle.xy * uLensHandle.z, 0.0);
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0);
+    float handle = length(pa - ba * h) - uLensHandle.w * (0.85 + 0.3 * h);
+    d = smin(d, smin(ring, handle, uLens.w * 0.6), uLens.w * 0.8);
   }
 
   // slow, soft undulation of the surface so it never looks frozen
@@ -605,9 +624,53 @@ vec4 clearJelly(vec3 n) {
   return vec4(env * F * 0.6 + rim + vec3(0.01, 0.03, 0.08), a);
 }
 
+void shade();
+
+// A magnifying glass's glass (uLens): the page under it, magnified (more in
+// the middle than at the rim, as through a real lens, with a touch of colour
+// fringing there), with a glint of light across it. Premultiplied colour +
+// coverage; nothing outside the ring.
+vec4 lensGlass(vec2 q, float px) {
+  vec2 v = q - uLens.xy;
+  float r = length(v);
+  float inner = uLens.z;
+  if (uLensMag.y <= 0.0 || r > inner) return vec4(0.0);
+  float u = r / inner;
+  vec3 col = vec3(0.03, 0.06, 0.12); // (no picture yet: dark glass)
+  float see = uBackdropMix.x;
+  if (see > 0.0) {
+    float mag = mix(1.0, uLensMag.x, uLensMag.y);
+    vec2 off = v / mag * (1.0 + 0.18 * u * u);
+    float lod = max(uBackdropMix.y - log2(mag), 0.0);
+    vec3 desk;
+    desk.r = textureLod(uBackdrop, (uLens.xy + off * (1.0 + 0.012 * u)) * uBackdropMap.xy + uBackdropMap.zw, lod).r;
+    desk.g = textureLod(uBackdrop, (uLens.xy + off) * uBackdropMap.xy + uBackdropMap.zw, lod).g;
+    desk.b = textureLod(uBackdrop, (uLens.xy + off * (1.0 - 0.012 * u)) * uBackdropMap.xy + uBackdropMap.zw, lod).b;
+    col = mix(col, desk * vec3(1.0, 1.02, 1.05), see);
+  }
+  // darker toward the rim, a glint curving round the upper left, and the faintest blue
+  col *= 1.0 - 0.22 * smoothstep(0.7, 1.0, u);
+  vec2 n = v / inner;
+  float arc = exp(-pow((length(n - vec2(0.18, -0.18)) - 0.72) / 0.07, 2.0)) * smoothstep(0.1, 0.7, dot(normalize(n + 1e-5), normalize(vec2(-0.7, 0.7))));
+  col += vec3(0.9, 0.95, 1.0) * 0.35 * arc + vec3(0.0, 0.02, 0.06);
+  float a = uLensMag.y * smoothstep(inner, inner - 1.5 * px, r);
+  return vec4(col * a, a);
+}
+
 // --------------------------------------------------------------- main ----
 
 void main() {
+  shade();
+  // the glass of a magnifying glass, under its jelly
+  if (uLens.z > 0.0) {
+    vec2 q = (gl_FragCoord.xy - 0.5 * uResolution) * uView.z + uView.xy;
+    q = uCloseUp.xy + (q - uCloseUp.xy) / uCloseUp.z;
+    vec4 glass = lensGlass(q, uView.z / uCloseUp.z);
+    fragColor += glass * (1.0 - fragColor.a);
+  }
+}
+
+void shade() {
   // q: where this pixel is. p: where that is on its body (dancing, the body
   // is drawn squashed, stretched and leant; its face goes with it).
   vec2 q = (gl_FragCoord.xy - 0.5 * uResolution) * uView.z + uView.xy;
@@ -649,7 +712,8 @@ void main() {
       }
     }
   }
-  if (!gBody && gNearCount == 0) {
+  bool lens = uLens.z > 0.0 && distance(q, uLens.xy) < uLens.z + uLensHandle.z + 2.0 * (uLens.w + uLensHandle.w) + REACH;
+  if (!gBody && gNearCount == 0 && !lens) {
     fragColor = bg;
     return;
   }

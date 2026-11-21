@@ -34,8 +34,14 @@ const { clamp, point, sleep, toolResult: result } = require('./util');
 // Windows-MCP's tools that use the mouse: the ones done here instead.
 const MOUSE_TOOLS = new Set(['Click', 'Type', 'Scroll', 'Move', 'MultiSelect', 'MultiEdit']);
 
-const KEYS_A_GO = 30;  // characters typed per Shortcut call (each call ends with a half-second wait of Windows-MCP's)
-const PASTE_OVER = 150; // longer text than this is pasted in instead, as Windows-MCP does itself
+// Typing goes at a pace you can watch, so you see Jell-E type rather than
+// the text appearing at once: a few keys per Shortcut call, each call
+// ending with a half-second wait of Windows-MCP's. Short text (a search)
+// goes in a few keys at a time, about 7 a second; longer text (a note, a
+// summary) in bigger bits, so it doesn't take all day.
+const KEYS_A_GO = [[60, 4], [400, 10], [Infinity, 16]]; // [up to this many characters, keys per call]
+const PASTE_OVER = 3000; // longer text than this is pasted in instead
+const TAP_SETTLES = 250; // ms for a tap into a text field to put the keyboard there
 const WHEEL = 100;      // CSS px one turn of the mouse wheel scrolls
 
 const OTHER_WAY = "Try another way (you can press buttons, links, tabs, check boxes and list items, click, double-click, right-click and drag with your own finger, type into text fields, scroll, and press keys with Shortcut). Don't ask the user for their mouse: it's theirs, and you don't need it.";
@@ -178,7 +184,17 @@ class Touch {
     if (!watching || !watching.caret) return cant(`there's nothing ${where} that can be typed into (a click there first may put the keyboard in it; then type with Shortcut)`);
     const given = await this._ask('focus', {});
     if (!given || !given.field || !given.field.focused) {
-      return result(false, `Not done: the text field ${where} couldn't be given the keyboard without the mouse. If its window isn't in front, bring it there (App with mode "switch") and try again, or ask the user whether you may use their mouse.`);
+      // Some apps (Spotify, say) won't take the keyboard that way: its finger
+      // taps into the field instead, as a click there would. (Then the keys
+      // only go ahead if the field's window is the one in front.)
+      const tap = await this._ask('finger', { how: 'click', x, y, x2: 0, y2: 0 });
+      const f = tap && tap.finger;
+      await sleep(TAP_SETTLES);
+      const front = f && !f.error ? await this._ask('active', {}) : null;
+      const w = front && front.window;
+      if (!w || x < w.x || y < w.y || x >= w.x + w.w || y >= w.y + w.h) {
+        return result(false, `Not done: the text field ${where} couldn't be given the keyboard. If its window isn't in front, bring it there (App with mode "switch") and try again.`);
+      }
     }
 
     // Then keys: what a click and typing there would have pressed.
@@ -188,9 +204,10 @@ class Touch {
     else if (input.caret_position === 'end') first.push('end');
     if (typable(text)) {
       const keys = [...first, ...keysFor(text)];
-      for (let i = 0; i < keys.length || i === 0; i += KEYS_A_GO) {
+      const perCall = KEYS_A_GO.find(([upTo]) => text.length <= upTo)[1];
+      for (let i = 0; i < keys.length || i === 0; i += perCall) {
         if (stopped(signal)) return result(false, 'Not done: stopped.');
-        const bit = keys.slice(i, i + KEYS_A_GO);
+        const bit = keys.slice(i, i + perCall);
         if (!bit.length) break;
         const pressed = await this._keys(bit, signal);
         if (!pressed.ok) return pressed;

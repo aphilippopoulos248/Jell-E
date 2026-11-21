@@ -223,6 +223,8 @@
       onDesktop: t.onDesktop !== false,
       clear: !!t.clear,   // (a text field: clear jelly, so the text in it shows through)
       typing: !!t.typing, // (by the text it's typing, and following it along: buds.follow)
+      // (reading a page: a magnifying glass, gliding along its lines)
+      lens: t.lens ? { area: rectToWorld(t.lens) } : null,
       backdrop,
     };
   }

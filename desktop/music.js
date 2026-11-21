@@ -14,9 +14,11 @@
  * parts, which js/sim/groove.js finds). Songs fetched are
  * kept for a while in a folder in the temp folder, for an encore.
  *
- * From Spotify, the Spotify app plays it: Jell-E opens Spotify's search for
- * the song, Claude presses play on the top result (or asks the user to), and
- * Jell-E listens to the computer's sound to dance. Anything else that's
+ * From Spotify, the Spotify app plays it, and Jell-E puts it on there the
+ * way you would, so you can watch: Claude opens Spotify, types the song into
+ * its search box (Jell-E's bud following each letter) and presses play on
+ * the top result, with its desktop tools (desktop/hands.js). Meanwhile
+ * Jell-E listens to the computer's sound, to dance as soon as it plays. Anything else that's
  * playing (a browser, another app) it can dance to the same way. While it
  * listens, Windows' media controls (asked through desktop/desktop-helper.ps1)
  * say what's playing and where in it.
@@ -26,7 +28,7 @@
  */
 'use strict';
 
-const { app, ipcMain, shell } = require('electron');
+const { app, ipcMain } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -43,14 +45,13 @@ const FETCH_TIMEOUT = 90000;    // ms for yt-dlp to find and fetch a song
 const WORDS_WAIT = 2500;        // ms the music waits for its words (they're sent along if they come later)
 const START_TIMEOUT = 20000;    // ms for the page to start a song, or to start listening
 const WATCH_EVERY = 2000;       // ms between looks at what's playing, while listening
-const SPOTIFY_OPENS = 2500;     // ms to give Spotify to come up before Claude looks for it
 
 const MUSIC_TOOL = {
   name: 'Music',
   description: `Play music and jam to it. While music plays you dance to the beat by yourself (bouncing, swaying, twirling, and jumping around in a song's big parts) and change colour with the music; with sing, you also lip-sync the song's words, with feeling.
 
 Actions:
-- play: put on a song. From YouTube (the default) you play it yourself; it takes several seconds to find, and the result says what's playing. From Spotify it plays in their Spotify app: this opens Spotify's search for it, and then you press play on the top result yourself with your desktop tools (take a Snapshot, click the top result's Play button), or ask them to. You start dancing as soon as it plays.
+- play: put on a song. From YouTube (the default) you play it yourself; it takes several seconds to find, and the result says what's playing. From Spotify it plays in their Spotify app, and you put it on there yourself with your desktop tools, the way they would, so they can watch you do it: open Spotify, type the song into its search box and press play on the top result (the result of this says how). You start dancing as soon as it plays.
 - listen: dance to whatever the computer is playing right now (Spotify, a video, anything): "dance to this".
 - sing: start (sing: true) or stop (sing: false) singing along to what's playing.
 - dj: start (dj: true) or stop (dj: false) DJing what's playing: you split off eight musical droplets, one for each part of the music (the kick drum, the bass, the warmth, the melody, the vocals, the snare, the hi-hats, the shimmer), each in its own colour and moving to its part like the bars of a spectrum display. They circle around you while you dance on in the middle, slowly while you take it easy and faster the harder you dance. When you stop they fly home and melt back into you.
@@ -160,13 +161,13 @@ class Music {
    * too if Jell-E put it on (or `keepMusic` is false and it was dancing to
    * it); with `keepMusic`, music it didn't put on carries on.
    */
-  stop({ keepMusic = true } = {}) {
+  stop({ keepMusic = true, keepOurs = false } = {}) {
     if (this.fetching) this.fetching.abort();
     const was = this.now;
     if (!was) return false;
     this._forget();
     this._send({ type: 'stop' });
-    if (was.kind === 'listen' && was.app && (was.ours || !keepMusic)) this._control(was.app, 'pause');
+    if (was.kind === 'listen' && was.app && ((was.ours && !keepOurs) || !keepMusic)) this._control(was.app, 'pause');
     return true;
   }
 
@@ -240,18 +241,14 @@ class Music {
       return failed("Spotify doesn't seem to be installed here. You could play it from YouTube instead.");
     }
     this.stop({ keepMusic: false });
-    try {
-      await shell.openExternal(`spotify:search:${encodeURIComponent(asked)}`);
-    } catch (err) {
-      return failed(`I couldn't open Spotify: ${err.message}`);
-    }
     const started = await this._startListening(input, style, { source: 'spotify', prefer: /spotify/i, ours: true });
     if (!started.ok) return started.result;
-    await sleep(SPOTIFY_OPENS);
     return toolResult(true,
-      `Spotify is showing its search results for "${asked}", but it doesn't start by itself: press play on the top result ` +
-      '(take a Snapshot and click the top result\'s Play button, named like "Play <song> by <artist>"; if Spotify isn\'t up yet, wait a moment and look again), ' +
-      `or ask them to. As soon as it plays you dance along by yourself${input.sing ? ', singing too' : ''}${input.dj ? ', DJing it with your musical droplets' : ''}: you're listening to the computer's sound.`);
+      `You're listening for it. Now put "${asked}" on in Spotify yourself, step by step, so they can watch you do it: ` +
+      'open Spotify (App, mode "launch", name "Spotify"; if it\'s already open, App with mode "switch"), take a Snapshot, ' +
+      'Type the song (and artist) into Spotify\'s search box at the top (the edit field "What do you want to play?"; use its loc, with press_enter true), ' +
+      'take another Snapshot, and click the top result\'s Play button (named like "Play <song> by <artist>"). ' +
+      `Don't open a spotify: link or a search URL: type it in. As soon as it plays you dance along by yourself (no need to call Music again)${input.sing ? ', singing too' : ''}${input.dj ? ', DJing it with your musical droplets' : ''}: you're listening to the computer's sound.`);
   }
 
   async _listen(input, style) {
@@ -266,7 +263,7 @@ class Music {
 
   /** Starts the page listening to the computer's sound, and watching what's playing. */
   async _startListening(input, style, { source, prefer = null, ours }) {
-    this.stop({ keepMusic: true });
+    this.stop({ keepMusic: true, keepOurs: true }); // (listening to what's on: it plays on, even a song put on in Spotify a moment ago)
     const id = ++this.lastId;
     const now = (this.now = { id, kind: 'listen', source, sing: !!input.sing, dj: !!input.dj, ...style, ours, prefer, app: null, key: null });
     this.changed();

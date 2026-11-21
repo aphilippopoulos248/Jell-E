@@ -14,6 +14,10 @@
  *     window's close button. If that's on another screen, Jell-E travels
  *     over there first. Pressing other keys (shortcuts) just gives Jell-E a
  *     little squish ('jelle:agent');
+ *   - reading a web page (Scrape), a bud goes over to the page in front and
+ *     turns into a magnifying glass, gliding along its lines as Jell-E reads
+ *     (Tasks#visitRead): for a few seconds at least, more for a long page,
+ *     so you see it read rather than the page vanishing into it at once;
  *   - several things at once (one reply's tool calls): all the buds go out
  *     together, and each thing happens as soon as its bud is there (runAll);
  *   - the user's mouse is theirs: unless they've said Jell-E may use it
@@ -44,6 +48,11 @@ const TYPING = new Set(['Type']);
 const PASTE_AT = 20;
 // Shortcuts that close the window in front: a bud goes to its close button.
 const CLOSE = /^\s*alt\s*\+\s*f4\s*$/i;
+// Tools that read a page: a bud goes and reads it with a magnifying glass.
+const READING = new Set(['Scrape']);
+const READ_TIME = 6;       // seconds it reads a page for, at least...
+const READ_MORE = 5;       // ...plus up to this many more for a long one...
+const READ_CHARS = 1500;   // ...one more for each this many characters of it
 // Tools that do something (click, type, press keys): without a bud, Jell-E squishes.
 const ACTS = new Set(['Click', 'Type', 'Scroll', 'Move', 'Shortcut', 'MultiSelect', 'MultiEdit']);
 
@@ -54,6 +63,7 @@ const LAUNCH_WAIT = 12000;
 const launching = (call) => call.name === 'App' && (call.input.mode || 'launch') === 'launch' && !!call.input.name;
 const closing = (call) => call.name === 'Shortcut' && CLOSE.test(String(call.input.shortcut || ''));
 const stopped = (signal) => !!(signal && signal.aborted);
+const aborted = (signal) => new Promise((resolve) => signal && signal.addEventListener('abort', resolve, { once: true }));
 
 class Hands {
   /**
@@ -126,6 +136,10 @@ class Hands {
       if (visits[k] || stopped(signal)) return;
       if (launching(call)) {
         visits[k] = { home: this.tasks.visitIcon(call.input.name) };
+        return;
+      }
+      if (READING.has(call.name)) {
+        visits[k] = { home: this._settle().then(() => this.tasks.visitRead()) }; // (the page that's in front once apps are open)
         return;
       }
       const at = spots[k];
@@ -234,6 +248,8 @@ class Hands {
         }
       } else if (byTouch) {
         outcome = await this.touch.call(call.name, call.input, signal);
+      } else if (READING.has(call.name) && home) {
+        outcome = await this._read(call, signal);
       } else {
         outcome = await this.mcp.call(call.name, call.input, signal);
       }
@@ -275,6 +291,21 @@ class Hands {
       if (!outcome.ok) return outcome;
     }
     return result(true, `Typed ${text}.`);
+  }
+
+  /**
+   * Reads a page (Scrape) while the magnifying glass glides along its lines:
+   * for READ_TIME seconds at least, more for a long page, so there's time
+   * to see it read.
+   */
+  async _read(call, signal) {
+    const started = Date.now();
+    const outcome = await this.mcp.call(call.name, call.input, signal);
+    const chars = outcome.content.reduce((n, c) => n + (c.text ? c.text.length : 0), 0);
+    const time = READ_TIME + Math.min(READ_MORE, chars / READ_CHARS);
+    const left = started + time * 1000 - Date.now();
+    if (left > 0 && !stopped(signal)) await Promise.race([sleep(left), aborted(signal)]);
+    return outcome;
   }
 
   async _own(run, input) {

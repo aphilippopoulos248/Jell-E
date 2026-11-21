@@ -30,6 +30,13 @@
  * and follows it along, hopping on with a little squish for each character
  * as it's typed (follow).
  *
+ * Reading a page (target.lens: the part of the screen with the page on it),
+ * the bud lands at the start of its first line and turns into a magnifying
+ * glass: a ring of jelly with a handle, the page magnified in its glass
+ * (js/shaders/jelly.js, uLens). It glides along the lines as if reading
+ * them, one after the other down the page, until the reading's done; then
+ * it melts back into a drop and flies home (_read).
+ *
  * Phases: grow (bulging out) -> fly -> work (on the icon) -> return -> melt,
  *         or  grow -> hold (at Jell-E's side) -> melt.
  *
@@ -116,6 +123,12 @@
           typing: !!target.typing,       // following the text as it's typed (follow)
           backdrop: target.backdrop || null,
         },
+        lens: target && target.lens ? {
+          area: target.lens.area,   // [x0, y0, x1, y1]: the page it reads (world units)
+          form: 0,                  // 0 = a drop, 1 = a magnifying glass
+          formVel: 0,
+          clock: 0,                 // time spent reading
+        } : null,
         clear: 0,             // how clear it is (0..1: a text field's)
         phase: 'grow',
         t: 0,                 // time in this phase
@@ -156,6 +169,12 @@
         pack: (out) => this._shape(b, out, 0),
       };
       if (b.target && b.target.typing) b.target.x += b.target.r * 1.15; // (just past the end of the text)
+      if (b.lens) {
+        b.target.r = this.cfg.radius * 0.8;
+        const at = this._readAt(b.lens, 0);
+        b.target.x = at.x;
+        b.target.y = at.y;
+      }
       this.list.push(b);
       return b;
     }
@@ -242,6 +261,10 @@
             // along after the text as it grows (follow).
             b.rVel += ((b.target.r * (1 - 0.3 * b.press) - b.r) * 150 - b.rVel * 9) * dt;
             b.r += b.rVel * dt;
+            if (b.lens) {
+              this._read(b, dt, cr);
+              break;
+            }
             if (b.target.typing) {
               const k = 1 - Math.exp(-60 * dt);
               b.x += (b.target.x - b.x) * k;
@@ -267,6 +290,7 @@
             const R = edge(cr, dx / d, dy / d) * 0.85;
             this._flyTo(b, u, cr.cx + (dx / d) * R, cr.cy + (dy / d) * R);
             b.r = lerp(b.lift, c.radius, smooth(clamp(u / 0.3, 0, 1)));
+            if (b.lens) this._lensForm(b, 0, dt);
             if (u >= 1) this._melt(b, cr);
             break;
           }
@@ -303,13 +327,19 @@
         b.clear = clamp(b.clear + ((clearing ? 1 : 0) - b.clear) * (1 - Math.exp(-10 * dt)), 0, 1);
 
         const attached = b.phase === 'grow' || b.phase === 'hold' || b.phase === 'melt';
-        // (clear, it needs a canvas of its own: Jell-E's can't draw it so)
-        b.near = b.noView || attached || (b.clear < 0.01 && gap(cr, b) < c.goo + 0.02);
+        // (clear, or a magnifying glass, it needs a canvas of its own: Jell-E's can't draw it so)
+        const lensOut = !!b.lens && b.lens.form > 0.01;
+        b.near = b.noView || attached || (!lensOut && b.clear < 0.01 && gap(cr, b) < c.goo + 0.02);
 
         // Over the icon, the desktop shows through it. (Only there: the
         // picture only covers the desktop around the icon.)
         const bd = b.target && b.target.backdrop;
-        if (bd && !attached) {
+        if (bd && b.lens) {
+          // (reading: the page shows through it while it's over the page)
+          const [x0, y0, x1, y1] = b.lens.area;
+          const out = Math.hypot(Math.max(x0 - b.x, 0, b.x - x1), Math.max(y0 - b.y, 0, b.y - y1));
+          b.see = attached ? 0 : 1 - smoothstep(0, c.lensRadius, out);
+        } else if (bd && !attached) {
           const half = Math.min(bd.x1 - bd.x0, bd.y1 - bd.y0) / 2;
           b.see = 1 - smoothstep(0.25 * half, 0.6 * half, Math.hypot(b.x - b.target.x, b.y - b.target.y));
         } else {
@@ -317,6 +347,7 @@
         }
         b.scene.cx = b.x;
         b.scene.cy = b.y;
+        b.scene.lens = b.lens ? this._lensShape(b) : null;
       }
 
       // Home: gone.
@@ -420,13 +451,97 @@
       }
     }
 
+    // ---- reading: a magnifying glass ----------------------------------------
+
+    /**
+     * Where the glass is, `t` seconds into reading its page: along a line
+     * from left to right, then back to the start of the next one a little
+     * further down, down the page (and from the top again if it gets to the
+     * bottom while it's still reading).
+     */
+    _readAt(L, t) {
+      const c = this.cfg;
+      const [x0, y0, x1, y1] = L.area;
+      const m = c.lensRadius * 1.1;
+      const left = Math.min(x0 + m, (x0 + x1) / 2);
+      const right = Math.max(x1 - m * 1.6, left); // (the handle sticks out on the right)
+      const top = Math.max(y1 - m, (y0 + y1) / 2);
+      const bottom = Math.min(y0 + m * 1.6, top);
+      const across = clamp((right - left) / c.lensSpeed, 0.8, c.lensLine);
+      const back = c.lensBack;
+      const gap = c.lensRadius * c.lensGap;
+      const lines = Math.max(1, Math.floor((top - bottom) / gap) + 1);
+      const line = across + back;
+      const i = Math.floor(t / line) % lines;
+      const u = t - Math.floor(t / line) * line;
+      const yAt = (j) => top - j * gap;
+      if (u < across) {
+        // (reading along: steady, easing in and out at the ends, with a little bob)
+        const e = smooth(clamp(u / across, 0, 1));
+        return { x: lerp(left, right, e), y: yAt(i) + 0.003 * Math.sin(u * 9) };
+      }
+      // (back to the start of the next line, in a quick sweep)
+      const e = smooth(clamp((u - across) / back, 0, 1));
+      return { x: lerp(right, left, e), y: lerp(yAt(i), yAt((i + 1) % lines), e) + 0.01 * Math.sin(Math.PI * e) };
+    }
+
+    /** Reading (the work phase of a bud with a lens): it turns into a magnifying glass and glides along the lines. */
+    _read(b, dt, cr) {
+      const c = this.cfg;
+      const L = b.lens;
+      const closing = b.done && b.t >= c.minWork;
+      this._lensForm(b, closing ? 0 : 1, dt);
+      b.r += ((b.target.r - b.r) * 12) * dt;
+      if (L.form > 0.6 && !closing) L.clock += dt;
+      const at = this._readAt(L, L.clock);
+      const k = 1 - Math.exp(-14 * dt);
+      b.x += (at.x - b.x) * k;
+      b.y += (at.y - b.y) * k;
+      if (closing && L.form < 0.06) {
+        L.form = 0;
+        b.lift = b.r;
+        b.spreadVel -= 3;
+        this._fly(b, cr.cx, cr.cy, 'return');
+      }
+    }
+
+    /** Springs the lens's form toward `to` (1: a magnifying glass, 0: a drop). */
+    _lensForm(b, to, dt) {
+      const L = b.lens;
+      L.formVel += ((to - L.form) * 160 - L.formVel * 14) * dt;
+      L.form = clamp(L.form + L.formVel * dt, 0, 1.15);
+    }
+
+    /** The magnifying glass for the shader (uLens), or null while it's a drop. */
+    _lensShape(b) {
+      const c = this.cfg;
+      const f = b.lens.form;
+      if (f < 0.01) return null;
+      const g = smooth(clamp(f, 0, 1));
+      const wobble = 1 + 0.03 * Math.sin(b.age * 5.1);
+      return {
+        x: b.x,
+        y: b.y,
+        r: c.lensRadius * (0.25 + 0.75 * f) * wobble,
+        tube: lerp(b.r * 0.7, c.lensRadius * c.lensRim, g),
+        hx: 0.6,
+        hy: -0.8, // (the handle points down to the right)
+        hlen: c.lensRadius * c.lensHandle * g,
+        hr: c.lensRadius * c.lensRim * 1.15 * g,
+        mag: c.lensMag,
+        glass: smoothstep(0.55, 1, f),
+      };
+    }
+
     /** Writes the bud's spheres into `out` from slot `k` on; returns the next free slot. */
     _shape(b, out, k) {
-      if (b.r < 0.002) return k;
+      // (a magnifying glass is a drop no more: it's uLens, see _lensShape)
+      const drop = b.lens ? 1 - smooth(clamp(b.lens.form * 1.25, 0, 1)) : 1;
+      if (b.r * drop < 0.002) return k;
       const working = b.phase === 'work' || b.phase === 'hold';
       const blend = Math.max(this._goo(b), 1e-4);
-      const pulse = working ? 1 + 0.045 * Math.sin(b.age * 6.5) : 1;
-      const rc = b.r * pulse;
+      const pulse = working && !b.lens ? 1 + 0.045 * Math.sin(b.age * 6.5) : 1;
+      const rc = b.r * pulse * drop;
       // Moving fast, the lumps trail behind it in a teardrop.
       const speed = Math.hypot(b.vx, b.vy);
       const st = clamp(speed / 2.5, 0, 1);

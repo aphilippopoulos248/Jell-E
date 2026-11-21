@@ -225,6 +225,15 @@
       goo: 0.05,              // how far the stretchy strand between Jell-E and a bud reaches
       shrink: 0.07,           // Jell-E gets this much smaller for each bud that's out...
       minBody: 0.78,          // ...but never smaller than this
+      // Reading a page, a bud turns into a magnifying glass and glides along its lines.
+      lensRadius: 0.08,       // the glass's radius (to the middle of its rim)
+      lensRim: 0.15,          // how thick its rim is (× lensRadius, as a radius)
+      lensHandle: 0.95,       // how long its handle is (× lensRadius)
+      lensMag: 1.7,           // how much it magnifies
+      lensSpeed: 0.9,         // how fast it reads along a line (world units a second)...
+      lensLine: 1.8,          // ...taking no longer than this (seconds) over one...
+      lensBack: 0.4,          // ...and this long to get back to the start of the next...
+      lensGap: 1.6,           // ...which is this far down (× lensRadius)
     },
 
     // Desktop pet: turning into a shape for a moment ("turn into a heart!"),
