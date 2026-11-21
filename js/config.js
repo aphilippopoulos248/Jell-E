@@ -13,7 +13,7 @@
       minScale: 0.5,          // adaptive quality never drops below this resolution scale
       targetFps: 50,          // lower the resolution if we can't hold this
       exposure: 1.0,
-      bloomStrength: 0.6,
+      bloomStrength: 0.45,
       bloomThreshold: 0.9,
       bloomKnee: 0.6,
       bloomLevels: 6,
@@ -248,7 +248,7 @@
       scale: 3,               // how much bigger it looks up close
       stiffness: 45,          // zooming in and out is a spring...
       damping: 9.5,           // ...lower = more of a boing as it gets there
-      pixels: 1024,           // zoomed in, it's drawn this many pixels across at most (more is sharper, and harder on the GPU)
+      pixels: 1152,           // zoomed in, it's drawn this many pixels across at most (more is sharper, and harder on the GPU)
     },
   };
 })(window.JellE = window.JellE || {});

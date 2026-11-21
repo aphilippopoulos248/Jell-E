@@ -36,6 +36,7 @@
   const PET_BLOOM_ROOM = 0.08; // room (world units) past the creature's bounds for its bloom to fade out
   const PET_STEP = 64;         // the canvas size goes up and down in steps of this many CSS pixels...
   const PET_SHRINK_DELAY = 0.6; // ...and only shrinks once it has been too big for this long (seconds)
+  const PET_SHARPEN = 0.16;    // zoomed in, how hard a stretched picture's edges are sharpened (see the composite shader)
 
   class Renderer {
     /**
@@ -792,6 +793,9 @@
       gl.uniform1f(C.uniforms.uExposure, rc.exposure);
       gl.uniform1f(C.uniforms.uTime, time);
       gl.uniform1f(C.uniforms.uPet, this.pet ? 1 : 0);
+      // (zoomed in: sharpened by as much as its picture is stretched to fill its canvas, fully from a quarter bigger)
+      const stretch = this.closeUpPixels ? (this.cssW * (window.devicePixelRatio || 1)) / this.closeUpPixels : 1;
+      gl.uniform3f(C.uniforms.uSharpen, 1 / scene.width, 1 / scene.height, PET_SHARPEN * Math.min(Math.max((stretch - 1) / 0.25, 0), 1));
       gl.uniform2f(C.uniforms.uResolution, this.width, this.height);
       gl.uniform3f(C.uniforms.uView, this.view.x, this.view.y, 1 / this.pxPerWorld);
       if (hideCount) gl.uniform4fv(C.uniforms.uHide, extra.hide);

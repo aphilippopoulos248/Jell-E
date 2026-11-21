@@ -15,9 +15,14 @@
  *     as typing does.
  *   - Scrolling: the helper scrolls what's at that point ('scroll').
  *
- * What can't be done this way (a right click, a drag, hovering, something
- * that isn't really a button) is not done: the answer says it needs the
- * user's mouse, and Claude tries another way or asks them.
+ * What can't be done that way (a right click, a double click or a click on
+ * something that isn't really a button, a drag) Jell-E does with a finger
+ * of its own: a touch on the screen, as if from a touchscreen
+ * (JelleFinger in desktop/desktop-helper.ps1, 'finger'). Windows has one
+ * mouse pointer, but a touch is another pointer altogether, so the user's
+ * mouse stays theirs the whole time and Jell-E never has to ask for it. The
+ * one thing a finger can't do is hover: then the answer says so, and Claude
+ * tries another way.
  *
  * Everything is in physical screen pixels, like Windows-MCP's coordinates.
  */
@@ -33,9 +38,10 @@ const KEYS_A_GO = 30;  // characters typed per Shortcut call (each call ends wit
 const PASTE_OVER = 150; // longer text than this is pasted in instead, as Windows-MCP does itself
 const WHEEL = 100;      // CSS px one turn of the mouse wheel scrolls
 
-const ASK = "That needs the user's mouse, and they haven't said you may use it. Try another way without it (you can press buttons, links, tabs, check boxes and list items, type into text fields, scroll, and press keys with Shortcut), or ask them whether you may use their mouse, and call Mouse once they've said yes.";
-const needsMouse = (what) => result(false, `Not done: ${what}. ${ASK}`);
-const needsLoc = () => result(false, "Not done: without the user's mouse, say where with loc ([x, y]: the element's coordinates from the Snapshot's UI Tree) rather than a label.");
+const OTHER_WAY = "Try another way (you can press buttons, links, tabs, check boxes and list items, click, double-click, right-click and drag with your own finger, type into text fields, scroll, and press keys with Shortcut). Don't ask the user for their mouse: it's theirs, and you don't need it.";
+const cant = (what) => result(false, `Not done: ${what}. ${OTHER_WAY}`);
+const needsLoc = () => result(false, "Not done: say where with loc ([x, y]: the element's coordinates from the Snapshot's UI Tree) rather than a label.");
+const FINGER = "with your own finger (a touch on the screen); the user's mouse stayed where they have it";
 
 const stopped = (signal) => !!(signal && signal.aborted);
 const yes = (v) => v === true || String(v).toLowerCase() === 'true';
@@ -87,6 +93,7 @@ class Touch {
   constructor(helper, mcp) {
     this.helper = helper;
     this.mcp = mcp;
+    this.over = null; // where its finger was last put (a Move, or a click), to drag from: [x, y]
   }
 
   /**
@@ -100,7 +107,7 @@ class Touch {
       case 'Scroll': return this._scroll(input, signal);
       case 'MultiSelect': return this._each(input, signal, (loc) => this._click({ loc }, signal, yes(input.press_ctrl ?? true) ? 'add' : 'click'));
       case 'MultiEdit': return this._each(input, signal, ([x, y, text]) => this._type({ loc: [x, y], text, clear: true }, signal));
-      case 'Move': return needsMouse(yes(input.drag) ? 'dragging something' : 'moving the mouse pointer');
+      case 'Move': return this._move(input);
       default: return result(false, `Failed: ${name} isn't something done without the mouse.`);
     }
   }
@@ -112,18 +119,51 @@ class Touch {
     const where = `at (${x},${y})`;
     const button = input.button || 'left';
     const clicks = input.clicks === undefined || input.clicks === null ? 1 : Number(input.clicks);
-    if (button !== 'left') {
-      return needsMouse(`a ${button} click ${where}` + (button === 'right' ? ' (for its menu you could pick the thing with a click, then press Shortcut "shift+f10")' : ''));
-    }
-    if (clicks === 0) return needsMouse(`hovering over what's ${where}`);
-    if (!(clicks === 1 || clicks === 2)) return needsMouse(`clicking ${clicks} times ${where}`);
+    this.over = [x, y];
+    if (clicks === 0) return cant(`hovering over what's ${where}: a finger can't hover (the keyboard can often show the same thing: Shortcut "tab" to it)`);
+    // A right click: its finger presses and holds there, which is a touch's right click.
+    if (button === 'right') return this._finger('right', x, y, `Right-clicked ${where}`);
+    if (button !== 'left') return cant(`a ${button} click ${where}`);
+    if (!(clicks === 1 || clicks === 2)) return cant(`clicking ${clicks} times ${where}`);
 
+    // A button, a link, a list item: asked to press itself. Anything else:
+    // its finger taps it. (Adding to what's picked is only done the first way.)
     const answer = await this._ask('press', { x, y, how: how || (clicks === 2 ? 'open' : 'click') });
     const p = answer && answer.pressed;
-    if (!p) return needsMouse(`what's ${where} doesn't say what it is, so it can't be pressed without the mouse`);
-    if (!p.did) return needsMouse(`${thing(p)} ${where} can't be ${clicks === 2 ? 'opened' : 'pressed'} without the mouse`);
+    if (!p || !p.did) {
+      if (how === 'add') return cant(`${p ? thing(p) : "what's"} ${where} can't be added to what's picked`);
+      return this._finger(clicks === 2 ? 'double' : 'click', x, y, `${clicks === 2 ? 'Double-clicked' : 'Clicked'} ${p ? `${thing(p)} ` : ''}${where}`);
+    }
     if (p.error) return result(false, `Failed: ${thing(p)} ${where} wouldn't be pressed (${squash(p.error)}). It may be switched off.`);
     return result(true, `${done(p, where)}, without the mouse.${p.slow ? " (It hasn't finished yet: it may have opened a dialog.)" : ''}`);
+  }
+
+  /**
+   * Windows-MCP's Move: putting the pointer somewhere, or (drag) dragging
+   * from where it was last put (or last clicked) to there. Jell-E's finger
+   * can't hover, so being put somewhere only matters to a drag after it.
+   */
+  async _move(input) {
+    const at = point(input.loc);
+    if (!at) return needsLoc();
+    const [x, y] = at;
+    if (!yes(input.drag)) {
+      this.over = [x, y];
+      return result(true, `Your finger is over (${x},${y}), ready to drag from there (Move with drag). Nothing is touched yet, and nothing hovers: a finger can't hover.`);
+    }
+    if (!this.over) return cant('dragging: first say where from, with a Move there (no drag), then Move with drag to where it goes');
+    const [fx, fy] = this.over;
+    this.over = [x, y];
+    return this._finger('drag', fx, fy, `Dragged from (${fx},${fy}) to (${x},${y})`, x, y);
+  }
+
+  /** Its own finger does it: a tap, two, a press and hold, or a drag ('finger' in desktop/desktop-helper.ps1). */
+  async _finger(how, x, y, did, x2 = 0, y2 = 0) {
+    const answer = await this._ask('finger', { how, x, y, x2, y2 });
+    const f = answer && answer.finger;
+    if (!f) return result(false, "Failed: your finger didn't answer. Try another way (the keyboard, with Shortcut).");
+    if (f.error) return result(false, `Failed: your finger couldn't do that (${squash(f.error)}). Try another way (the keyboard, with Shortcut).`);
+    return result(true, `${did} ${FINGER}.`);
   }
 
   async _type(input, signal) {
@@ -135,7 +175,7 @@ class Touch {
 
     // The text field there gets the keyboard, as a click into it would give it.
     const watching = await this._ask('watch', { x, y });
-    if (!watching || !watching.caret) return needsMouse(`there's nothing ${where} that can be typed into without the mouse`);
+    if (!watching || !watching.caret) return cant(`there's nothing ${where} that can be typed into (a click there first may put the keyboard in it; then type with Shortcut)`);
     const given = await this._ask('focus', {});
     if (!given || !given.field || !given.field.focused) {
       return result(false, `Not done: the text field ${where} couldn't be given the keyboard without the mouse. If its window isn't in front, bring it there (App with mode "switch") and try again, or ask the user whether you may use their mouse.`);
@@ -199,7 +239,7 @@ class Touch {
     const answer = await this._ask('scroll', { x, y, dx: sideways ? turns : 0, dy: sideways ? 0 : turns, notch: Math.round(WHEEL * scale) });
     const s = answer && answer.scrolled;
     if (!s) {
-      return needsMouse(`nothing at (${x},${y}) can be scrolled ${sideways ? 'sideways' : 'up and down'} without the mouse (keys may do it: Shortcut "pagedown", "pageup", "down", "up", "end", "home")`);
+      return cant(`nothing at (${x},${y}) can be scrolled ${sideways ? 'sideways' : 'up and down'} (keys may do it: Shortcut "pagedown", "pageup", "down", "up", "end", "home")`);
     }
     return result(true, `Scrolled ${thing(s)} ${direction} by ${Math.abs(turns)} at (${x},${y}), without the mouse.${s.moved ? '' : " (It didn't move: it's at the end.)"}`);
   }

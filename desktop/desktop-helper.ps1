@@ -484,6 +484,139 @@ public static class JelleDesktop {
 }
 '@
 
+# Jell-E's own finger: a touch on the screen, as if from a touchscreen.
+# Windows has one mouse pointer, and that's the user's, but a touch is a
+# pointer of its own: it taps, presses and holds (a right click) and drags
+# wherever it likes while the mouse stays where the user has it. (Windows
+# does bring the hidden mouse pointer along to where a touch lands: it's put
+# straight back afterwards, unless the user has moved it meanwhile.)
+# If Windows can't do it, 'finger' answers with an error.
+$script:finger = $false
+try {
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public static class JelleFinger {
+  [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int left, top, right, bottom; }
+  [StructLayout(LayoutKind.Sequential)] struct POINTER_INFO {
+    public uint pointerType, pointerId, frameId, pointerFlags;
+    public IntPtr sourceDevice, hwndTarget;
+    public POINT ptPixelLocation, ptHimetricLocation, ptPixelLocationRaw, ptHimetricLocationRaw;
+    public uint dwTime, historyCount;
+    public int inputData;
+    public uint dwKeyStates;
+    public ulong performanceCount;
+    public int buttonChangeType;
+  }
+  [StructLayout(LayoutKind.Sequential)] struct POINTER_TOUCH_INFO {
+    public POINTER_INFO pointerInfo;
+    public uint touchFlags, touchMask;
+    public RECT rcContact, rcContactRaw;
+    public uint orientation, pressure;
+  }
+  [DllImport("user32.dll", SetLastError = true)] static extern bool InitializeTouchInjection(uint maxCount, uint mode);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool InjectTouchInput(uint count, [In] POINTER_TOUCH_INFO[] contacts);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+
+  const uint DOWN = 0x10000 | 0x2 | 0x4; // down, in range, in contact
+  const uint HOLD = 0x20000 | 0x2 | 0x4; // update, in range, in contact
+  const uint UP = 0x40000;
+  static readonly object gate = new object();
+  static bool ready, down;
+
+  static void Send(int x, int y, uint flags) {
+    POINTER_TOUCH_INFO c = new POINTER_TOUCH_INFO();
+    c.pointerInfo.pointerType = 2; // a touch
+    c.pointerInfo.pointerFlags = flags;
+    c.pointerInfo.ptPixelLocation.x = x;
+    c.pointerInfo.ptPixelLocation.y = y;
+    c.touchMask = 1 | 2 | 4;       // contact area, orientation, pressure
+    c.rcContact.left = x - 2; c.rcContact.right = x + 2;
+    c.rcContact.top = y - 2; c.rcContact.bottom = y + 2;
+    c.orientation = 90;
+    c.pressure = 32000;
+    if (!InjectTouchInput(1, new POINTER_TOUCH_INFO[] { c })) {
+      throw new Exception("Windows wouldn't take the touch (error " + Marshal.GetLastWin32Error() + ")");
+    }
+    down = flags != UP;
+  }
+
+  // (a finger that's down has to keep saying so, or Windows takes it for gone)
+  static void Hold(int x, int y, int ms) {
+    for (int t = 0; t < ms; t += 20) { Thread.Sleep(20); Send(x, y, HOLD); }
+  }
+
+  static void Tap(int x, int y) {
+    Send(x, y, DOWN);
+    Hold(x, y, 40);
+    Send(x, y, UP);
+  }
+
+  /**
+   * how: "click" a tap at (x, y); "double" two; "right" press and hold
+   * there, which is a touch's right click; "drag" down at (x, y), over to
+   * (x2, y2), and up. In screen pixels. Returns "" when done, or what went
+   * wrong.
+   */
+  public static string Do(string how, int x, int y, int x2, int y2) {
+    lock (gate) {
+      if (!ready) {
+        if (!InitializeTouchInjection(1, 3)) return "Windows has no touch to give (error " + Marshal.GetLastWin32Error() + ")"; // (3: no touch rings drawn)
+        ready = true;
+      }
+      POINT before;
+      GetCursorPos(out before);
+      int ex = x, ey = y; // where it ends up
+      string error = "";
+      try {
+        if (how == "double") {
+          Tap(x, y);
+          Thread.Sleep(90);
+          Tap(x, y);
+        } else if (how == "right") {
+          Send(x, y, DOWN);
+          Hold(x, y, 1200);
+          Send(x, y, UP);
+        } else if (how == "drag") {
+          ex = x2; ey = y2;
+          Send(x, y, DOWN);
+          Hold(x, y, 160);
+          const int steps = 16;
+          for (int i = 1; i <= steps; i++) {
+            Thread.Sleep(20);
+            Send(x + (x2 - x) * i / steps, y + (y2 - y) * i / steps, HOLD);
+          }
+          Hold(x2, y2, 120);
+          Send(x2, y2, UP);
+        } else {
+          Tap(x, y);
+        }
+      } catch (Exception e) {
+        error = e.Message;
+        if (down) { try { Send(ex, ey, UP); } catch (Exception) { down = false; } }
+      }
+      // The mouse pointer, if Windows brought it along: back where the user had it.
+      Thread.Sleep(60);
+      POINT now;
+      GetCursorPos(out now);
+      bool moved = now.x != before.x || now.y != before.y;
+      bool here = Math.Abs(now.x - ex) <= 4 && Math.Abs(now.y - ey) <= 4;
+      bool there = Math.Abs(now.x - x) <= 4 && Math.Abs(now.y - y) <= 4;
+      if (moved && (here || there)) SetCursorPos(before.x, before.y);
+      return error;
+    }
+  }
+}
+'@
+  $script:finger = $true
+} catch {
+  [Console]::Error.WriteLine("Jell-E desktop helper: no finger: $($_.Exception.Message)")
+}
+
 # The control under a point, from UI Automation (for a bud on a text field:
 # how big the field is). It's asked on a thread of its own with a time limit,
 # so an app that doesn't answer can't hold up the helper. (If UI Automation
@@ -1245,6 +1378,11 @@ while ($true) {
         $scrolled = $null
         if ($script:automation) { $scrolled = [JelleAutomation]::Scroll([int]$req.x, [int]$req.y, [uint32]$req.ignorePid, [int]$req.dx, [int]$req.dy, [int]$req.notch, 1500) }
         $out = @{ id = $id; scrolled = $scrolled }
+      }
+      'finger' {
+        $problem = "this Windows can't do touches"
+        if ($script:finger) { $problem = [JelleFinger]::Do([string]$req.how, [int]$req.x, [int]$req.y, [int]$req.x2, [int]$req.y2) }
+        $out = @{ id = $id; finger = @{ error = $problem } }
       }
       'taskbutton' {
         $button = $null

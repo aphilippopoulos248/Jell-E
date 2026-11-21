@@ -571,16 +571,22 @@ chat box).
   accessibility interface, the way a screen reader does), and to type it
   puts the keyboard in the text field and presses the keys. So you can keep
   using your mouse while it works.
-- Some things can't be done that way: a right click, dragging, hovering,
-  or clicking something that isn't really a button (a spot in a picture or
-  a game, say). Then Jell-E tries another way, or asks whether it may
-  borrow your mouse. It only uses it **once you say so**: tell it ("yes",
-  "use my mouse for this"), and it's allowed until that job is done; tell
-  it "you can always use my mouse" or tick *Let Jell-E use my mouse* in
-  the tray menu, and it's allowed until you untick it or restart Jell-E.
-  (`JELLE_MOUSE=always` in `.env` allows it for good.) While it's allowed,
-  its clicks, typing and scrolling are real mouse clicks again, and your
-  cursor goes where it clicks.
+- Some things can't be done that way: a right click, a double click or a
+  click on something that isn't really a button (a spot in a picture, say),
+  dragging. Those Jell-E does with **a finger of its own**: a touch on the
+  screen, as if from a touchscreen (`JelleFinger` in
+  `desktop/desktop-helper.ps1`). Windows has only one mouse pointer, but it
+  counts a touch as another pointer altogether, so Jell-E taps, presses and
+  holds (a touch's right click) and drags while your cursor stays where you
+  have it. It never asks to borrow your mouse. (Windows brings the hidden
+  mouse pointer along to where a touch lands; Jell-E puts it straight back,
+  unless you've moved it meanwhile. The one thing a finger can't do is
+  hover.)
+- If you'd rather it used your real mouse anyway, tell it ("use my mouse
+  for this": until that job is done; "always use my mouse": until you say
+  stop) or tick *Let Jell-E use my mouse* in the tray menu
+  (`JELLE_MOUSE=always` in `.env` for good). Then its clicks, typing and
+  scrolling are real mouse clicks, and your cursor goes where it clicks.
 - Jell-E **goes over to every button it presses**. Before each click (and
   before typing into a field, scrolling or moving the mouse somewhere), it
   glides over to the spot, and a little piece of it hops onto the button.

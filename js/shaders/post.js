@@ -75,6 +75,7 @@ uniform float uBloomStrength;
 uniform float uExposure;
 uniform float uTime;
 uniform float uPet;        // 1 = desktop pet: keep the alpha so the desktop shows around Jell-E
+uniform vec3  uSharpen;    // xy = 1 / scene size, z = how much to sharpen (0: not at all)
 uniform vec2  uResolution; // (for world positions: a pet's bud also hides its glow behind windows)
 uniform vec3  uView;       // xy = world position of the canvas centre, z = world units per pixel
 ${J.shaders.hidden}
@@ -107,6 +108,20 @@ float hash12(vec2 p) {
 
 void main() {
   vec4 scene = texture(uScene, vUv);       // premultiplied
+  if (uSharpen.z > 0.0) {
+    // The pet, zoomed in: the picture is drawn with fewer pixels than it
+    // fills on the screen and stretched to fit, which softens it. So its
+    // edges are made steeper first: each pixel is pushed away from the
+    // average of its four neighbours, but never past the darkest or the
+    // brightest of them (so no halo grows along an edge).
+    vec4 a = textureLod(uScene, vUv + vec2(0.0, uSharpen.y), 0.0);
+    vec4 b = textureLod(uScene, vUv - vec2(0.0, uSharpen.y), 0.0);
+    vec4 c = textureLod(uScene, vUv + vec2(uSharpen.x, 0.0), 0.0);
+    vec4 d = textureLod(uScene, vUv - vec2(uSharpen.x, 0.0), 0.0);
+    vec4 lo = min(scene, min(min(a, b), min(c, d)));
+    vec4 hi = max(scene, max(max(a, b), max(c, d)));
+    scene = clamp(scene + (4.0 * scene - a - b - c - d) * uSharpen.z, lo, hi);
+  }
   vec3 col = scene.rgb + texture(uBloom, vUv).rgb * uBloomStrength;
   col = toneMap(col * uExposure);
   // dithering hides banding in the dark blue gradients
