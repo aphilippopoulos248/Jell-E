@@ -265,7 +265,7 @@
 
   // -- games (desktop/games.js, desktop/revenge.js)
 
-  const game = { home: null, loom: null, scareTimer: 0, side: 1, hidden: false }; // (its spot before it sat by a board; where it looms; when a jumpscare ends; which side of the board it sits; out of sight, a jumpscare)
+  const game = { home: null, loom: null, scareTimer: 0, side: 1, hidden: false, snapping: false }; // (its spot before it sat by a board; where it looms; when a jumpscare ends; which side of the board it sits; out of sight, a jumpscare)
   const LOOM_SCALE = 2.2;  // its revenge: how big it looms beside the board...
   const LOOM_PIXELS = 600; // ...drawn this many pixels across (stretched a bit: evil and up close, its face is hard on the GPU)
   const LOOM_FPS = 32;     // ...and this many frames a second (it creeps: plenty)
@@ -640,16 +640,19 @@
       } else if (event.type === 'snap' && event.grin) {
         // all at once: evil. Its grin's in your face on the revenge's page,
         // laughing (desktop/game/grin.js): it turns out of sight meanwhile,
-        // and is there, looming beside the board, as that goes
+        // and as that goes, there it is, evil, where it was grinning at you,
+        // and it makes its way over to loom beside the board (growing as it goes)
         feel.snap();
         feel.drips = false;
         closeUp.set(false);
         if (chatting) desktop.closeChat();
         hideForScare(true);
+        game.snapping = true;
         clearTimeout(game.scareTimer);
         game.scareTimer = setTimeout(() => {
-          if (game.loom) closeUp.pose(game.loom, true);
+          game.snapping = false;
           hideForScare(false);
+          if (game.loom) closeUp.pose(game.loom);
         }, event.ms);
       } else if (event.type === 'snap') {
         // all at once: evil, huge, in your face, screaming; and then it laughs
@@ -669,7 +672,8 @@
         game.loom = loomBeside(event.board);
         feel.drips = false; // (drawn big, its drips would make its canvas tall, and cost the GPU twice as much)
         closeUp.set(false);
-        closeUp.pose(game.loom, game.hidden); // (out of sight, its grin in your face: there already when it's back)
+        // (out of sight, its grin in your face: there already when it's back. Snapping, it goes there once it's back: see 'snap')
+        if (!game.snapping) closeUp.pose(game.loom, game.hidden);
       } else if (event.type === 'lunge') {
         if (feel.sinister || feel.evilT >= 0) feel.lunged();
         creature.poke(0.35);
@@ -683,6 +687,7 @@
         }, event.ms);
       } else if (event.type === 'end') {
         clearTimeout(game.scareTimer);
+        game.snapping = false;
         hideForScare(false);
         feel.lookBack(false);
         game.loom = null;

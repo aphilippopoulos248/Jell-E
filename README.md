@@ -498,9 +498,11 @@ way from here on, and the odds below count your cheats across all of them.
   far too wide for its face, parting on rows of little teeth, while its head
   tilts slowly over and the colour drains out of it and the board. A ringing
   in your ears, a low drone swelling. The board says "i saw that." Then a
-  moment of total silence... and with no warning it's evil, all at once, in
-  your face, filling the screen, jaw wide, screaming; the board blacks out
-  and shreds; and its revenge takes over your computer. It laughs.
+  moment of total silence... and with no warning it's evil, all at once: its
+  grin right in your face, filling the whole screen, a wall of wet dark flesh
+  and long crooked teeth, its black eyes staring down at you, laughing, its
+  jaw going with each "ha", the light strobing on it; and its revenge takes
+  over your computer.
 - Getting caught resets the odds.
 
 **Its revenge.** Every screen glitches to black. On the screen it's on,
@@ -523,10 +525,11 @@ detuned music box far away), and you're trapped until you beat it again.
   round. Now and then a word flickers past where the round is, a whisper
   goes by, or the music stops and there's a knock somewhere.
 - Every so often, rarely, it jumpscares you: the music cuts out, nothing
-  happens for a moment... and then it's in your face, filling the screen,
-  jaw wide, screaming.
-- Beat it (fair and square, this time) and it screams one last time, the
-  screen shatters, and it snaps out of it: "just kidding!"
+  happens for a moment... and then its grin is in your face, filling the
+  screen, laughing at you.
+- Beat it (fair and square, this time) and its grin's in your face one last
+  time, laughing longer, the screen shatters, and it snaps out of it: "just
+  kidding!"
 
 **Getting out early:** it's a prank, so it never really traps you.
 
@@ -591,7 +594,8 @@ table from `cards-art.js`). When a game ends it leaves Claude a note for your ne
 message (`Chat#note` in `desktop/chat.js`), so Claude knows you've just
 beaten it. Cheating is `desktop/games.js` too (how long it looks away:
 `AWAY_MS`; the odds of being caught: `CATCH`; how long it grins before it
-snaps: `CREEP_MS`, `SNAP_MS`); Jell-E's side of it (looking away, the
+snaps: `CREEP_MS`, `SNAP_MS`: as it snaps, its revenge has already begun,
+and the grin in your face is its revenge's, below); Jell-E's side of it (looking away, the
 creeping grin, snapping evil all at once) is in `js/sim/feel.js`, the grin
 on its cute face in `js/shaders/jelly.js` (`uFaceCreep`: the same grin
 shape its evil face has), and the board's side in `desktop/game/board.js`
@@ -599,11 +603,18 @@ and `horror.js` (the whistle, the dread). Claude isn't asked: it all happens
 by itself, and Claude is told while the revenge is on.
 `desktop/revenge.js` puts a window over every screen and keeps
 them there, and plays the rounds, the clock and the jumpscares (how often:
-`SCARE_FIRST`, `SCARE_EVERY`; the clock: `TURN_TIME`). Jell-E looms and
-jumps out at you by being drawn bigger somewhere else on the screen, like
+`SCARE_FIRST`, `SCARE_EVERY`; how long: `SCARE_MS`; the clock: `TURN_TIME`).
+Jell-E looms by being drawn bigger somewhere else on the screen, like
 zooming in (`pose` in `js/sim/close-up.js`), at a lower resolution and frame
 rate than usual (`LOOM_PIXELS`, `LOOM_FPS` in `js/main.js`): big and evil,
-it's the hardest thing it draws.
+it's the hardest thing it draws. Its grin in your face (the jumpscares, and
+the snap) isn't Jell-E's body at all, though: it's `desktop/game/grin.js`
+on the board's page, the same grin and teeth as its evil face, painted once
+as ten pictures (its jaw shut to wide open) while the screen's still black,
+then shown by how loud its laugh is (its recorded laugh, corrupted like its
+evil voice, played by `horror.js`), with the strobe, the shaking and film
+grain over it: about a millisecond a frame. Jell-E's own window keeps out
+of sight, not drawn at all, meanwhile.
 
 ### Changing shape
 
@@ -1024,7 +1035,7 @@ Jell-E/
 │   ├── fourinarow.js       four in a row's rules, and how Jell-E picks its moves (alpha-beta search, with slips)
 │   ├── revenge.js          its revenge (at any of the games): every screen taken over until you beat it, the clock, the jumpscares, the ways out
 │   ├── game-preload.js     bridge between a game's window and the app (window.jelleGame)
-│   ├── game/               a game's window: game.html, board.js (the board, cute or demonic, and the dark of the other screens), game.css, horror.js (its sounds); four.html, four.js, four.css (four in a row's board); cards.html, cards.js, cards-art.js, cards.css (crazy eights' table and cards, cute and evil)
+│   ├── game/               a game's window: game.html, board.js (the board, cute or demonic, and the dark of the other screens), game.css, horror.js (its sounds), grin.js (its grin in your face, the jumpscares); four.html, four.js, four.css (four in a row's board); cards.html, cards.js, cards-art.js, cards.css (crazy eights' table and cards, cute and evil)
 │   ├── go.js               the Go tool: following the cursor, staying, going somewhere
 │   ├── screens.js          which monitor Jell-E is on (its window covers it, taskbar and all), and travelling between them
 │   ├── tasks.js            sends a bud to an app's desktop icon or taskbar button, or a button, before Jell-E uses it
