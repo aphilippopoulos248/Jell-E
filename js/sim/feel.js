@@ -92,6 +92,16 @@
  * (or, after a good while, by itself); then it glitches back, shakes it
  * off and giggles: just kidding.
  *
+ * Evil, asked to mock you, it puts its cute old self back on like a mask,
+ * just to toy with you (`mask`): blue again, eyes big and shining, a fake
+ * blush, its head tilted this way and that, giggling and hopping, its voice
+ * sweet (not corrupted: js/main.js, `evilVoice`). Now and then the mask
+ * slips, and its horror face flashes through for a moment (`_peek`). It's a
+ * fake-out: part-way through what it says, it's evil again (Claude's
+ * [evil], as it's heard: js/main.js): the mask comes off with a glitch, it
+ * lunges at you and laughs, and mocks you for falling for it. (If it
+ * doesn't, the mask comes off once it has finished talking.)
+ *
  * Sad, upset, scared, disgusted or evil, it doesn't dance (`hush`), and a
  * click on it isn't a cheer (`soft`: sad, it leans into it; `guarded`:
  * upset, it huffs; and so on).
@@ -211,6 +221,10 @@
   // ...its laugh as it turns, made up (js/ui/sfx.js: only if its recorded one can't be had): [when (seconds from its start), how loud, how long, the vowel]
   const LAUGH_AT = FREEZE + 0.85;      // (it starts as its grin spreads, or once it has finished talking...)
   const LAUGH_WAIT = 20;               // (...unless that's this many seconds later still: then it doesn't)
+  const MOCK_HOLD = 1.2;               // mocking you: the mask comes off this long after it has finished talking...
+  const MOCK_MAX = 15;                 // ...or after this long, whatever
+  const PEEK_EVERY = [1.4, 3.2];       // seconds between its mask slipping...
+  const PEEK = [0.06, 0.14];           // ...for this long
   const LAUGH_SPAN = 5;                // seconds its laugh (the recording of it: js/main.js) goes on for, about
   const LAUGH = [
     [0, 0.5, 0.17, 'e'], [0.45, 0.55, 0.17, 'e'], [0.85, 0.6, 0.17, 'e'],
@@ -311,6 +325,14 @@
       this.talking = false;  // is it talking (its voice, or its blips)? It doesn't laugh over itself
       this.ha = 0;           // 0..1: a "ha", right now (its jaw drops, it bobs)
       this.laughBack = 0;    // 0..1: its head back, laughing
+      this.mockT = -1;       // seconds into mocking you, its cute old self on like a mask (-1: it isn't)
+      this.mask = 0;         // 0..1: how much its cute mask is on
+      this.mockQuiet = 0;    // seconds it hasn't been talking for, mocking you
+      this.nextPeek = 0;     // seconds till its mask slips...
+      this.peekLeft = 0;     // ...and how long it has slipped for
+      this._peek = false;    // its mask has slipped, this frame: its horror face shows
+      this.nextCute = 0;     // seconds till its next cutesy giggle and hop, mocking you
+      this.shown = 0;        // how evil it looks, this frame (its mask off, or slipped)
       this.heart = 0;        // 0..1: its heartbeat, throbbing
       this.glitch = 0;       // 0..1: glitching, this frame
       this.glitchSeed = 0;   // ...which way
@@ -385,6 +407,10 @@
         else this._evil();
         return;
       }
+      if (feeling === 'mock') {
+        if (this.evilT >= 0) this._mock(); // (only while it's evil)
+        return;
+      }
       if (this.evilT >= 0) this._unevil(); // (anything else, and it snaps out of it)
       level = clamp(Math.round(Number(level) || 2), 1, 3);
       if (feeling === 'celebrate') this._celebrate(level);
@@ -454,7 +480,12 @@
 
     /** Evil: a click on it, and it lunges at you. */
     get sinister() {
-      return this.evil > 0.5;
+      return this.evil > 0.5 && this.mask < 0.5;
+    }
+
+    /** Does it sound evil (its voice corrupted, its bubble black)? Not while it's mocking you with its cute old self. */
+    get evilVoice() {
+      return (this.evilT >= 0 || this.evil > 0.5) && this.mockT < 0 && this.mask < 0.5;
     }
 
     /** Sad for you: a click on it should be a gentle one. */
@@ -604,12 +635,45 @@
         this.laughFrom = -1;
       }
       this.evilLeft = this.cfg.evil;
+      if (this.mockT >= 0) this._unmask(false); // (done mocking you: evil again, laughing at you)
+    }
+
+    /** Evil, asked to mock you: its cute old self back on, like a mask. */
+    _mock() {
+      if (this.mockT < 0) {
+        this.mockT = 0;
+        this.nextPeek = rand(PEEK_EVERY[0] + 1, PEEK_EVERY[1] + 1);
+        this.nextCute = rand(0.8, 1.6);
+        this._shy = true; // (a giggle, next frame)
+      }
+      this.mockQuiet = 0;
+      this.evilLeft = this.cfg.evil;
+    }
+
+    /**
+     * The mask off, with a glitch: and it lunges at you, and laughs (its
+     * laugh moves its body, as at the start). `laugh`: ask for the laugh too
+     * (laughNow: if it wasn't asked for already, with what turned it).
+     */
+    _unmask(laugh = true) {
+      this.mockT = -1;
+      this.laughFrom = this.evilT;
+      if (laugh) this.laughNow = true;
+      this.peekLeft = 0;
+      this.glitchLeft = 0.3;
+      this._slips = false;
+      this.lunge = 1;
+      this.tiltTo = 0;
+      this.tiltRate = 30;
+      this.poke = Math.max(this.poke, 0.5);
     }
 
     /** Told to stop playing evil (or it's had enough): it snaps out of it. */
     _unevil() {
       if (this.evilT < 0) return;
       this.evilT = -1;
+      this.mockT = -1;
+      this.peekLeft = 0;
       this.unevil = 0;
       this.glitchLeft = 0;
       for (let i = 0; i < this.max; i++) if (this.scolor[i] === OOZE) this.slife[i] = 0; // (its drips are gone with it)
@@ -701,7 +765,7 @@
       const fear = this.fear;
       const ick = this.ick;
       const eager = this.eager;
-      const evil = this.evil;
+      const evil = this.shown; // (evil as it looks: not while its cute mask is on)
       this._stage(dt, a && move ? a : null, room);
       const k = on * this.stage.fit;
       // (bristling: it shakes)
@@ -739,7 +803,9 @@
           f.tilt = pose.tilt * on;
           f.roll = pose.roll * on;
         }
-      } else if (evil > 1e-3 || this.evilT >= 0 || this.unevil >= 0) {
+      } else if (this.mask > 0.5 && !this._peek) {
+        this._mockFace(f);
+      } else if (this.evil > 1e-3 || this.evilT >= 0 || this.unevil >= 0) {
         this._evilFace(f);
       } else if (this.relief >= 0) {
         this._reliefFace(f);
@@ -770,7 +836,7 @@
       this.flatterT = Math.max(0, this.flatterT - dt);
       const pink = this.flatterT > 0 ? this.flatterDepth : 0;
       this.flattered = approach(this.flattered, pink, pink > this.flattered ? 4 : 0.6, dt);
-      f.blush = this.flattered;
+      f.blush = Math.max(this.flattered, this._peek ? 0 : 0.75 * this.mask); // (mocking you: a fake blush)
       const [left, right] = this.drops;
       f.tears[0] = left.size;
       f.tears[1] = left.roll;
@@ -1485,7 +1551,7 @@
       } else if (back >= 0 && back < 0.3) {
         this.glitch = rand(0.6, 1);
         this._slip = Math.random() < 0.5;
-      } else if (on && this.evil > 0.9) {
+      } else if (on && this.evil > 0.9 && (this.mockT < 0 || this.glitchLeft > 0)) {
         if (this.glitchLeft > 0) {
           this.glitchLeft -= dt;
           this.glitch = rand(0.4, 1);
@@ -1500,6 +1566,41 @@
           }
         }
       }
+      // mocking you: its cute old self on like a mask (glitching into it), slipping now and then, off once it's said its piece
+      this._peek = false;
+      if (on && this.mockT >= 0) {
+        this.mockT += dt;
+        this.mockQuiet = this.talking ? 0 : this.mockQuiet + dt;
+        this.mask = approach(this.mask, this.mockT > 0.25 ? 1 : 0, 10, dt);
+        if (this.mockT < 0.25) {
+          this.glitch = rand(0.5, 1);
+          this._slip = Math.random() < 0.5;
+        }
+        if (this.peekLeft > 0) {
+          this.peekLeft -= dt;
+          this._peek = true;
+          this.glitch = Math.max(this.glitch, rand(0.3, 0.7));
+        } else if (this.mask > 0.9) {
+          this.nextPeek -= dt;
+          if (this.nextPeek <= 0) {
+            this.nextPeek = rand(PEEK_EVERY[0], PEEK_EVERY[1]);
+            this.peekLeft = rand(PEEK[0], PEEK[1]);
+          }
+        }
+        // (cutesy: a giggle and a little hop now and then)
+        this.nextCute -= dt;
+        if (this.nextCute <= 0 && this.mask > 0.9) {
+          this.nextCute = rand(1.6, 3);
+          this.giggle = true;
+          if (move && !this.act) this.act = this._routine(HOP, 1, 0, 'hop');
+        }
+        if ((this.mockT > 3 && this.mockQuiet > MOCK_HOLD) || this.mockT > MOCK_MAX) this._unmask(true); // (it didn't turn back by itself: now, with a laugh)
+      } else {
+        this.mask = approach(this.mask, 0, 14, dt);
+        if (this.mask < 1e-3) this.mask = 0;
+      }
+      this.shown = this.evil * (this._peek ? 1 : 1 - this.mask);
+
       if (this.glitch > 0) {
         this.glitchSeed = Math.random();
         this.jolt.x += rand(-1, 1) * 0.012 * this.glitch; // (twitching)
@@ -1538,7 +1639,7 @@
       }
 
       // its drips
-      if (on && this.evil > 0.8) {
+      if (on && this.evil > 0.8 && this.mask < 0.5) {
         this.nextDrip -= dt;
         if (this.nextDrip <= 0) {
           this.nextDrip = rand(DRIP_EVERY[0], DRIP_EVERY[1]);
@@ -1818,6 +1919,21 @@
       f.lookY = 0.2 + 0.2 * up; // (looking up, dreamily: it can't wait)
     }
 
+    /** Mocking you, its cute old self on like a mask: eyes big and shining on you, a sweet smile, its head tilting this way and that, joy marks. */
+    _mockFace(f) {
+      f.act = 1;
+      f.eyes = 1;
+      f.shine = 1;
+      f.joy = 0.9;
+      f.mouth = 0.28;
+      f.wide = 0.5;
+      f.look = 0.7;
+      f.lookX = this.stare.x;
+      f.lookY = clamp(this.stare.y + 0.15, -1, 1);
+      f.tilt = 0.22 * Math.sin(this.time * 2.2);
+      f.tiltRate = 8;
+    }
+
     /** Its face while it's evil (and as it turns, and snaps out of it). */
     _evilFace(f) {
       const t = this.evilT;
@@ -1834,11 +1950,11 @@
         if (u > 0.3) f.squint = 1 - smoothstep(0.75, 0.95, u);
         if (u >= 0.95) f.act = 0;
       }
-      f.evil = this._slip ? 0 : this.evil;
+      f.evil = this._slip ? 0 : this.shown;
       f.grin = this.grin;
       f.pupil = this.pupil;
       f.glare = this.glare;
-      f.look = this.evil;
+      f.look = this.shown;
       f.lookX = this.stare.x;
       f.lookY = clamp(this.stare.y + 0.35 * this.laughBack, -1, 1); // (laughing: head back)
       f.tilt = this.headTilt;

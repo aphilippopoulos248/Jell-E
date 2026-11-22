@@ -364,7 +364,14 @@ way a friend would, with its whole body, as it starts to answer.
   blood-red words, its voice slow, deep and corrupted (demonic, stuttering,
   glitching: `voice.evil` in `js/config.js`, `js/ui/corrupt.js`), and it talks like a horror
   villain (only make-believe: it still does what you ask). Click it and it
-  lunges at you, jaw wide. Ask it to stop, or to be itself again, and it
+  lunges at you, jaw wide. Ask it to mock you and it's a fake-out: it puts its cute old self back on
+  like a mask (blue again, big shining eyes, a fake blush, giggling and
+  hopping, its voice sweet) and pretends to be friendly again, all better,
+  friends? (now and then the mask slips and its horror face flashes
+  through); then, part-way through, the mask comes off with a glitch, it
+  lunges at you and laughs, and mocks you in its evil voice for falling for
+  it. It turns as you hear it: as its laugh starts (its voice on) or when
+  its blips get there (`[mock]` ... `[evil]` in one reply; `jelle mock` while it's evil). Ask it to stop, or to be itself again, and it
   glitches back, shakes it off and giggles: just kidding. (It stops by
   itself after a couple of minutes otherwise.)
 - Sad, upset, scared, grossed out or evil, it doesn't dance to music until

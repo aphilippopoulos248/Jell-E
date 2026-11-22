@@ -110,6 +110,7 @@
   let voicedAt = -1e9;     // (when its voice was last heard)
   const VOICE_DUE = 10;    // seconds: its voice should have started by then (or it isn't coming)
   const VOICE_GAP = 0.8;   // seconds: between two bits of what it says, it's still talking
+  const LAUGH_GAP = 3.8;   // seconds its blips stop for, while it laughs (its voice off, evil again part-way through mocking you)
   function talking() {
     if (voice.speaking) {
       voicedAt = time;
@@ -471,7 +472,26 @@
     // level }. Good news, and it celebrates with you; bad news, and it
     // feels for you; mean to it, and it gets upset with you, until you say
     // sorry (js/sim/feel.js).
-    desktop.onFeel((event) => feel.start(event.feeling, event.level));
+    desktop.onFeel((event) => {
+      // Evil again, part-way through mocking you: when it's heard, not when
+      // it's written. Its voice on, the app puts its laugh after what it said
+      // sweetly, and it turns as that starts (voice.onStart); its voice off,
+      // when its blips get there, and it laughs.
+      if (event.feeling === 'evil' && event.level !== 0 && feel.mockT >= 0) {
+        if (event.voiced) return;
+        const turn = () => {
+          feel.start('evil', 1);
+          if (desktop.laugh) desktop.laugh();
+        };
+        if (sfx.talking) sfx.mark(turn, LAUGH_GAP);
+        else turn();
+        return;
+      }
+      feel.start(event.feeling, event.level);
+    });
+    voice.onStart = (tone) => {
+      if ((tone === 'laugh' || tone === 'evil') && feel.mockT >= 0) feel.start('evil', 1); // (the fake-out over: evil again, as its laugh starts)
+    };
 
     // Hearing you (desktop/ears.js). "Hey Jell-E": a chime, a happy wiggle,
     // and it's all ears until "Bye Jell-E".
@@ -729,7 +749,7 @@
       else sfx.laugh(J.Feel.LAUGH);
     }
     speech.sing(dance.active && singer.on ? singer.line : '');
-    speech.el.classList.toggle('is-evil', feel.evil > 0.5); // (evil: its bubble too)
+    speech.el.classList.toggle('is-evil', feel.evilVoice); // (evil: its bubble too)
     if (!dance.active && !feel.shows) {
       renderer.dance = null;
       return;
@@ -829,9 +849,9 @@
       if (focus) focus = closeUp.unmagnify(focus.x, focus.y, focusAt);
     }
     if (voice) {
-      voice.corrupt = feel.evilT >= 0 || feel.evil > 0.5 ? cfg.voice.evil : null; // (evil: its voice corrupted)
+      voice.corrupt = feel.evilVoice ? cfg.voice.evil : null; // (evil: its voice corrupted; not while it mocks you with its cute old self)
       voice.update();
-      sfx.update(feel.evilT >= 0 || feel.evil > 0.5); // (talking without a voice: its blips, in its evil voice if it's evil)
+      sfx.update(feel.evilVoice); // (talking without a voice: its blips, in its evil voice if it's evil)
       face.talk = Math.max(voice.level, 0.45 * sfx.mouth);
       // Listening to you: its own sound (talking, music) may be what the microphone hears.
       const own = voice.speaking || music.sounding;

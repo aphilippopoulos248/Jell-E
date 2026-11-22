@@ -36,11 +36,12 @@
       this.ready = Promise.resolve(); // (they're made ready one at a time, to keep their order)
       this.corrupt = null;   // evil: how it's corrupted (one of js/ui/corrupt.js's PRESETS), or null
       this.corrupter = J.Corrupt ? new J.Corrupt.Corrupter() : null;
+      this.onStart = null;   // (tone): a bit with that tone ('mock', 'evil', 'laugh', ...) starts playing now
     }
 
-    /** An event from desktop/voice.js: { type: 'audio', audio, rate } or { type: 'stop' }. */
+    /** An event from desktop/voice.js: { type: 'audio', audio, rate, tone } or { type: 'stop' }. */
     handle(event) {
-      if (event.type === 'audio') this._add(event.audio, event.rate || 1);
+      if (event.type === 'audio') this._add(event.audio, event.rate || 1, event.tone || null);
       else if (event.type === 'stop') this.stop();
     }
 
@@ -75,7 +76,7 @@
       if (this.ctx) this.ctx.suspend();
     }
 
-    _add(bytes, rate) {
+    _add(bytes, rate, tone) {
       if (!this.ctx) {
         this.ctx = new AudioContext();
         this.analyser = this.ctx.createAnalyser();
@@ -86,7 +87,9 @@
         this.analyser.connect(volume).connect(this.ctx.destination);
       }
       const turn = this.turn;
-      const corrupt = this.corrupter && this.corrupt; // (evil as it arrives: corrupted)
+      // (evil: corrupted. Its tone says, if it has one: an evil bit, or its laugh, yes; mocking you sweetly, no)
+      const evil = this.cfg.evil;
+      const corrupt = this.corrupter && (tone === 'evil' || tone === 'laugh' ? evil : tone === 'mock' ? null : this.corrupt);
       const mp3 = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       this.waiting++;
       this.ready = this.ready
@@ -95,14 +98,14 @@
         .then((sound) => {
           if (turn !== this.turn) return; // (hushed meanwhile)
           this.waiting--;
-          this._play(sound, rate);
+          this._play(sound, rate, tone);
         }, (err) => {
           if (turn === this.turn) this.waiting--;
           console.warn("Jell-E's voice: couldn't play that.", err);
         });
     }
 
-    _play(sound, rate) {
+    _play(sound, rate, tone) {
       const ctx = this.ctx;
       if (ctx.state === 'suspended') ctx.resume();
       const source = ctx.createBufferSource();
@@ -112,6 +115,7 @@
       const at = Math.max(ctx.currentTime + LEAD, this.endsAt);
       source.start(at);
       this.endsAt = at + sound.duration / rate;
+      if (tone && this.onStart) setTimeout(() => this.onStart(tone), Math.max(0, (at - ctx.currentTime) * 1000));
       this.sources.add(source);
       source.onended = () => {
         this.sources.delete(source);

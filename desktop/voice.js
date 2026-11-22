@@ -59,6 +59,7 @@ const TONES = {
   scared: { pace: [1.04, 1.07, 1.1], pitch: [0.4, 0.8, 1.2] },
   disgusted: { pace: [0.98, 0.97, 0.96], pitch: [-0.1, -0.2, -0.3] },
   evil: { pace: [0.8, 0.8, 0.8], pitch: [-5, -5, -5] }, // (slow, and a lot deeper: the page plays it back slower)
+  mock: { pace: [1.02, 1.02, 1.02], pitch: [1.5, 1.5, 1.5] }, // (evil, mocking you with its cute old self: sickly sweet)
 };
 
 // Everything written so far that's whole sentences (the rest waits for its end).
@@ -90,7 +91,8 @@ class Voice {
     this.changed = changed;
     this.on = !!on;       // (`jelle voice on/off` and the tray menu turn it off and on)
     this.broken = false;  // ElevenLabs said no for good: quiet until restarted
-    this.tone = null;     // how it feels in this reply: { pace, pitch } (see TONES), or null
+    this.tone = null;     // how it feels in this reply: { pace, pitch } (see TONES), or null...
+    this.toneName = null; // ...and which feeling that is ('evil', 'mock', ...)
     this.pending = '';    // the sentence that's still being written
     this.said = '';       // the end of what it has said so far in this reply
     this.queue = [];      // sentences waiting to be spoken
@@ -122,10 +124,19 @@ class Voice {
       case 'thinking': // a new message: it stops what it was saying
         this.hush();
         break;
-      case 'feel': { // how it feels about what it was told: its tone for this reply
-        const tone = event.level === 0 ? null : TONES[event.feeling]; // ("evil off": its own voice again)
+      case 'feel': { // how it feels about what it was told: its tone from here on
+        const name = event.level === 0 ? null : event.feeling; // ("evil off": its own voice again)
+        const tone = name ? TONES[name] : null;
+        if (name === 'evil' && this.toneName === 'mock') {
+          // (evil again, part-way through mocking you: what it said sweetly goes first, then its laugh)
+          this._say(this.pending);
+          this.pending = '';
+          this.queue.push({ laugh: true });
+          this._next();
+        }
         const i = clamp(Math.round(event.level) || 1, 1, 3) - 1;
         this.tone = tone ? { pace: tone.pace[i], pitch: tone.pitch[i] } : null;
+        this.toneName = tone ? name : null;
         break;
       }
       case 'text': {
@@ -157,6 +168,12 @@ class Voice {
    * with its voice off too, and costs nothing.
    */
   laugh() {
+    const audio = this._laughBytes();
+    if (audio) sendTo(this.win, 'jelle:voice', { type: 'audio', audio, rate: this.rate * 2 ** (TONES.evil.pitch[0] / 12), tone: 'laugh' });
+  }
+
+  /** Its laugh's MP3 bytes (read once), or null. */
+  _laughBytes() {
     if (this.laughBytes === undefined) {
       try {
         this.laughBytes = fs.readFileSync(LAUGH);
@@ -165,8 +182,7 @@ class Voice {
         console.warn("Jell-E: couldn't read its laugh:", err.message);
       }
     }
-    if (!this.laughBytes) return;
-    sendTo(this.win, 'jelle:voice', { type: 'audio', audio: this.laughBytes, rate: this.rate * 2 ** (TONES.evil.pitch[0] / 12) });
+    return this.laughBytes;
   }
 
   /** Stops talking, now: what it's saying and what it was about to say. */
@@ -177,6 +193,7 @@ class Voice {
     this.pending = '';
     this.said = '';
     this.tone = null;
+    this.toneName = null;
     sendTo(this.win, 'jelle:voice', { type: 'stop' });
   }
 
@@ -186,8 +203,7 @@ class Voice {
    * higher). Together they give its usual pitch at its usual pace, or, with
    * a feeling in its voice, a little off both.
    */
-  _delivery() {
-    const tone = this.tone;
+  _delivery(tone = this.tone) {
     const rate = this.rate * (tone ? 2 ** (tone.pitch / 12) : 1);
     const speed = clamp((tone ? tone.pace : 1) / rate, ...SPEED);
     return { rate, speed: +speed.toFixed(3) };
@@ -196,16 +212,29 @@ class Voice {
   _say(text) {
     text = speakable(text);
     if (!text) return;
-    this.queue.push(text);
+    this.queue.push({ text, tone: this.tone, name: this.toneName || null });
+    this._next();
+  }
+
+  /** One more go at what's waiting (in turn: they keep their order). */
+  _next() {
     const run = this.run;
     this.work = this.work.then(() => this._speak(run));
   }
 
-  /** Speaks everything that's waiting, as one request. */
+  /** Speaks what's waiting in the same tone, as one request (or plays its laugh, if that's next). */
   async _speak(run) {
     if (run !== this.run || !this.queue.length || !this.speaking) return; // hushed, or it went along with an earlier bit
-    const text = this.queue.splice(0).join(' ');
-    const { rate, speed } = this._delivery();
+    if (this.queue[0].laugh) {
+      this.queue.shift();
+      this.laugh();
+      return;
+    }
+    const first = this.queue[0];
+    let n = 1;
+    while (n < this.queue.length && !this.queue[n].laugh && this.queue[n].name === first.name) n++;
+    const text = this.queue.splice(0, n).map((q) => q.text).join(' ');
+    const { rate, speed } = this._delivery(first.tone);
     try {
       let audio;
       try {
@@ -219,7 +248,7 @@ class Voice {
       }
       if (run !== this.run) return;
       this.said = `${this.said} ${text}`.trim().slice(-CONTEXT);
-      sendTo(this.win, 'jelle:voice', { type: 'audio', audio, rate });
+      sendTo(this.win, 'jelle:voice', { type: 'audio', audio, rate, tone: first.name }); // (its tone: the page corrupts an evil one)
     } catch (err) {
       if (run !== this.run) return; // (hushed: we stopped it ourselves)
       console.error('Jell-E voice:', err.message);

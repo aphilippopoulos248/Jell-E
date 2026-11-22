@@ -82,8 +82,8 @@ const djOff = /^dj (off|stop)$/.test(typed);
 const tune = djOff ? null : /^(play|sing|dj)(?:\s+(.*))?$/i.exec(words);
 const song = tune ? (tune[2] || '').trim() : '';
 // The feelings: `celebrate`, `comfort`, `upset`, `blush`, `excited`, `scared` and
-// `disgusted` (each with 1, 2 or 3, if you like), `forgive`, and `evil` (`evil off`),
-// which isn't in HELP: it's a secret. (`happy`, `sad`, `angry`...: desktop/feel.js, ALIASES.)
+// `disgusted` (each with 1, 2 or 3, if you like), `forgive`, and `evil` (`evil off`)
+// and `mock` (evil, mocking you), which aren't in HELP: they're a secret. (`happy`, `sad`, `angry`...: desktop/feel.js, ALIASES.)
 const feeling = parseFeeling(typed);
 const command = feeling ? 'feel' : djOff ? 'dj-off' : tune ? tune[1].toLowerCase() : typed === 'jam' || typed === 'stop' ? typed : COMMANDS[typed];
 if (!command) {

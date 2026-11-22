@@ -42,6 +42,13 @@
       this.letters = 0;
       this.blips = [];    // when its last few blips started (for its mouth)
       this.mouth = 0;     // 0..1: how far open its mouth is, blipping
+      this.marks = [];    // [{ at, then, pause }]: `then()` when the blips get to letter `at`, and a pause after
+      this.done = 0;      // letters "said" so far (for the marks)
+    }
+
+    /** When the blips get to where the words are up to now: `then()`, and `pause` seconds' quiet after (its laugh). */
+    mark(then, pause = 0) {
+      this.marks.push({ at: this.done + this.said.length, then, pause });
     }
 
     /** Talking without a voice: `text` is the next bit of what it says. */
@@ -52,11 +59,12 @@
     /** Stops talking (something new was asked). */
     hush() {
       this.said = '';
+      this.marks = [];
     }
 
     /** Is it talking (without a voice)? */
     get talking() {
-      return this.said.length > 0 || this.blips.length > 0; // (a blip still to come, or still sounding)
+      return this.said.length > 0 || this.blips.length > 0 || this.marks.length > 0; // (a blip still to come, or still sounding)
     }
 
     /**
@@ -66,15 +74,24 @@
      */
     update(evil) {
       this.mouth = 0;
-      if (!this.said && !this.blips.length) return;
+      if (!this.said && !this.blips.length && !this.marks.length) return;
       const ctx = this._out();
       const now = ctx.currentTime;
       const voice = evil ? GLITCH : BLOOP;
       if (this.next < now) this.next = now + 0.03;
       const hurry = clamp(this.said.length / BEHIND, 1, 3); // (falling behind the words: it catches up)
-      while (this.said && this.next < now + 0.12) {
+      while ((this.said || this.marks.length) && this.next < now + 0.12) {
+        // (got to a mark: do it now, when its sound would be, and pause)
+        const mark = this.marks.length && this.marks[0].at <= this.done ? this.marks.shift() : null;
+        if (mark) {
+          setTimeout(mark.then, Math.max(0, (this.next - now) * 1000));
+          this.next += mark.pause;
+          continue;
+        }
+        if (!this.said) break;
         const ch = this.said[0];
         this.said = this.said.slice(1);
+        this.done++;
         if (/[a-z0-9']/i.test(ch)) {
           if (this.letters % voice.every === 0) {
             // (up at the end of a question)

@@ -193,6 +193,7 @@ const FEEL = {
   scared: 'Jell-E is scared.',
   disgusted: 'Jell-E is grossed out.',
   evil: 'Jell-E is evil now...',
+  mock: 'Jell-E is mocking you (if it is evil).',
 };
 const feeling = command === 'feel' ? parseFeeling(song) : null;
 const feels = (f) => (f.feeling === 'evil' && f.level === 0 ? 'Jell-E is itself again.' : FEEL[f.feeling]);
@@ -317,7 +318,7 @@ function start() {
 
   const onSpeech = (event) => {
     // (how it feels about what it was told goes to its body, and into its voice)
-    if (event.type === 'feel') sendTo(win, 'jelle:feel', { feeling: event.feeling, level: event.level });
+    if (event.type === 'feel') sendTo(win, 'jelle:feel', { feeling: event.feeling, level: event.level, voiced: voice.speaking });
     // (and whether its voice is saying it out loud: if not, the page "talks" it in little sounds)
     else sendTo(win, 'jelle:speech', event.type === 'text' || event.type === 'error' ? { ...event, voiced: voice.speaking } : event);
     voice.hear(event);

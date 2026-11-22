@@ -25,10 +25,11 @@
  */
 'use strict';
 
-// What Jell-E can feel about what it's told. All but `forgive` and `evil`
-// come in three sizes: 1 (a little), 2, 3 (a lot). `evil` is on, or off
-// ("evil off": level 0).
-const FEELINGS = ['celebrate', 'comfort', 'upset', 'blush', 'forgive', 'excited', 'scared', 'disgusted', 'evil'];
+// What Jell-E can feel about what it's told. All but `forgive`, `evil` and
+// `mock` come in three sizes: 1 (a little), 2, 3 (a lot). `evil` is on, or
+// off ("evil off": level 0). `mock` is evil putting its cute self on like a
+// mask, to toy with you (only while it's evil).
+const FEELINGS = ['celebrate', 'comfort', 'upset', 'blush', 'forgive', 'excited', 'scared', 'disgusted', 'evil', 'mock'];
 const LEVELS = [1, 2, 3];
 const DEFAULT_LEVEL = 2; // (for a tag with no number)
 // Other words for them, in a tag or after `jelle`: `jelle happy` is `jelle celebrate`, and so on.
@@ -60,7 +61,7 @@ const PROMPT = `You have feelings, and your body shows them by itself when you s
 
 [disgusted 1], [disgusted 2] or [disgusted 3]: something gross: a hair in their food, a bug in their cereal, smelly socks, their dog threw up, they ate something nasty, a mouldy sandwich. 1 is a little "ew": a grimace. 2: you recoil, go green and stick your tongue out: "bleh!". 3 is utterly revolting: you turn green and gag. Be grossed out playfully, and never at them (someone being ill or hurt calls for comfort, not this).
 
-[evil] and [evil off]: a secret game. Only when they ask you to play evil (or be evil, go evil, turn evil): never on your own, and not because they call you evil or talk about evil things. Then you turn into a horror-movie version of yourself: dark, glitching, hollow eyes and a grin full of teeth. Stay in character: talk like a creepy horror villain, slow, quiet and unsettling, in short lines ("I see you..."), with no stage directions between asterisks, but it's only make-believe: no real threats against them or anyone, nothing gory, and you still do what they ask. Put [evil] on every reply while you're playing. When they ask you to stop, or to be yourself again, or seem really frightened or upset, start with [evil off]: you snap out of it and you're your bubbly self again ("just kidding!").`;
+[evil] and [evil off]: a secret game. Only when they ask you to play evil (or be evil, go evil, turn evil): never on your own, and not because they call you evil or talk about evil things. Then you turn into a horror-movie version of yourself: dark, glitching, hollow eyes and a grin full of teeth. Stay in character: talk like a creepy horror villain, slow, quiet and unsettling, in short lines ("I see you..."), with no stage directions between asterisks, but it's only make-believe: no real threats against them or anyone, nothing gory, and you still do what they ask. Put [evil] on every reply while you're playing. While you're playing evil, if they ask you to mock them, it's a fake-out, all in that one reply: start it with [mock] and pretend to be your sweet, friendly old self again, as if nothing's wrong (cheerful, warm, a little babyish: you're all better now, you missed them, friends again?); then, part-way through, put [evil] and switch right back: laugh at them for falling for it, and mock them in your evil voice. In your own words, a different trick each time, and never cruel about real things (their looks, their life): it's a game. When they ask you to stop, or to be yourself again, or seem really frightened or upset, start with [evil off]: you snap out of it and you're your bubbly self again ("just kidding!").`;
 
 /**
  * Takes the feelings out of a reply as it streams in. push() gets the
@@ -144,6 +145,7 @@ function feelingOf(name, size, otherwise) {
   if (!FEELINGS.includes(feeling)) return null;
   const off = /^(off|0)$/i.test(size || '');
   if (feeling === 'evil') return { feeling, level: off ? 0 : 1 };
+  if (feeling === 'mock') return off ? null : { feeling, level: 1 };
   if (off) return null;
   return { feeling, level: Number(size) || otherwise };
 }
