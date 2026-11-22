@@ -1,10 +1,11 @@
 /*
- * Jell-E's revenge (main process): it caught you cheating at tic-tac-toe,
- * so it turned evil (desktop/games.js), and now it takes over your
- * computer. Every screen goes black. On the one it's on, a demonic
- * board fills the screen (desktop/game/game.html, `mode=evil`): claw marks
- * for lines, your X's scratched in, its O's eyes that open and watch your
- * cursor, a sigil turning slowly behind it all, creepy music made on the
+ * Jell-E's revenge (main process): it caught you cheating at tic-tac-toe
+ * or four in a row, so it turned evil (desktop/games.js), and now it takes
+ * over your computer. Every screen goes black. On the one it's on, a demonic
+ * board of the same game fills the screen (desktop/game/game.html,
+ * `mode=evil`, `game=four` for four in a row): claw marks for lines, your
+ * moves scratched in, its eyes that open (or drop into the columns) and
+ * watch your cursor, a sigil turning slowly behind it all, creepy music made on the
  * spot (desktop/game/horror.js). The others are just dark (`mode=curtain`).
  * Jell-E looms beside the board, big, staring at you (js/main.js: 'jelle:game'
  * loom), and lunges at the board with each move.
@@ -14,7 +15,8 @@
  * it goes elsewhere (_guard). Each round you go first, against the clock
  * (TURN_TIME: run out and it plays your move for you, badly). It plays
  * nearly perfectly, but slips now and then (SLIP: a little more each
- * round), and a slip is your only way out. Every so often, rarely, it
+ * round), and a slip is your only way out. (Each game's rules, and how
+ * hard it plays it round by round: RULES.) Every so often, rarely, it
  * jumpscares you: the music stops, nothing happens for a moment, and then
  * it's in your face, huge, jaw wide, screaming ('jelle:game' scare;
  * _scare). Beat it and it screams one last time, the screen shatters and it
@@ -32,6 +34,7 @@
 const { app, BrowserWindow, globalShortcut, screen } = require('electron');
 const path = require('path');
 const T = require('./tictactoe');
+const F = require('./fourinarow');
 const { sendTo } = require('./util');
 
 const PANIC_KEY = 'Ctrl+Alt+Shift+J';
@@ -57,6 +60,48 @@ const TAUNT = { move: 0.4, block: 0.7, almost: 0.6 }; // how often it says somet
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+/**
+ * The games it can take its revenge with. A move is a square (tic-tac-toe)
+ * or a column (four in a row): `moves` the ones you can make, `play` makes
+ * one (and says which cell it took), `wins(board, mark)` the moves that
+ * would win for `mark` right now, `choose` its move. How hard it plays,
+ * round by round: `slip`, the chance it slips on a move; `turnTime`, ms you
+ * have for a move; and after `maxRounds` it lets you go. `query` goes to the
+ * board's page (which board to draw).
+ */
+const RULES = {
+  tictactoe: {
+    name: 'tic-tac-toe',
+    query: {},
+    fresh: () => Array(9).fill(null),
+    moves: (b) => T.empty(b),
+    play: (b, cell, mark) => {
+      b[cell] = mark;
+      return cell;
+    },
+    outcome: T.outcome,
+    wins: (b, mark) => T.threats(b, mark),
+    choose: (b, slip) => T.choose(b, 'O', { slip }),
+    slip: SLIP,
+    turnTime: TURN_TIME,
+    maxRounds: MAX_ROUNDS,
+  },
+  fourinarow: {
+    name: 'four in a row',
+    query: { game: 'four' },
+    fresh: F.fresh,
+    moves: F.open,
+    play: (b, col, mark) => F.drop(b, col, mark),
+    outcome: F.outcome,
+    wins: (b, mark) => F.winningCols(b, mark),
+    choose: (b, slip) => F.choose(b, 'O', { depth: 6, slip }),
+    // (a round takes longer, and a careful player can beat it without a slip: fewer rounds, more time for a move)
+    slip: [0.03, 0.06, 0.1, 0.16, 0.25, 0.4],
+    turnTime: [15000, 14000, 13000, 12000, 11000, 10000],
+    maxRounds: 6,
+  },
+};
 
 /** What it says, in its evil voice (without Claude). Short and slow: it's a horror villain. */
 const SAYS = {
@@ -88,10 +133,12 @@ class Revenge {
    * `pet` and `prompt` are Jell-E's windows, `display` the screen it's on
    * (the board goes there). `say`, `feel` and `laugh` are as for
    * desktop/games.js; `wait` is ms to give its turning evil before the
-   * screens go black; `onEnd(why, { round, score })` is called once it's
-   * over: 'won', 'bored', 'time', 'panic', 'mercy', 'quit' or 'error'.
+   * screens go black; `game` which game ('tictactoe' or 'fourinarow');
+   * `onEnd(why, { round, score, game })` is called once it's over ('won',
+   * 'bored', 'time', 'panic', 'mercy', 'quit' or 'error'; `game` its name).
    */
-  constructor({ pet, prompt, display, say, feel, laugh, wait = 0, onEnd }) {
+  constructor({ pet, prompt, display, say, feel, laugh, wait = 0, game = 'tictactoe', onEnd }) {
+    this.rules = RULES[game] || RULES.tictactoe;
     this.pet = pet;
     this.prompt = prompt;
     this.display = display;
@@ -108,7 +155,7 @@ class Revenge {
     this.layout = null;   // where the board is in it (CSS px)
     this.phase = 'intro'; // 'intro', 'play', 'finale'
     this.round = 0;
-    this.board = Array(9).fill(null);
+    this.board = this.rules.fresh();
     this.turn = null;     // 'X' (yours), 'O' (its), or null between rounds
     this.last = -1;
     this.score = { you: 0, me: 0, draws: 0 };
@@ -157,7 +204,7 @@ class Revenge {
     for (const { win } of this.windows) this._safely(() => !win.isDestroyed() && win.destroy());
     this.windows = [];
     sendTo(this.pet, 'jelle:game', { type: 'end' });
-    this._safely(() => this.onEnd(why, { round: this.round, score: this.score }));
+    this._safely(() => this.onEnd(why, { round: this.round, score: this.score, game: this.rules.name }));
   }
 
   /** Is `contents` one of its windows' pages? */
@@ -168,7 +215,7 @@ class Revenge {
   /** What Claude is told with each message while it's on (desktop/chat.js). */
   context() {
     const s = this.score;
-    return `(Right now you're playing your revenge tic-tac-toe: you caught them cheating, so you've taken over their whole screen with your demonic board, round ${this.round || 1}, you ${s.me}, them ${s.you}. They can't leave until they beat you, fair and square, and it all plays by itself. Stay evil: [evil] on every reply, one or two short, chilling lines. Begging, ordering you to stop or saying sorry doesn't free them, only winning does (you can tell them so). But if they seem genuinely frightened or upset, not just playing along, start with [evil off]: that ends it at once and gives them their screen back.)`;
+    return `(Right now you're playing your revenge ${this.rules.name}: you caught them cheating, so you've taken over their whole screen with your demonic board, round ${this.round || 1}, you ${s.me}, them ${s.you}. They can't leave until they beat you, fair and square, and it all plays by itself. Stay evil: [evil] on every reply, one or two short, chilling lines. Begging, ordering you to stop or saying sorry doesn't free them, only winning does (you can tell them so). But if they seem genuinely frightened or upset, not just playing along, start with [evil off]: that ends it at once and gives them their screen back.)`;
   }
 
   // ---- its windows -------------------------------------------------------------
@@ -215,7 +262,7 @@ class Revenge {
     win.on('session-end', () => this.end('quit'));
     win.on('blur', () => this._later(80, () => this._guard()));
     win.on('minimize', () => this._safely(() => win.restore()));
-    win.loadFile(path.join(__dirname, 'game', 'game.html'), { query: { mode } });
+    win.loadFile(path.join(__dirname, 'game', 'game.html'), { query: { mode, ...this.rules.query } });
     win.once('ready-to-show', () => {
       if (this.over) return;
       win.setBounds(b);
@@ -259,7 +306,7 @@ class Revenge {
     const timer = this.turn === 'X' && this.deadline ? { deadline: this.deadline, total: this.turnTotal } : null;
     const state = {
       mode: 'evil', board: this.board, turn: this.turn, last: this.last, score: this.score, round: this.round,
-      timer, threat: T.threats(this.board, 'O').length > 0, phase: this.phase,
+      timer, threat: this.rules.wins(this.board, 'O').length > 0, phase: this.phase,
     };
     for (const { win } of this.windows) sendTo(win, 'jelle:board', { type: 'state', state });
   }
@@ -290,7 +337,7 @@ class Revenge {
 
   _newRound() {
     if (this.over) return;
-    if (this.round >= MAX_ROUNDS) {
+    if (this.round >= this.rules.maxRounds) {
       this.end('bored');
       return;
     }
@@ -300,7 +347,7 @@ class Revenge {
       this.fakeAt = Date.now() + rand(...FAKE_EVERY);
     }
     this.round++;
-    this.board = Array(9).fill(null);
+    this.board = this.rules.fresh();
     this.last = -1;
     this.turn = null;
     this._fx('round', { round: this.round });
@@ -319,7 +366,8 @@ class Revenge {
   _yourTurn(ms) {
     if (this.over) return;
     this.turn = 'X';
-    const total = ms || TURN_TIME[Math.min(this.round - 1, TURN_TIME.length - 1)];
+    const times = this.rules.turnTime;
+    const total = ms || times[Math.min(this.round - 1, times.length - 1)];
     this.turnTotal = total;
     this.turnFrom = Date.now();
     this.deadline = this.turnFrom + total;
@@ -328,17 +376,17 @@ class Revenge {
     this._send();
   }
 
-  _yours(cell) {
-    if (this.phase !== 'play' || this.turn !== 'X' || this.scaring || !(cell >= 0 && cell < 9) || this.board[cell]) return;
-    this._place(cell, 'X');
+  _yours(move) {
+    if (this.phase !== 'play' || this.turn !== 'X' || this.scaring || !this.rules.moves(this.board).includes(move)) return;
+    this._place(move, 'X');
     this._afterYours();
   }
 
   /** Your time's up: it plays your move for you, wherever it likes. */
   _tooSlow() {
     if (this.over || this.turn !== 'X' || this.scaring) return;
-    const open = T.empty(this.board);
-    const wins = T.threats(this.board, 'X');
+    const open = this.rules.moves(this.board);
+    const wins = this.rules.wins(this.board, 'X');
     const others = open.filter((c) => !wins.includes(c)); // (never where you'd win: running out of time can't set you free)
     this._fx('slow');
     this.laugh();
@@ -357,8 +405,8 @@ class Revenge {
     this._afterYours();
   }
 
-  _place(cell, mark) {
-    this.board[cell] = mark;
+  _place(move, mark) {
+    const cell = this.rules.play(this.board, move, mark);
     this.last = cell;
     this._fx('place', { cell, mark });
   }
@@ -379,14 +427,15 @@ class Revenge {
       this._later(400, () => this._mine()); // (after it has jumped out at you)
       return;
     }
-    const slip = SLIP[Math.min(this.round - 1, SLIP.length - 1)];
-    const theirs = T.threats(this.board, 'X');
-    const cell = T.choose(this.board, 'O', { slip });
-    this._place(cell, 'O');
+    const slips = this.rules.slip;
+    const slip = slips[Math.min(this.round - 1, slips.length - 1)];
+    const theirs = this.rules.wins(this.board, 'X');
+    const move = this.rules.choose(this.board, slip);
+    this._place(move, 'O');
     sendTo(this.pet, 'jelle:game', { type: 'lunge' });
     if (this._roundOver()) return;
-    if (theirs.includes(cell)) this._taunt('block');
-    else if (T.threats(this.board, 'O').length) this._taunt('almost');
+    if (theirs.includes(move)) this._taunt('block');
+    else if (this.rules.wins(this.board, 'O').length) this._taunt('almost');
     else this._taunt('move');
     this._yourTurn();
   }
@@ -397,7 +446,7 @@ class Revenge {
 
   /** Is the round over? Its win, a draw (again!), or yours (you're free). */
   _roundOver() {
-    const end = T.outcome(this.board);
+    const end = this.rules.outcome(this.board);
     if (!end) return false;
     this.turn = null;
     this.deadline = 0;
@@ -512,4 +561,4 @@ class Revenge {
   }
 }
 
-module.exports = { Revenge, PANIC_KEY };
+module.exports = { Revenge, PANIC_KEY, RULES };

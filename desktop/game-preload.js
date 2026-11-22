@@ -29,4 +29,7 @@ contextBridge.exposeInMainWorld('jelleGame', {
 
   /** The Cheat button: Jell-E looks away for a moment (desktop/games.js). */
   cheat: () => ipcRenderer.send('jelle:board-cheat'),
+
+  /** Four in a row, while Jell-E is looking away: you turn its disc in `cell` (0..41) into yours (desktop/four.js). */
+  swap: (cell) => ipcRenderer.send('jelle:board-swap', Number(cell)),
 });

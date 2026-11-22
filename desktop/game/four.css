@@ -1,0 +1,162 @@
+/* Four in a row's window (desktop/game/four.js): its board, in the card from game.css. */
+
+.is-four .card { width: 376px; padding: 10px 12px 14px; }
+.is-four .card__bar { padding: 0 4px 0 6px; }
+.is-four .scores { margin: 0 8px 8px; }
+.is-four .scores span { display: flex; align-items: center; justify-content: center; gap: 5px; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.dot--x { background: radial-gradient(circle at 35% 30%, #ffd3de 0 15%, #ff7b9c 55%, #e8436c 100%); }
+.dot--o { background: radial-gradient(circle at 35% 30%, #d4f1ff 0 15%, #63b6ff 50%, #2a6fe8 100%); }
+
+/* The board: the slots on top, the well under them, and a button over each column. */
+.four {
+  position: relative;
+  width: var(--w);
+  margin: 0 auto;
+}
+.four__slots {
+  display: flex;
+  padding: 0 var(--pad);
+  height: var(--pitch);
+}
+.four__slot { flex: 1; }
+.four__well {
+  position: relative;
+  width: var(--w);
+  height: var(--h);
+  border-radius: 18px;
+  /* (what you see through an empty hole: a soft blue shadow, deeper at the top) */
+  background: linear-gradient(180deg, #a9c6ec, #c4daf6 40%, #cfe2fa);
+  box-shadow: 0 6px 14px rgba(28, 78, 160, 0.22), 0 1px 3px rgba(28, 78, 160, 0.2);
+}
+
+/* The discs, behind the frame. Their layer reaches up over the slots, so a disc can wait there before
+   it drops, and stops at the bottom of the board, so they tumble out of sight for the next game. */
+.four__discs {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(-1 * var(--pitch));
+  bottom: 0;
+  overflow: hidden;
+  border-radius: 0 0 18px 18px;
+}
+.four__discs .disc { margin-top: calc(var(--pitch) - 19px); }
+.disc {
+  position: absolute;
+  width: 38px;
+  height: 38px;
+  margin: -19px 0 0 -19px;
+  border-radius: 50%;
+}
+.disc--x {
+  background: radial-gradient(circle at 36% 30%, #ffe1e8 0 9%, #ff9ab3 30%, #ff6f91 62%, #e8436c 100%);
+  box-shadow: inset 0 0 0 5px rgba(255, 255, 255, 0.16), inset 0 -3px 6px rgba(170, 25, 70, 0.35);
+}
+.disc--o {
+  background: radial-gradient(circle at 36% 30%, #e4f6ff 0 9%, #8fd0ff 28%, #4aa8ff 58%, #2a6fe8 100%);
+  box-shadow: inset 0 0 0 5px rgba(255, 255, 255, 0.14), inset 0 -3px 7px rgba(20, 60, 170, 0.4);
+}
+.disc--o::after {
+  /* (a wet little shine: it's jelly) */
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 7px;
+  width: 11px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+  transform: rotate(-30deg);
+}
+/* The last disc in: a little dot in its middle. */
+.disc.is-last::before {
+  content: "";
+  position: absolute;
+  inset: 15px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.7);
+}
+/* A win: the four glow, the rest fade back. */
+.disc.is-win { animation: win-glow 900ms ease-in-out infinite alternate; }
+.disc.is-dim { filter: saturate(0.55) brightness(1.08); opacity: 0.6; transition: opacity 400ms, filter 400ms; }
+@keyframes win-glow {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.25) saturate(1.15); }
+}
+
+/* The frame, over the discs. */
+.four__panel, .four__strike {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.four__face {
+  fill: url(#g-panel);
+  stroke: rgba(74, 136, 228, 0.35);
+  stroke-width: 1.5;
+}
+.four__rims circle {
+  fill: none;
+  stroke: rgba(43, 95, 174, 0.28);
+  stroke-width: 2;
+}
+
+/* The line through a win. */
+.four__strike path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 420ms ease-out forwards;
+}
+.four__strike .under { stroke: rgba(255, 255, 255, 0.9); stroke-width: 13; }
+.four__strike .is-x { stroke: #ff4f7a; stroke-width: 7; }
+.four__strike .is-o { stroke: #2a6fe8; stroke-width: 7; }
+
+/* Cheating: while it's looking away its discs fidget, nervously; the one you point at blushes pink. */
+.is-away .disc--o { animation: fidget 900ms ease-in-out infinite; }
+.disc.is-target { animation: none; scale: 1.08; filter: hue-rotate(125deg) saturate(1.2) brightness(1.08); cursor: pointer; transition: filter 120ms, scale 120ms; }
+.is-aiming .four__ghost { visibility: hidden; }
+.is-away .four__col:not(:disabled) { cursor: pointer; }
+/* Caught: the disc stops half-turned, and everything freezes (the colour drains out: game.css). */
+.disc.is-caught-flip { animation: caught-flip 130ms ease-out forwards; }
+@keyframes caught-flip { to { transform: scaleX(0.32); filter: hue-rotate(70deg); } }
+.card.is-caught .disc:not(.is-caught-flip), .card.is-caught .four__ghost { animation-play-state: paused; }
+.card.is-caught .four__col { cursor: default; pointer-events: none; }
+
+/* A button over each column (the slot and the well). On your turn: a pink disc hovers over the one you point at. */
+.four__cols {
+  position: absolute;
+  inset: 0 var(--pad);
+  display: flex;
+}
+.four__col {
+  position: relative;
+  flex: 1;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 14px;
+  cursor: default;
+}
+.is-yours .four__col:not(:disabled) { cursor: pointer; }
+.is-yours .four__col:not(:disabled):hover { background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0, rgba(255, 255, 255, 0) var(--pitch), rgba(255, 255, 255, 0.28) var(--pitch)); }
+.four__ghost {
+  left: 50%;
+  top: calc(var(--pitch) / 2);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms;
+}
+.is-yours .four__col:not(:disabled):hover .four__ghost {
+  opacity: 0.7;
+  animation: hover-bob 1.1s ease-in-out infinite;
+}
+@keyframes hover-bob {
+  0%, 100% { translate: 0 -2px; }
+  50% { translate: 0 2px; }
+}
+
+.is-four .status { margin-top: 8px; }

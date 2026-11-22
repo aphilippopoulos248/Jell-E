@@ -65,6 +65,7 @@ jelle disgusted    # ...get grossed out (1, 2 or 3)
 jelle forgive      # ...and forgive you, as when you say sorry
 
 jelle tictactoe    # play tic-tac-toe with Jell-E: it sets up a board and plays you
+jelle four         # play four in a row with Jell-E: drop discs, four in a line wins
 
 jelle sub          # think with your Claude subscription (through Claude Code)
 jelle api          # think with the API key (ANTHROPIC_API_KEY in .env)
@@ -108,9 +109,9 @@ terminal, which is handy for seeing its logs while working on it.)
   feels for you over your bad news, gets upset with you if you're mean to
   it, until you say sorry, and gets excited, scared or grossed out. And it
   has a secret one (see [Feelings](#feelings)).
-- It **plays games** with you: ask it to play and it sets up a tic-tac-toe
-  board beside it. There's a Cheat button... but if it catches you cheating,
-  it takes its revenge (see [Games](#games)).
+- It **plays games** with you: ask it to play and it sets up a board beside
+  it, tic-tac-toe or four in a row. There's a Cheat button... but if it
+  catches you cheating, it takes its revenge (see [Games](#games)).
 - **More than one monitor**: Jell-E travels between them. It glides to the
   edge your monitors share, slips off it and comes in from the matching edge
   on the other one, at the same height. It does that when it follows your
@@ -427,12 +428,22 @@ time, and the next tag (a sorry, say) changes it.
 ### Games
 
 Ask Jell-E if it wants to play ("want to play a game?", "let's play
-tic-tac-toe") and it sets up a game: a little board pops up in a window of
-its own, and Jell-E goes and sits beside it. For now there's one game:
-tic-tac-toe.
+tic-tac-toe", "let's play four in a row") and it sets up a game: a little
+board pops up in a window of its own, and Jell-E goes and sits beside it.
+There are two games, tic-tac-toe and four in a row (if you don't say which,
+it asks). One board is up at a time: asking for the other game swaps it.
 
-- You're X, it's O, and you take turns going first (you go first in the
-  first game). Click a square to play.
+- **Tic-tac-toe:** you're X, it's O. Click a square to play.
+- **Four in a row:** a standing board of 7 columns, 6 high. You're pink,
+  it's blue jelly. Point at a column and a pink disc hovers over it; click
+  and it drops in, falls behind the board and bounces to a stop. Four in a
+  line (across, up and down, or slanting) wins. For its move a bit of Jell-E
+  hops onto the top of a column, lets go, and its disc drops. It looks a few
+  moves ahead, so it never misses a win in one and sees most traps, but it
+  slips now and then: if you think ahead you'll win about half the time.
+  It says so when it blocks you, or when it has you trapped. For the next
+  game the discs tumble out of the bottom of the board.
+- You take turns going first (you go first in the first game).
 - It makes its own moves: it thinks for a moment, then a bit of it hops onto
   the square and its O pops up there (a bud, like when it presses a button).
 - It's good but not perfect: you can beat it.
@@ -443,13 +454,17 @@ tic-tac-toe.
 - *Play again* on the board starts the next game; the board keeps the score
   while it's up. The `×` puts it away (or ask Jell-E to). Drag it around by
   its top, and Jell-E follows it.
-- `jelle tictactoe` sets up a game without Claude.
+- `jelle tictactoe` and `jelle four` set up a game without Claude.
 
 **Cheating.** On your turn, press *Cheat* on the board and Jell-E looks
 away for five seconds: it turns its head right round, looking up at
 something, whistling a little tune (sometimes it says what it's looking at).
-Its O's start to fidget: click one and your X goes over it. That's your
-move; it looks back a moment later and plays on. Once a turn.
+Its O's start to fidget: click one and your X goes over it. (In four in a
+row its discs fidget: the one you point at blushes pink, and clicking it
+flips it over to yours. Clicking anywhere else in a column still just drops
+a disc.) That's your move; it looks back a moment later and plays on. Once a
+turn. Both games work the same way from here on, and the odds below count
+your cheats across both.
 
 - Mostly it doesn't notice. Now and then it squints at the board as it
   looks back: "Hmm...? Wait... was that there before?". Win with a cheat and
@@ -457,7 +472,8 @@ move; it looks back a moment later and plays on. Once a turn.
 - But every time you get away with it, it's likelier to turn round right as
   you do it: one in ten the first time, about one in five the second, half
   the time by the fourth, nine in ten by the seventh.
-- **Caught.** It catches you in the act: your X stops half-drawn over its O,
+- **Caught.** It catches you in the act: your X stops half-drawn over its O
+  (or its disc stops half-flipped),
   its whistle dies in its throat, and everything stops. Not a word. It stares
   at you, the light gone out of its eyes (just a pinprick of white), and its
   sweet little smile starts to spread: wider and wider, up toward its eyes,
@@ -505,9 +521,19 @@ detuned music box far away), and you're trapped until you beat it again.
 - Quitting Jell-E (`jelle off`, or the tray menu) ends it too, as does
   anything going wrong with it, and Windows shutting down or signing out.
 
+**Its revenge at four in a row** is the same, on a demonic four-in-a-row
+board: seven columns clawed into the dark, a black pit in every cell, and a
+dark red glow down the column you point at. Your discs drop in as claw
+scratches; its discs are eyes that drop down the column, land with a wet
+thud, open and watch your cursor. Rounds are longer, so you get more time
+for a move (15 seconds, less each round) and it gives up sooner: after six
+rounds. A careful player usually gets out in two to four rounds.
+
 It only happens when it catches you cheating: insulting it or beating it
 just upsets it (or makes it a good sport about it). `jelle revenge` (not in
-`jelle help`) starts its revenge straight away, to try it out.
+`jelle help`) starts its revenge straight away, to try it out, at the game
+whose board is up (tic-tac-toe if none is); `jelle revenge four` at four in
+a row.
 
 How it works: the Game tool (`desktop/games.js`) opens the board's window
 (`desktop/game/`: `game.html` with `board.js`, which draws all three of its
@@ -515,7 +541,13 @@ looks, and `horror.js`, which makes every sound with Web Audio) and plays the
 game: the rules and how Jell-E picks its moves are `desktop/tictactoe.js`
 (the best move by minimax, or now and then another one: how often is
 `NICE_SLIP` there, and `SLIP` in `desktop/revenge.js` for the revenge,
-round by round). When a game ends it leaves Claude a note for your next
+round by round). Four in a row is `desktop/four.js` (its board's window,
+Jell-E's moves, cheating at it; how well it plays: `NICE`), its rules and
+moves `desktop/fourinarow.js` (alpha-beta search a few moves ahead, scoring
+the lines each side is building, with slips), and its board's page
+`desktop/game/four.html` (`four.js`, `four.css`); its revenge is
+`RULES.fourinarow` in `desktop/revenge.js` and the `game=four` look of
+`board.js`. When a game ends it leaves Claude a note for your next
 message (`Chat#note` in `desktop/chat.js`), so Claude knows you've just
 beaten it. Cheating is `desktop/games.js` too (how long it looks away:
 `AWAY_MS`; the odds of being caught: `CATCH`; how long it grins before it
@@ -946,9 +978,11 @@ Jell-E/
 │   ├── zoom.js             the Zoom tool: up close in the middle of the screen, and back (`jelle zoom`)
 │   ├── games.js            the Game tool: tic-tac-toe in a window of its own, Jell-E's moves, cheating and getting caught, its notes for Claude (`jelle tictactoe`)
 │   ├── tictactoe.js        tic-tac-toe's rules, and how Jell-E picks its moves (minimax, with slips)
-│   ├── revenge.js          its revenge: every screen taken over until you beat it, the clock, the jumpscares, the ways out
+│   ├── four.js             four in a row in a window of its own: Jell-E's moves, cheating at it (`jelle four`)
+│   ├── fourinarow.js       four in a row's rules, and how Jell-E picks its moves (alpha-beta search, with slips)
+│   ├── revenge.js          its revenge (at either game): every screen taken over until you beat it, the clock, the jumpscares, the ways out
 │   ├── game-preload.js     bridge between a game's window and the app (window.jelleGame)
-│   ├── game/               a game's window: game.html, board.js (the board, cute or demonic, and the dark of the other screens), game.css, horror.js (its sounds)
+│   ├── game/               a game's window: game.html, board.js (the board, cute or demonic, and the dark of the other screens), game.css, horror.js (its sounds); four.html, four.js, four.css (four in a row's board)
 │   ├── go.js               the Go tool: following the cursor, staying, going somewhere
 │   ├── screens.js          which monitor Jell-E is on (its window covers it, taskbar and all), and travelling between them
 │   ├── tasks.js            sends a bud to an app's desktop icon or taskbar button, or a button, before Jell-E uses it

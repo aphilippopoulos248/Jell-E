@@ -8,7 +8,7 @@
  * in .env and switch a running Jell-E straight away; they don't start one.
  * The music commands (play, sing, dj, jam, stop), zooming in and out, the
  * feelings (celebrate, comfort, upset, blush, excited, scared, disgusted,
- * forgive, and a secret one) and tic-tac-toe (and a secret: revenge) go to the running Jell-E,
+ * forgive, and a secret one), tic-tac-toe and four in a row (and a secret: revenge) go to the running Jell-E,
  * which starts first if it's off (except to stop or to zoom out).
  *
  * Set it up once with `npm link` in the project folder (see README.md).
@@ -52,6 +52,7 @@ const HELP = `usage: jelle [command]
   jelle forgive      ...and forgive you, as when you say sorry
 
   jelle tictactoe    play tic-tac-toe with Jell-E: it sets up a board and plays you (you're X)
+  jelle four         play four in a row with Jell-E: drop discs, four in a line wins (you're pink)
 
   jelle sub          think with your Claude subscription (through Claude Code)
   jelle api          think with the API key (ANTHROPIC_API_KEY in .env)
@@ -72,7 +73,8 @@ const COMMANDS = {
   'listen on': 'listen-on', 'listen off': 'listen-off',
   zoom: 'zoom-in', 'zoom in': 'zoom-in', 'zoom out': 'zoom-out', 'zoom back': 'zoom-out',
   tictactoe: 'game', 'tic tac toe': 'game', 'tic-tac-toe': 'game', ttt: 'game', game: 'game',
-  revenge: 'revenge', // (a secret: not in HELP)
+  four: 'four', 'four in a row': 'four', fourinarow: 'four', '4 in a row': 'four', 'connect four': 'four', connect4: 'four',
+  revenge: 'revenge', 'revenge four': 'revenge-four', // (secrets: not in HELP)
 };
 const words = process.argv.slice(2).join(' ').trim().replace(/\s+/g, ' ');
 const typed = words.toLowerCase();

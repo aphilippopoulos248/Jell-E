@@ -54,8 +54,9 @@
  * evil) turns evil. Claude says which with a tag in its reply
  * (desktop/feel.js), and Jell-E acts it out (js/sim/feel.js on the page).
  *
- * Games: asked to play, Jell-E sets up a tic-tac-toe board in a window of
- * its own and plays you, sitting beside it. The board has a Cheat button:
+ * Games: asked to play, Jell-E sets up a board in a window of its own
+ * (tic-tac-toe, or four in a row: desktop/four.js) and plays you, sitting
+ * beside it. Tic-tac-toe's board has a Cheat button:
  * it looks away, and you can put your X over one of its O's. But if it
  * catches you at it, it turns evil and takes its revenge: every screen goes
  * black, and you're stuck in front of a demonic board until you beat it
@@ -82,8 +83,8 @@
  * `--jelle=zoom-out` (ZOOM below; zooming out doesn't start it), and
  * `--jelle=feel` with `--jelle-song=celebrate 3` and the like (FEEL below:
  * how it reacts to your news, shown without Claude). `--jelle=game` sets up a
- * game of tic-tac-toe (GAMES below), and `--jelle=revenge` (a secret) goes
- * straight to its revenge.
+ * game of tic-tac-toe and `--jelle=four` one of four in a row (GAMES below),
+ * and `--jelle=revenge` (a secret) goes straight to its revenge.
  */
 'use strict';
 
@@ -207,11 +208,13 @@ const FEEL = {
 };
 const feeling = command === 'feel' ? parseFeeling(song) : null;
 
-// Games (`jelle tictactoe`): a game of tic-tac-toe, set up without Claude.
-// (`jelle revenge`, a secret: its revenge, straight away, as if it had caught you cheating.)
+// Games (`jelle tictactoe`, `jelle four`): a game of tic-tac-toe or four in a row, set up without Claude.
+// (`jelle revenge`, a secret: its revenge, straight away, as if it had caught you cheating; `jelle revenge four`, at four in a row.)
 const GAMES = {
   game: 'Jell-E has set up a game of tic-tac-toe. You go first!',
+  four: 'Jell-E has set up a game of four in a row. You go first!',
   revenge: 'Jell-E wants a rematch...',
+  'revenge-four': 'Jell-E wants a rematch...',
 };
 const gaming = GAMES[command] ? command : null;
 const feels = (f) => (f.feeling === 'evil' && f.level === 0 ? 'Jell-E is itself again.' : FEEL[f.feeling]);
@@ -635,11 +638,13 @@ function playMusic(asked, what) {
 
 // ---- games (desktop/games.js) ---------------------------------------------------
 
-/** A game command (`jelle tictactoe`, `jelle revenge`: GAMES above), done like Claude's Game calls. */
+/** A game command (`jelle tictactoe`, `jelle four`, `jelle revenge`: GAMES above), done like Claude's Game calls. */
 function playGame(asked) {
   if (!games) return;
   if (asked === 'game') games.start();
+  else if (asked === 'four') games.startFour();
   else if (asked === 'revenge') games.startRevenge();
+  else if (asked === 'revenge-four') games.startRevenge({ game: 'fourinarow' });
 }
 
 // ---- tray icon -------------------------------------------------------------

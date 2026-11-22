@@ -446,6 +446,36 @@ button { font: inherit; }
 .evil__cell .mark { position: absolute; inset: 6%; width: 88%; height: 88%; transition: opacity 450ms, transform 450ms; }
 .evil__cell .mark.is-gone { opacity: 0; transform: scale(1.15) translateY(6%); filter: blur(3px); }
 
+/* Four in a row (?game=four): seven columns of six, a pit in each cell, and a glow down the column you point at. */
+.evil--four { --board: min(60vh, 40vw); } /* (the board's height: it's 7/6 as wide) */
+.evil--four .evil__board { width: calc(var(--board) * 7 / 6); grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(6, 1fr); }
+.evil--four .evil__timer { width: calc(var(--board) * 7 / 6); }
+.evil--four .evil__cell::before {
+  content: "";
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #000 55%, rgba(30, 2, 4, 0.9) 80%, rgba(70, 6, 10, 0.35) 94%, transparent);
+  opacity: 0;
+  transition: opacity 2.5s;
+}
+.evil--four.is-lit .evil__cell::before { opacity: 1; }
+.evil--four .is-yours .evil__cell:empty:hover { background: none; }
+.evil--four .evil__cell { cursor: default; }
+.evil--four .is-yours .evil__cell { cursor: pointer; }
+.evil__colglow {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--col, 0) * 100% / 7);
+  width: calc(100% / 7);
+  background: linear-gradient(180deg, rgba(110, 8, 14, 0.05), rgba(110, 8, 14, 0.24));
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.is-yours .evil__colglow.is-on { opacity: 1; }
+
 /* claw marks: the board's lines, your X's, its winning slash */
 .reveal {
   fill: none;

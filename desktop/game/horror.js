@@ -2,7 +2,8 @@
  * The sound of a game's board (desktop/game/board.js), all made on the spot
  * with Web Audio: no sound files.
  *
- * Playing for fun: little pops as the marks go down, and a jingle at the end.
+ * Playing for fun: little pops as the marks go down, a jingle at the end, and
+ * (four in a row) a rattle as the discs tumble out for the next game.
  *
  * Jell-E's revenge: a horror score that never quite repeats.
  *   - a low drone, two detuned saws growling under a slowly breathing filter,
@@ -161,6 +162,19 @@
         const h = this._osc('triangle', midi(n + 12));
         this._burst(h, [], this.sfx, t + i * 0.11, 0.04, 0.005, 0.3);
       });
+    }
+
+    /** Discs tumbling out of a board (four in a row's, for the next game): `n` little clacks, quick, one after another. */
+    rattle(n = 10) {
+      const ctx = this._ensure();
+      const t0 = ctx.currentTime + 0.02;
+      for (let i = 0; i < Math.min(n, 24); i++) {
+        const t = t0 + 0.05 + (i / Math.min(n, 24)) * 0.45 + rand(0, 0.03);
+        const f = this._filter('bandpass', rand(1800, 3200), 5);
+        this._burst(this._noise(), [f], this.sfx, t, 0.16, 0.002, 0.05);
+        const o = this._osc('triangle', rand(900, 1300));
+        this._burst(o, [], this.sfx, t, 0.03, 0.002, 0.04);
+      }
     }
 
     // ---- cheating -------------------------------------------------------------------

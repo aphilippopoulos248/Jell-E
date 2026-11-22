@@ -14,7 +14,10 @@
  * ?mode=evil, its revenge: the whole screen. Black, grainy and flickering
  * like old film, a dark red sigil turning slowly behind a board clawed into
  * the dark, dripping. Your X's go in as scratches; its O's are eyes that
- * open in the board and never stop watching your cursor. A heartbeat and a
+ * open in the board and never stop watching your cursor. (With &game=four,
+ * its revenge at four in a row, desktop/four.js: seven columns clawed into
+ * the dark, pits in them, and your scratches and its eyes drop down the
+ * columns; you click a column.) A heartbeat and a
  * line of blood under the board count down your move. Now and then a word
  * flickers where the round is, too quick to be sure of. The app says what
  * happens ('fx': place, round, lose, draw, win, slow, hush, scare, unscare,
@@ -27,7 +30,9 @@
   'use strict';
 
   const game = window.jelleGame;
-  const mode = new URLSearchParams(location.search).get('mode') || 'nice';
+  const query = new URLSearchParams(location.search);
+  const mode = query.get('mode') || 'nice';
+  const FOUR = query.get('game') === 'four'; // (its revenge at four in a row: a 7 x 6 board)
   const app = document.getElementById('app');
   const sound = new window.Horror();
   const SVG = 'http://www.w3.org/2000/svg';
@@ -73,11 +78,11 @@
     ])]));
   }
 
-  // The line through the three cells of a win (`line`, cell indexes), in a 0..300 square.
-  const cellMid = (i) => [50 + 100 * (i % 3), 50 + 100 * Math.floor(i / 3)];
-  function lineEnds(line, reach = 38) {
-    const [x1, y1] = cellMid(line[0]);
-    const [x2, y2] = cellMid(line[2]);
+  // The line through the cells of a win (`line`, cell indexes), cells 100 across: a 0..300 square (or 700 x 600, `cols` 7).
+  const cellMid = (i, cols = 3) => [50 + 100 * (i % cols), 50 + 100 * Math.floor(i / cols)];
+  function lineEnds(line, reach = 38, cols = 3) {
+    const [x1, y1] = cellMid(line[0], cols);
+    const [x2, y2] = cellMid(line[line.length - 1], cols);
     const dx = x2 - x1, dy = y2 - y1;
     const d = Math.hypot(dx, dy);
     return [x1 - (dx / d) * reach, y1 - (dy / d) * reach, x2 + (dx / d) * reach, y2 + (dy / d) * reach];
@@ -131,7 +136,8 @@
     const black = el('div', { class: 'card__black' }); // (it snaps: the lights go out)
     card.append(black);
     app.append(card);
-    requestAnimationFrame(() => requestAnimationFrame(() => report(cells, grid)));
+    // (once it has popped in: measured while it's still growing, the squares would be in the wrong place for Jell-E's bud)
+    requestAnimationFrame(() => Promise.all(card.getAnimations().map((a) => a.finished.catch(() => {}))).then(() => report(cells, grid)));
 
     const X = () => el('svg:svg', { class: 'mark mark--x', viewBox: '0 0 100 100' }, [
       el('svg:path', { d: 'M28 28 L72 72', pathLength: '1' }),
@@ -316,7 +322,7 @@
     const dx = x2 - x1, dy = y2 - y1;
     const len = Math.hypot(dx, dy);
     const nx = -dy / len, ny = dx / len;
-    const mask = el('svg:mask', { id, maskUnits: 'userSpaceOnUse', x: '-50', y: '-50', width: '400', height: '400' }, [
+    const mask = el('svg:mask', { id, maskUnits: 'userSpaceOnUse', x: '-50', y: '-50', width: '800', height: '700' }, [
       el('svg:path', {
         d: `M${x1} ${y1} L${x2} ${y2}`, stroke: 'white', 'stroke-width': String(claws * gap + w * 3), 'stroke-linecap': 'round',
         pathLength: '1', class: 'reveal', style: `animation-duration:${ms}ms;animation-delay:${delay}ms`,
@@ -497,25 +503,40 @@
 
   function evil() {
     document.documentElement.classList.add('is-evil');
-    const root = el('div', { class: 'evil' });
+    const COLS = FOUR ? 7 : 3;
+    const ROWS = FOUR ? 6 : 3;
+    const VIEW = `0 0 ${COLS * 100} ${ROWS * 100}`;
+    const root = el('div', { class: FOUR ? 'evil evil--four' : 'evil' });
     const dark = el('div', { class: 'evil__dark' });
     const vignette = el('div', { class: 'evil__vignette' });
     const heat = el('div', { class: 'evil__heat' });       // (a red glow round the board, stronger as it gets tense)
     const closing = el('div', { class: 'evil__closing' }); // (and the dark closing in)
     const sig = sigil();
     const board = el('div', { class: 'evil__board' });
-    const grooves = el('svg:svg', { class: 'evil__grooves', viewBox: '0 0 300 300' });
+    const grooves = el('svg:svg', { class: 'evil__grooves', viewBox: VIEW });
     const groovesDefs = el('svg:defs');
     grooves.append(groovesDefs);
-    const slash = el('svg:svg', { class: 'evil__slash', viewBox: '0 0 300 300' });
+    const slash = el('svg:svg', { class: 'evil__slash', viewBox: VIEW });
     const cells = [];
     board.append(grooves);
-    for (let i = 0; i < 9; i++) {
-      const cell = el('div', { class: 'evil__cell', onclick: () => game && game.move(i) });
+    for (let i = 0; i < COLS * ROWS; i++) {
+      // (four in a row: a click anywhere in a column is a move there)
+      const cell = el('div', { class: 'evil__cell', onclick: () => game && game.move(FOUR ? i % COLS : i) });
       cells.push(cell);
       board.append(cell);
     }
     board.append(slash);
+    if (FOUR) {
+      // the column you point at, on your turn: a dark red glow down it
+      const glow = el('div', { class: 'evil__colglow' });
+      board.append(glow);
+      board.addEventListener('mousemove', (e) => {
+        const r = board.getBoundingClientRect();
+        glow.style.setProperty('--col', clamp(Math.floor(((e.clientX - r.left) / r.width) * COLS), 0, COLS - 1));
+        glow.classList.add('is-on');
+      });
+      board.addEventListener('mouseleave', () => glow.classList.remove('is-on'));
+    }
     const timer = el('div', { class: 'evil__timer' }, [el('i')]);
     const roundEl = el('div', { class: 'evil__round' });
     const scoreEl = el('div', { class: 'evil__score' });
@@ -532,7 +553,11 @@
 
     // the board's lines, clawed into the dark (during the intro: drawGrooves)
     function drawGrooves(gap = 420) {
-      const ends = [[100, 8, 100, 292], [200, 8, 200, 292], [8, 100, 292, 100], [8, 200, 292, 200]];
+      // (four in a row: down each side of every column, and along the bottom)
+      const ends = FOUR
+        ? [...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => [Math.min(Math.max(k * 100, 6), 694), 6, Math.min(Math.max(k * 100, 6), 694), 594]), [6, 596, 694, 596]]
+        : [[100, 8, 100, 292], [200, 8, 200, 292], [8, 100, 292, 100], [8, 200, 292, 200]];
+      if (FOUR) gap *= 0.55;
       ends.forEach(([x1, y1, x2, y2], i) => {
         later(i * gap, () => {
           const s = swipe(x1 + rand(-3, 3), y1 + rand(-4, 4), x2 + rand(-3, 3), y2 + rand(-4, 4), { claws: 3, gap: 5.5, w: 4.5, cls: 'groove', ms: 330, rough: 1 });
@@ -546,7 +571,7 @@
 
     let state = null;
     let eyes = [];        // (its eyes on the board: { svg, pupil, jitter, cell })
-    let shown = Array(9).fill(null);
+    let shown = Array(COLS * ROWS).fill(null);
     let cursor = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     let hushed = false;
     let scaring = false;
@@ -570,7 +595,7 @@
         later(500, () => old.remove());
       }
       eyes = [];
-      shown = Array(9).fill(null);
+      shown = Array(COLS * ROWS).fill(null);
       slash.replaceChildren();
       board.classList.remove('is-lost', 'is-won');
     }
@@ -578,19 +603,39 @@
     function place(cell, mark) {
       if (shown[cell] === mark) return;
       shown[cell] = mark;
+      // (four in a row: it drops down the column first, and lands)
+      const row = Math.floor(cell / COLS);
       if (mark === 'X') {
         cells[cell].replaceChildren(scratchX());
-        sound.scratch(0.45, 0.42);
+        const fall = FOUR ? dropIn(cells[cell].firstChild, row) : 0;
+        later(fall, () => sound.scratch(0.45, 0.42));
       } else {
         const e = eye();
         e.cell = cell;
         cells[cell].replaceChildren(e.svg);
+        const fall = FOUR ? dropIn(e.svg, row) : 0;
+        if (fall) e.svg.querySelector('.lid').style.animationDelay = `${fall}ms`; // (it opens once it has landed)
         eyes.push(e);
-        sound.squelch();
-        sound.thud(0.5);
-        jolt(5);
-        if (Math.random() < 0.35) sound.glitch();
+        later(fall, () => {
+          sound.squelch();
+          sound.thud(0.5);
+          jolt(5);
+          if (Math.random() < 0.35) sound.glitch();
+        });
       }
+    }
+
+    /** Four in a row: `mark`, just put in a cell in row `row`, drops down its column from above the board. Returns ms till it lands. */
+    function dropIn(mark, row) {
+      const h = board.getBoundingClientRect().height / ROWS;
+      const ms = Math.round(120 * Math.sqrt(row + 1));
+      mark.animate([
+        { transform: `translateY(${-(row + 1) * h}px)`, opacity: 0.2, easing: 'cubic-bezier(0.55, 0, 1, 0.6)' },
+        { transform: 'translateY(0)', opacity: 1, offset: 0.85 },
+        { transform: `translateY(${-h * 0.06}px)` , offset: 0.93 },
+        { transform: 'translateY(0)' },
+      ], { duration: ms / 0.85 });
+      return ms;
     }
 
     function jolt(px) {
@@ -604,7 +649,7 @@
     }
 
     function strike(line, kind) {
-      const [x1, y1, x2, y2] = lineEnds(line, 46);
+      const [x1, y1, x2, y2] = lineEnds(line, 46, COLS);
       if (kind === 'lose') {
         const s = swipe(x1, y1, x2, y2, { claws: 4, gap: 7, w: 7, cls: 'slash', ms: 260, rough: 1.4 });
         slash.append(el('svg:defs', {}, [s.mask]), s.g);
@@ -676,7 +721,7 @@
       if (message.type === 'state') {
         state = message.state;
         state.at = performance.now();
-        for (let i = 0; i < 9; i++) if (state.board[i] && !shown[i]) place(i, state.board[i]);
+        for (let i = 0; i < state.board.length; i++) if (state.board[i] && !shown[i]) place(i, state.board[i]);
         roundEl.textContent = state.round ? `ROUND ${state.round}` : '';
         scoreEl.innerHTML = '';
         scoreEl.append(el('span', { text: 'YOU' }), el('b', { text: String(state.score.you) }), el('i', { text: '†' }),
@@ -786,10 +831,11 @@
       dark.style.opacity = (bulb.next() + (hushed ? 0.25 : 0)).toFixed(3);
       // its eyes: on your cursor, with little darts now and then
       const rect = board.getBoundingClientRect();
-      const cellSize = rect.width / 3;
+      const cellW = rect.width / COLS;
+      const cellH = rect.height / ROWS;
       for (const e of eyes) {
-        const cx = rect.left + cellSize * (e.cell % 3 + 0.5);
-        const cy = rect.top + cellSize * (Math.floor(e.cell / 3) + 0.5);
+        const cx = rect.left + cellW * (e.cell % COLS + 0.5);
+        const cy = rect.top + cellH * (Math.floor(e.cell / COLS) + 0.5);
         let dx = cursor.x - cx, dy = cursor.y - cy;
         const d = Math.hypot(dx, dy) || 1;
         const reach = Math.min(d / 260, 1);
