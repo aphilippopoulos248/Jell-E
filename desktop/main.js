@@ -334,6 +334,7 @@ function start() {
     say: (text, feeling) => blurt(text, feeling),
     feel: (feeling, level) => blurt('', { feeling, level }),
     laugh: () => voice.laugh(),
+    laughAudio: () => voice.laughAudio(),
     hush: () => voice.hush(),
     note: (text, key) => chat.note(text, key),
   });

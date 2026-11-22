@@ -15,7 +15,8 @@
  *   - a heartbeat, faster and louder as your time runs out (setTension);
  *   - and sounds: claws scraping in your X's (scratch), its eyes opening
  *     with a wet squelch (squelch), thuds, a boom, static, distant knocks,
- *     whispers, glitches, and its scream, for the jumpscares (scream).
+ *     whispers, glitches, and its scream; and for the jumpscares, its laugh
+ *     (its own voice, recorded: setLaugh, laugh).
  * hush() fades the music to silence (the moment before a jumpscare);
  * unhush() brings it back.
  */
@@ -32,6 +33,7 @@
     [[64, 1], [69, 1], [72, 1], [71, 1], [69, 1], [68, 2], [64, 1], [65, 1], [64, 1], [63, 1], [64, 3]],
   ];
   const BEAT = 0.72; // seconds a beat of the lullaby takes
+  const LAUGH_SKIP = 0.55; // seconds of its laugh's recording skipped (a breath before its first "ha": in your face, it laughs at once)
 
   class Horror {
     constructor() {
@@ -658,6 +660,87 @@
       sub.frequency.exponentialRampToValueAtTime(24, t + 0.9);
       this._burst(sub, [], this.sfx, t, 1, 0.004, 1.0);
       this._burst(this._noise(), [this._filter('lowpass', 300, 1)], this.sfx, t, 0.7, 0.003, 0.35);
+    }
+
+    /**
+     * Its laugh, for its jumpscares (board.js: its grin in your face): the
+     * recording of its own voice laughing (desktop/voice.js laughAudio),
+     * corrupted like its evil voice (js/ui/corrupt.js, preset X5 as in
+     * js/config.js voice.evil), made ready once, ahead of time. `rate`: how
+     * fast it plays (slower: deeper, as its evil voice).
+     */
+    setLaugh(bytes, rate = 1) {
+      const ctx = this._ensure();
+      this.laughRate = rate;
+      const mp3 = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      this.laughReady = ctx.decodeAudioData(mp3).then((sound) => {
+        const C = window.JellE && window.JellE.Corrupt;
+        let out = sound;
+        try {
+          if (C) out = C.corrupt(ctx, sound, 'X5'); // (here: about a tenth of a second, once, while the screen's still black)
+        } catch (err) {
+          console.warn("Jell-E's laugh: couldn't corrupt it.", err);
+        }
+        this.laughBuf = out;
+      }, (err) => console.warn("Jell-E's laugh: couldn't decode it.", err));
+    }
+
+    /** Resolves once its laugh is ready, or after `ms` whatever happens. */
+    whenLaugh(ms = 800) {
+      return Promise.race([this.laughReady || Promise.resolve(), new Promise((ok) => setTimeout(ok, ms))]);
+    }
+
+    /** Is its laugh ready? */
+    get canLaugh() {
+      return !!this.laughBuf;
+    }
+
+    /** Laughs in your face, `at` ms from now. laughLevel() says how loud it is from moment to moment (its jaw goes with it). */
+    laugh(at = 0) {
+      if (!this.laughBuf) return false;
+      const ctx = this._ensure();
+      if (ctx.state === 'suspended') ctx.resume();
+      this.stopLaugh(0);
+      if (!this.laughMeter) {
+        this.laughMeter = ctx.createAnalyser();
+        this.laughMeter.fftSize = 512;
+        this.laughSamples = new Float32Array(this.laughMeter.fftSize);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = this.laughBuf;
+      src.playbackRate.value = this.laughRate;
+      const out = this._gain(1.1);
+      src.connect(out);
+      out.connect(this.sfx);
+      out.connect(this.laughMeter);
+      out.connect(this._gain(0.4)).connect(this.reverb); // (ringing round the room)
+      src.start(ctx.currentTime + at / 1000, Math.min(LAUGH_SKIP, this.laughBuf.duration / 2));
+      this.laughing = { src, out };
+      src.onended = () => {
+        if (this.laughing && this.laughing.src === src) this.laughing = null;
+      };
+      return true;
+    }
+
+    /** How loud its laugh is right now, 0..1. */
+    laughLevel() {
+      if (!this.laughing || !this.laughMeter) return 0;
+      this.laughMeter.getFloatTimeDomainData(this.laughSamples);
+      let sum = 0;
+      for (let i = 0; i < this.laughSamples.length; i++) sum += this.laughSamples[i] * this.laughSamples[i];
+      return Math.min(Math.sqrt(sum / this.laughSamples.length) * 4, 1);
+    }
+
+    /** Stops laughing, fading out over `ms` (its echo goes on a little). */
+    stopLaugh(ms = 250) {
+      const l = this.laughing;
+      if (!l) return;
+      this.laughing = null;
+      const t = this.now;
+      l.out.gain.cancelScheduledValues(t);
+      l.out.gain.setValueAtTime(l.out.gain.value, t);
+      l.out.gain.linearRampToValueAtTime(0, t + ms / 1000 + 0.01);
+      l.src.stop(t + ms / 1000 + 0.02);
     }
   }
 

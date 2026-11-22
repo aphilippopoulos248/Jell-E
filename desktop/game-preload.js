@@ -21,6 +21,9 @@ contextBridge.exposeInMainWorld('jelleGame', {
   /** You clicked square `cell` (0..8). */
   move: (cell) => ipcRenderer.send('jelle:board-move', Number(cell)),
 
+  /** Its revenge, caught you cheating: its grin is in your face now (the snap: desktop/revenge.js). */
+  scared: () => ipcRenderer.send('jelle:board-scared'),
+
   /** "Play again". */
   again: () => ipcRenderer.send('jelle:board-again'),
 

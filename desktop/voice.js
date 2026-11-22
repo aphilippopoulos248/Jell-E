@@ -172,6 +172,15 @@ class Voice {
     if (audio) sendTo(this.win, 'jelle:voice', { type: 'audio', audio, rate: this.rate * 2 ** (TONES.evil.pitch[0] / 12), tone: 'laugh' });
   }
 
+  /**
+   * Its laugh for another page to play (its revenge's jumpscare: desktop/game/board.js
+   * laughs in your face itself, so its jaw goes with it): { audio, rate }, or null.
+   */
+  laughAudio() {
+    const audio = this._laughBytes();
+    return audio ? { audio, rate: this.rate * 2 ** (TONES.evil.pitch[0] / 12) } : null;
+  }
+
   /** Its laugh's MP3 bytes (read once), or null. */
   _laughBytes() {
     if (this.laughBytes === undefined) {

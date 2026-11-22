@@ -24,7 +24,9 @@
  * line of blood under the board count down your move. Now and then a word
  * flickers where the round is, too quick to be sure of. The app says what
  * happens ('fx': place, round, lose, draw, win, slow, hush, scare, unscare,
- * fake, shatter...) and this acts it out, with horror.js for the sound.
+ * fake, shatter...) and this acts it out, with horror.js for the sound. Its
+ * jumpscares (scare): its grin, filling the screen, laughing at you
+ * (grin.js; its laugh, horror.js laugh, comes ahead of time: 'laugh-audio').
  *
  * ?mode=curtain: another screen while it takes its revenge. Just dark, and
  * grain, and every so often a word.
@@ -554,6 +556,8 @@
     const blackout = el('div', { class: 'evil__blackout' });
     root.append(heat, sig, board, timer, roundEl, scoreEl, msg, vignette, closing, dark, flash, canvas, blackout);
     app.append(root);
+    const grin = window.JellEGrin ? new window.JellEGrin(root, canvas) : null; // (its jumpscares: under the film's grain)
+    root.style.visibility = 'hidden'; // (nothing shows till its intro: caught you cheating, its window's up a moment before it snaps)
     const fx = film(canvas);
     const bulb = flicker();
     const spots = () => (table ? table.spots() : cells);
@@ -685,15 +689,31 @@
       }
     }
 
+    /**
+     * A jumpscare: its grin, right in your face, filling the screen
+     * (grin.js), a shriek and then it laughs at you, its jaw going with
+     * each "ha", the light strobing on it and everything shaking. (Its
+     * laugh not ready, or no WebGL: it screams, the screen strobing.)
+     */
     function scare(ms, final) {
       scaring = true;
-      sound.scream(ms, final);
+      const laughs = sound.canLaugh;
+      if (laughs) {
+        sound.scream(final ? 380 : 240, final); // (the shock of it...)
+        sound.laugh(final ? 160 : 110);         // (...and its laugh, in your face)
+      } else sound.scream(ms, final);
       root.classList.add('is-scare');
+      const showing = grin && grin.show({ level: () => sound.laughLevel() });
       let k = 0;
       const strobe = () => {
         if (!scaring) return;
         flash.style.background = k < 4 ? (k % 2 ? '#efe2da' : '#5a0004') : k % 2 ? '#3a0003' : '#140001';
-        jolt(k < 6 ? 26 : 12);
+        // (on its grin: flashes of white and red as it hits, then a flicker, and a jolt with each "ha")
+        const loud = laughs ? sound.laughLevel() : 0;
+        if (showing) grin.strobe(k < 4 ? (k % 2 ? 'white' : 'red') : k % 2 && loud < 0.3 ? 'dark' : loud > 0.55 && k % 3 === 0 ? 'red' : null);
+        const px = k < 6 ? 26 : laughs ? 5 + 16 * loud : 12;
+        jolt(px);
+        if (showing) grin.jolt(px);
         fx.bars = 2;
         k++;
         later(k < 4 ? 45 : 70, strobe);
@@ -703,6 +723,8 @@
 
     function unscare() {
       scaring = false;
+      if (grin) grin.hide();
+      sound.stopLaugh(450); // (its laugh, cut off in the dark, echoing)
       root.classList.remove('is-scare');
       flash.style.background = '';
       blackout.classList.add('is-on', 'is-instant');
@@ -744,7 +766,7 @@
         return;
       }
       const f = message.fx;
-      if (f === 'intro') intro();
+      if (f === 'intro') intro(message.snap || 0, message.snapIn || 0);
       else if (f === 'round') {
         clearMarks();
         say(`ROUND ${message.round}`, 1300, 'is-round');
@@ -777,12 +799,54 @@
       } else if (f === 'hush') hush(message.ms || 1200);
       else if (f === 'unhush') unhush(2500);
       else if (f === 'scare') scare(message.ms || 1100, !!message.final);
+      else if (f === 'laugh-audio') sound.setLaugh(message.audio, message.rate);
       else if (f === 'unscare') unscare();
       else if (f === 'fake') fake();
       else if (f === 'shatter') shatter();
     });
 
-    function intro() {
+    /**
+     * Its revenge begins: the screen glitches out to black, and it tells
+     * you how it is. Caught you cheating (`snapMs`): it starts with it
+     * snapping, `snapIn` ms from now, its grin in your face, laughing, for
+     * `snapMs` (and the app is told: Jell-E turns, out of sight), and then
+     * it's dark.
+     */
+    function intro(snapMs = 0, snapIn = 0) {
+      const go = (t) => {
+        later(t + 2000, () => sound.start(6));
+        later(t + 2400, () => say('i saw that.', 2100));
+        later(t + 4800, () => say("cheaters don't get to leave.", 1900));
+        later(t + 6900, () => {
+          say('beat me...\nand you can go.', 2100);
+          sound.whisper();
+        });
+        later(t + 7300, () => {
+          root.classList.add('is-lit');
+          drawGrooves(300);
+        });
+      };
+      if (snapMs) {
+        const due = new Promise((ok) => later(snapIn, ok));
+        Promise.all([due, sound.whenLaugh(snapIn + 600)]).then(() => {
+          root.style.visibility = '';
+          root.classList.add('is-black'); // (dark behind it: as its grin goes, it's dark)
+          scare(snapMs, false);
+          if (game.scared) game.scared();
+          later(snapMs, () => {
+            // its grin's gone, its laugh going on in the dark
+            scaring = false;
+            if (grin) grin.hide();
+            root.classList.remove('is-scare');
+            flash.style.background = '';
+            fx.bars = 4;
+            sound.boom();
+          });
+          go(snapMs - 1200);
+        });
+        return;
+      }
+      root.style.visibility = '';
       // the screen glitches out to black
       sound.staticBurst(1000);
       const t0 = performance.now();
@@ -797,17 +861,7 @@
         }
       };
       cover();
-      later(2000, () => sound.start(6));
-      later(2400, () => say('i saw that.', 2100));
-      later(4800, () => say("cheaters don't get to leave.", 1900));
-      later(6900, () => {
-        say('beat me...\nand you can go.', 2100);
-        sound.whisper();
-      });
-      later(7300, () => {
-        root.classList.add('is-lit');
-        drawGrooves(300);
-      });
+      go(0);
     }
 
     /** Dread: the music stops... a knock somewhere... and it comes back. */
@@ -823,6 +877,7 @@
     function shatter() {
       stopped = true;
       scaring = false;
+      if (grin) grin.hide();
       root.classList.remove('is-scare');
       flash.style.background = '#f3ebe6';
       sound.stop(1400);

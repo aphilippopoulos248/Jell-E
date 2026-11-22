@@ -497,8 +497,8 @@
     }
 
     /**
-     * Evil, a jumpscare (its revenge game: desktop/revenge.js): for
-     * `seconds` it screams in your face, jaw as wide as it goes, shaking,
+     * Evil, in your face as it snaps (caught you cheating: desktop/games.js): for
+     * `seconds` it screams at you, jaw as wide as it goes, shaking,
      * pupils pinpricks, glitching. (js/main.js draws it huge meanwhile.)
      */
     scream(seconds) {
@@ -1650,7 +1650,7 @@
 
       // its laugh, as it turns: a "ha" drops its jaw, and it bobs (and shakes) with it
       if (on) {
-        if (this.laughFrom < 0 && t >= LAUGH_AT && t < LAUGH_AT + LAUGH_WAIT && !this.talking) {
+        if (this.laughFrom === -1 && t >= LAUGH_AT && t < LAUGH_AT + LAUGH_WAIT && !this.talking) { // (-1: not yet; snapped, it "laughed long ago": snap())
           this.laughFrom = t;
           this.laughNow = true;
         }

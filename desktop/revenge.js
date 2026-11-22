@@ -20,9 +20,10 @@
  * round), and a slip is your only way out. (Each game's rules, and how
  * hard it plays it round by round: RULES.) Every so often, rarely, it
  * jumpscares you: the music stops, nothing happens for a moment, and then
- * it's in your face, huge, jaw wide, screaming ('jelle:game' scare;
- * _scare). Beat it and it screams one last time, the screen shatters and it
- * snaps out of it: just kidding.
+ * its grin is in your face, filling the screen, laughing at you (the board's
+ * page draws it: desktop/game/grin.js; Jell-E itself keeps out of sight
+ * meanwhile: 'jelle:game' scare; _scare). Beat it and it laughs at you one
+ * last time, longer, the screen shatters and it snaps out of it: just kidding.
  *
  * Ways out besides winning (so a prank never really traps anyone):
  * Ctrl+Alt+Shift+J (PANIC_KEY) ends it at once; Claude can end it by
@@ -53,8 +54,10 @@ const NEXT_ROUND = { win: 4600, draw: 3400 }; // ms after a round ends that the 
 const SCARE_FIRST = [30000, 50000]; // ms into the game for the first jumpscare...
 const SCARE_EVERY = [70000, 120000]; // ...and between the next ones
 const MAX_SCARES = 3;              // (and one more as you win)
-const SCARE_MS = 1100;             // how long it's in your face
-const SCARE_FINAL_MS = 1700;
+const SCARE_MS = 1700;             // how long its grin's in your face (its laugh's first few "ha"s: horror.js laugh)
+const SCARE_FINAL_MS = 4200;       // ...and the last time, as you win (all of its laugh)
+const SNAP_LATE = 3500;            // ms: caught you cheating, its grin's in your face by then, whether the page has said so or not (snap)
+const SNAP_AFTER = 400;            // ms from its grin going (caught you: the snap) to the intro going on, in the dark
 const HUSH = [1600, 3200];         // ms of silence before it jumps out at you
 const FAKE_EVERY = [45000, 80000]; // ms between moments of dread when nothing jumps out after all
 const GUARD = 400;                 // ms between checks that the windows are still on top, in front, with the keyboard
@@ -189,12 +192,18 @@ class Revenge {
   /**
    * `pet` and `prompt` are Jell-E's windows, `display` the screen it's on
    * (the board goes there). `say`, `feel` and `laugh` are as for
-   * desktop/games.js; `wait` is ms to give its turning evil before the
+   * desktop/games.js (`laughAudio()`: its laugh's recording, { audio, rate },
+   * for the board's page to laugh in your face with); `wait` is ms to give its turning evil before the
    * screens go black; `game` which game ('tictactoe' or 'fourinarow');
+   * `snap`: it caught you cheating, and it starts with it snapping, `snap.lead`
+   * ms from now (its windows come up meanwhile, unseen), its grin in your
+   * face, laughing, for `snap.ms` (the board's page: it says when: 'scared');
+   * Jell-E turns evil then, out of sight, and `snap.onSnap()` is called (the
+   * cute board's put away, behind it). Its other screens go dark then too.
    * `onEnd(why, { round, score, game })` is called once it's over ('won',
    * 'bored', 'time', 'panic', 'mercy', 'quit' or 'error'; `game` its name).
    */
-  constructor({ pet, prompt, display, say, feel, laugh, wait = 0, game = 'tictactoe', onEnd }) {
+  constructor({ pet, prompt, display, say, feel, laugh, laughAudio = () => null, snap = null, wait = 0, game = 'tictactoe', onEnd }) {
     this.rules = RULES[game] || RULES.tictactoe;
     this.pet = pet;
     this.prompt = prompt;
@@ -202,6 +211,9 @@ class Revenge {
     this.say = say;
     this.feel = feel;
     this.laugh = laugh;
+    this.laughAudio = laughAudio;
+    this.snap = snap ? { lead: 0, ...snap, at: Date.now() + (snap.lead || 0), done: false } : null;
+    this.held = [];       // (pages waiting for it to snap before their screens go dark)
     this.wait = wait;
     this.onEnd = onEnd;
 
@@ -234,7 +246,7 @@ class Revenge {
   start() {
     watchQuit();
     current = this;
-    this.feel('evil', 1); // (if Claude didn't say so already)
+    if (!this.snap) this.feel('evil', 1); // (if Claude didn't say so already; caught you cheating: as it snaps)
     this._safely(() => globalShortcut.register(PANIC_KEY, () => this.end('panic')));
     this._later(MAX_TIME, () => this.end('time'));
     this._later(this.wait, () => {
@@ -245,8 +257,25 @@ class Revenge {
       for (const d of displays) if (d.id !== main.id) this._open(d, 'curtain');
       this.ticker = setInterval(() => this._safely(() => this._tick()), GUARD);
       this._later(KEEP_EVIL, () => this._keepEvil());
-      this._later(INTRO, () => this._newRound());
+      this._later(INTRO + (this.snap ? this.snap.lead + this.snap.ms + SNAP_AFTER : 0), () => this._newRound());
+      if (this.snap) this._later(this.snap.lead + SNAP_LATE, () => this._snapped()); // (the page never said: it's evil now anyway)
     });
+  }
+
+  /** Caught you cheating: its grin's in your face now (the board's page says so). Jell-E turns, out of sight; the cute board goes, behind it. */
+  _snapped() {
+    const s = this.snap;
+    if (!s || s.done) return;
+    s.done = true;
+    sendTo(this.pet, 'jelle:game', { type: 'snap', ms: s.ms, grin: true });
+    this.feel('evil', 1);
+    if (this.layout) this._loom(); // (where it'll be when its grin's gone)
+    for (const contents of this.held.splice(0)) if (!contents.isDestroyed()) contents.send('jelle:board', { type: 'fx', fx: 'intro', ms: INTRO });
+    try {
+      s.onSnap();
+    } catch (err) {
+      console.error('Jell-E revenge: snap:', err);
+    }
   }
 
   /** It's over (`why`: see the constructor): the screens are theirs again. */
@@ -376,15 +405,32 @@ class Revenge {
       if (this.boardWin && contents === this.boardWin.webContents) {
         this.layout = arg;
         this._send();
-        // (Jell-E goes and looms beside it straight away: out of the way of the words in the middle as it all goes black)
-        this._loom();
+        // (Jell-E goes and looms beside it straight away: out of the way of the words in the middle as it all goes black.
+        // Caught you cheating: not till it has snapped, it's still grinning at you)
+        if (!this.snap || this.snap.done) this._loom();
       }
       // Its screen glitches to black (once).
       if (!this.introduced.has(contents.id)) {
         this.introduced.add(contents.id);
-        contents.send('jelle:board', { type: 'fx', fx: 'intro', ms: INTRO });
+        // (the board's page laughs in your face itself, its grin's jaw going with it: its laugh, ready to go)
+        const main = this.boardWin && contents === this.boardWin.webContents;
+        if (main) {
+          let laugh = null;
+          try {
+            laugh = this.laughAudio();
+          } catch (err) {
+            console.warn("Jell-E revenge: couldn't get its laugh:", err.message);
+          }
+          if (laugh) contents.send('jelle:board', { type: 'fx', fx: 'laugh-audio', ...laugh });
+        }
+        // (caught you cheating: it starts with its grin in your face, when it's time: snap. Its other screens wait for that)
+        const snapping = this.snap && !this.snap.done;
+        if (snapping && !main) this.held.push(contents);
+        else contents.send('jelle:board', { type: 'fx', fx: 'intro', ms: INTRO, snap: snapping ? this.snap.ms : 0, snapIn: snapping ? Math.max(this.snap.at - Date.now(), 0) : 0 });
       }
       this._raise();
+    } else if (what === 'scared') {
+      this._safely(() => this._snapped());
     } else if (what === 'move') {
       this._safely(() => this._yours(Number(arg)));
     }
@@ -561,7 +607,7 @@ class Revenge {
     return true;
   }
 
-  /** You beat it: one last scream in your face, the screen shatters, and it's over. */
+  /** You beat it: its grin in your face one last time, laughing, the screen shatters, and it's over. */
   _finale(line) {
     this.phase = 'finale';
     this._fx('win', { line });

@@ -265,11 +265,22 @@
 
   // -- games (desktop/games.js, desktop/revenge.js)
 
-  const game = { home: null, loom: null, scareTimer: 0, side: 1 }; // (its spot before it sat by a board; where it looms; when a jumpscare ends; which side of the board it sits)
+  const game = { home: null, loom: null, scareTimer: 0, side: 1, hidden: false }; // (its spot before it sat by a board; where it looms; when a jumpscare ends; which side of the board it sits; out of sight, a jumpscare)
   const LOOM_SCALE = 2.2;  // its revenge: how big it looms beside the board...
   const LOOM_PIXELS = 600; // ...drawn this many pixels across (stretched a bit: evil and up close, its face is hard on the GPU)
   const LOOM_FPS = 32;     // ...and this many frames a second (it creeps: plenty)
-  const SCARE_SCALE = 6.5; // ...and how big it is in your face, a jumpscare (drawn as big as a zoom: cfg.closeUp.pixels)
+  const SCARE_SCALE = 6.5; // ...and how big it is in your face as it snaps, caught you cheating (drawn as big as a zoom: cfg.closeUp.pixels)
+
+  /**
+   * Its revenge's jumpscares: the board's page has its grin in your face,
+   * filling the screen, laughing at you (desktop/game/grin.js). Meanwhile
+   * its body here is out of sight (it'd be over the grin: this window's on
+   * top) and isn't drawn at all, so the GPU's free for the grin.
+   */
+  function hideForScare(on) {
+    game.hidden = on;
+    canvas.style.visibility = on ? 'hidden' : '';
+  }
 
   /** Its spot beside a game's board (`r`: the board's window, CSS px): on its left, or its right if there's no room there. */
   function besideBoard(r) {
@@ -607,8 +618,9 @@
     // press Cheat: it looks away; it catches you at it: it stares and grins,
     // and then snaps, evil, in your face, screaming (js/sim/feel.js). Its
     // revenge (desktop/revenge.js): it looms big beside the demonic board,
-    // lunges at it with each move, and now and then it's suddenly in your
-    // face, huge, screaming (a jumpscare).
+    // lunges at it with each move, and now and then its grin is suddenly
+    // in your face, filling the screen, laughing at you (a jumpscare: the
+    // board's page draws that; it keeps out of sight here meanwhile).
     desktop.onGame(inPlace((event) => {
       if (event.type === 'sit') {
         if (!game.home) game.home = travel.home;
@@ -625,8 +637,23 @@
         creature.poke(0.12);
         speech.hush(); // (not a word: the app has hushed its voice too)
         sfx.hush();
+      } else if (event.type === 'snap' && event.grin) {
+        // all at once: evil. Its grin's in your face on the revenge's page,
+        // laughing (desktop/game/grin.js): it turns out of sight meanwhile,
+        // and is there, looming beside the board, as that goes
+        feel.snap();
+        feel.drips = false;
+        closeUp.set(false);
+        if (chatting) desktop.closeChat();
+        hideForScare(true);
+        clearTimeout(game.scareTimer);
+        game.scareTimer = setTimeout(() => {
+          if (game.loom) closeUp.pose(game.loom, true);
+          hideForScare(false);
+        }, event.ms);
       } else if (event.type === 'snap') {
         // all at once: evil, huge, in your face, screaming; and then it laughs
+        hideForScare(false);
         feel.snap();
         feel.drips = false; // (drawn that big, its drips would cost the GPU twice as much)
         closeUp.set(false);
@@ -642,19 +669,21 @@
         game.loom = loomBeside(event.board);
         feel.drips = false; // (drawn big, its drips would make its canvas tall, and cost the GPU twice as much)
         closeUp.set(false);
-        closeUp.pose(game.loom);
+        closeUp.pose(game.loom, game.hidden); // (out of sight, its grin in your face: there already when it's back)
       } else if (event.type === 'lunge') {
         if (feel.sinister || feel.evilT >= 0) feel.lunged();
         creature.poke(0.35);
       } else if (event.type === 'scare') {
-        // (in the middle of the screen, a little above, filling it)
-        closeUp.pose({ scale: SCARE_SCALE, x: 0, y: -0.04 }, true);
-        feel.scream(event.ms / 1000);
-        creature.poke(0.8);
+        // (its grin fills the screen on the board's page: it's out of sight till that's over)
+        hideForScare(true);
         clearTimeout(game.scareTimer);
-        game.scareTimer = setTimeout(() => closeUp.pose(game.loom, true), event.ms);
+        game.scareTimer = setTimeout(() => {
+          hideForScare(false);
+          if (feel.sinister || feel.evilT >= 0) feel.lunged(); // (back, right where it was: lurching at you)
+        }, event.ms);
       } else if (event.type === 'end') {
         clearTimeout(game.scareTimer);
+        hideForScare(false);
         feel.lookBack(false);
         game.loom = null;
         feel.drips = true;
@@ -879,6 +908,7 @@
   let lastTick = performance.now();
   let lively = true;
   function frameDue(now) {
+    if (game.hidden) return false; // (a jumpscare: out of sight, not drawn)
     // (looming over its revenge game, big and evil, it creeps along at LOOM_FPS: easier on the GPU; not in your face, a jumpscare)
     const fps = !lively ? cfg.pet.restFps : game.loom && !(feel.screamLeft > 0) ? LOOM_FPS : cfg.pet.maxFps;
     const interval = 1000 / fps;

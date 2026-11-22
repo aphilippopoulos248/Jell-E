@@ -54,7 +54,8 @@ const AWAY_BACK = [900, 1700];    // ms it keeps looking away for after your mov
 const SUSPECT = [0.3, 0.1];       // ...and the chance it squints at the board as it looks back, "hmm?" (and more each time you've cheated)
 const CATCH = [0.1, 0.22, 0.36, 0.5, 0.65, 0.8, 0.9]; // the chance it turns round right as you cheat, by how many times you've got away with it
 const CREEP_MS = 2400;            // ms it stares at you, caught, its grin spreading, before it snaps...
-const SNAP_MS = 950;              // ...and is in your face, screaming, before its revenge takes over
+const SNAP_MS = 1800;             // ...and its grin is in your face, filling the screen, laughing, before its revenge takes over (desktop/revenge.js: snap)
+const SNAP_LEAD = 1300;           // (its revenge's windows open this long before it snaps: they take a moment to come up, unseen)
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -104,11 +105,12 @@ class Games {
    * screen it's on (desktop/screens.js). `say(text, feeling)` has Jell-E
    * say something by itself (in its bubble, and out loud), feeling
    * { feeling, level } if given; `feel(feeling, level)` just shows a
-   * feeling; `laugh()` is its evil laugh; `hush()` stops it talking, now;
+   * feeling; `laugh()` is its evil laugh (`laughAudio()` its recording, for
+   * its revenge's jumpscares: desktop/voice.js); `hush()` stops it talking, now;
    * `note(text, key)` tells Claude something with the user's next message
    * (desktop/chat.js).
    */
-  constructor({ pet, prompt, tasks, screens, say, feel, laugh, hush = () => {}, note }) {
+  constructor({ pet, prompt, tasks, screens, say, feel, laugh, laughAudio = () => null, hush = () => {}, note }) {
     this.tool = GAME_TOOL; // (one of Jell-E's own tools: see desktop/main.js)
     this.pet = pet;
     this.prompt = prompt;
@@ -117,6 +119,7 @@ class Games {
     this.say = say;
     this.feel = feel;
     this.laugh = laugh;
+    this.laughAudio = laughAudio;
     this.hush = hush;
     this.note = note;
 
@@ -145,6 +148,7 @@ class Games {
     ipcMain.on('jelle:board-ready', (event, layout) => this._fromPage(event, 'ready', layout));
     ipcMain.on('jelle:board-move', (event, cell) => this._fromPage(event, 'move', cell));
     ipcMain.on('jelle:board-again', (event) => this._fromPage(event, 'again'));
+    ipcMain.on('jelle:board-scared', (event) => this._fromPage(event, 'scared'));
     ipcMain.on('jelle:board-close', (event) => this._fromPage(event, 'close'));
     ipcMain.on('jelle:board-cheat', (event) => this._fromPage(event, 'cheat'));
     ipcMain.on('jelle:board-swap', (event, cell) => this._fromPage(event, 'swap', cell));
@@ -227,8 +231,9 @@ class Games {
 
   /**
    * Its revenge: every screen taken over, until they beat it. It caught
-   * them cheating (`caught`: it has already turned, and screamed in their
-   * face), or it's the `jelle revenge` command (it turns evil first).
+   * them cheating (`caught`: it's grinning at them, and it starts with it
+   * snapping, its grin in their face: SNAP_MS), or it's the `jelle
+   * revenge` command (it turns evil first).
    * `game`: 'tictactoe', 'fourinarow' or 'crazyeights' (if not said: the
    * one whose board is up, or tic-tac-toe).
    */
@@ -236,19 +241,21 @@ class Games {
     if (this.locked) return result(true, 'Your revenge game is already on.');
     this.catching = null;
     if (!game) game = this.four.up ? 'fourinarow' : this.cards.up ? 'crazyeights' : 'tictactoe';
-    for (const other of [this.four, this.cards]) {
-      if (!other.up) continue;
-      // (its board goes the same way as tic-tac-toe's, below)
-      if (!caught) other.fx('corrupt');
-      const win = other.win;
-      setTimeout(() => win === other.win && other.close({ quiet: true }), caught ? 300 : 1500);
-    }
-    const board = this.win;
-    if (board) {
-      // The cute board goes bad first: it glitches, bleeds red and is gone (caught cheating, it has already).
-      if (!caught) sendTo(board, 'jelle:board', { type: 'fx', fx: 'corrupt' });
-      setTimeout(() => this._close({ quiet: true }), caught ? 300 : 1500);
-    }
+    // The cute boards go bad first: they glitch, bleed red and are gone (caught cheating: gone behind its grin, as it snaps).
+    const putAway = () => {
+      for (const other of [this.four, this.cards]) {
+        if (!other.up) continue;
+        if (!caught) other.fx('corrupt');
+        const win = other.win;
+        setTimeout(() => win === other.win && other.close({ quiet: true }), caught ? 300 : 1500);
+      }
+      const board = this.win;
+      if (board) {
+        if (!caught) sendTo(board, 'jelle:board', { type: 'fx', fx: 'corrupt' });
+        setTimeout(() => board === this.win && this._close({ quiet: true }), caught ? 300 : 1500);
+      }
+    };
+    if (!caught) putAway();
     if (this.game) this._lookBack(this.game, { quiet: true });
     this.game = null;
     this.revenge = new Revenge({
@@ -258,7 +265,9 @@ class Games {
       say: this.say,
       feel: this.feel,
       laugh: this.laugh,
-      wait: caught ? 150 : 3500, // (the command: its turning evil first)
+      laughAudio: this.laughAudio,
+      wait: caught ? 0 : 3500, // (the command: its turning evil first)
+      snap: caught ? { ms: SNAP_MS, lead: SNAP_LEAD, onSnap: putAway } : null,
       game,
       onEnd: (why, info) => this._revengeOver(why, info),
     });
@@ -391,8 +400,10 @@ class Games {
   /**
    * It turned round right as you did it, on `board` (a board's window), at
    * `cell`: caught, in the act. Everything stops; it stares at you, and its
-   * grin spreads, far too wide (CREEP_MS); then all at once it's evil, in
-   * your face, screaming (SNAP_MS), and its revenge (at `game`) takes over.
+   * grin spreads, far too wide (CREEP_MS); then its revenge (at `game`)
+   * takes over, and it starts with it snapping: all at once it's evil, its
+   * grin in your face, filling the screen, laughing (SNAP_MS: the revenge's
+   * page draws it, desktop/game/grin.js; Jell-E turns, out of sight, then).
    */
   _catch(board, cell, game) {
     this.hush(); // (not a word)
@@ -402,11 +413,6 @@ class Games {
     sendTo(board, 'jelle:board', { type: 'fx', fx: 'caught', cell, ms: CREEP_MS });
     sendTo(this.pet, 'jelle:game', { type: 'caught', ms: CREEP_MS });
     timers.push(setTimeout(() => {
-      this._raisePet();
-      sendTo(board, 'jelle:board', { type: 'fx', fx: 'snap', ms: SNAP_MS });
-      sendTo(this.pet, 'jelle:game', { type: 'snap', ms: SNAP_MS });
-    }, CREEP_MS));
-    timers.push(setTimeout(() => {
       try {
         this.startRevenge({ caught: true, game });
       } catch (err) {
@@ -414,7 +420,7 @@ class Games {
         this.catching = null;
         this.feel('evil', 0);
       }
-    }, CREEP_MS + SNAP_MS));
+    }, CREEP_MS - SNAP_LEAD));
   }
 
   /** Jell-E goes and sits by the board ('jelle:game' sit: its window, in the pet window's CSS px). */
