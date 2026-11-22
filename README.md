@@ -66,6 +66,7 @@ jelle forgive      # ...and forgive you, as when you say sorry
 
 jelle tictactoe    # play tic-tac-toe with Jell-E: it sets up a board and plays you
 jelle four         # play four in a row with Jell-E: drop discs, four in a line wins
+jelle cards        # play crazy eights with Jell-E: match the suit or the number, 8s are wild
 
 jelle sub          # think with your Claude subscription (through Claude Code)
 jelle api          # think with the API key (ANTHROPIC_API_KEY in .env)
@@ -110,7 +111,7 @@ terminal, which is handy for seeing its logs while working on it.)
   it, until you say sorry, and gets excited, scared or grossed out. And it
   has a secret one (see [Feelings](#feelings)).
 - It **plays games** with you: ask it to play and it sets up a board beside
-  it, tic-tac-toe or four in a row. There's a Cheat button... but if it
+  it, tic-tac-toe, four in a row or crazy eights (a card game). There's a Cheat button... but if it
   catches you cheating, it takes its revenge (see [Games](#games)).
 - **More than one monitor**: Jell-E travels between them. It glides to the
   edge your monitors share, slips off it and comes in from the matching edge
@@ -428,10 +429,11 @@ time, and the next tag (a sorry, say) changes it.
 ### Games
 
 Ask Jell-E if it wants to play ("want to play a game?", "let's play
-tic-tac-toe", "let's play four in a row") and it sets up a game: a little
-board pops up in a window of its own, and Jell-E goes and sits beside it.
-There are two games, tic-tac-toe and four in a row (if you don't say which,
-it asks). One board is up at a time: asking for the other game swaps it.
+tic-tac-toe", "let's play four in a row", "let's play cards") and it sets
+up a game: a little board pops up in a window of its own, and Jell-E goes
+and sits beside it. There are three games, tic-tac-toe, four in a row and
+crazy eights (if you don't say which, it asks). One board is up at a time:
+asking for another game swaps it.
 
 - **Tic-tac-toe:** you're X, it's O. Click a square to play.
 - **Four in a row:** a standing board of 7 columns, 6 high. You're pink,
@@ -443,6 +445,21 @@ it asks). One board is up at a time: asking for the other game swaps it.
   slips now and then: if you think ahead you'll win about half the time.
   It says so when it blocks you, or when it has you trapped. For the next
   game the discs tumble out of the bottom of the board.
+- **Crazy eights:** the card game. You each get 7 cards: its hand is face
+  down along the top, yours face up along the bottom, the deck and the pile
+  in the middle. The jacks, queens and kings are little jelly royals, blue
+  like Jell-E: the king has a crown and a fluffy beard, the queen a tiara and
+  long hair, the jack a jester's hat with bells. Play a card that matches the top of the pile, by suit or by
+  number (the ones that fit lift up when you point at them), or an 8, any
+  time: 8s are wild, and you pick the suit that comes next. Nothing fits (or
+  you'd rather not)? Click the deck to draw: play it if it fits, or draw
+  again. First to get rid of all their cards wins. For its move a bit of
+  Jell-E hops onto the deck to draw, or onto the pile to put its card down;
+  it says the suit when it plays an 8, and "Last card!". It plays carefully
+  but slips now and then: you win about half the time (crazy eights is a lot
+  of luck). When the deck runs out the pile is shuffled into a new one; if
+  nobody can play or draw, fewest cards wins. *Deal again* sweeps the cards
+  away and deals.
 - You take turns going first (you go first in the first game).
 - It makes its own moves: it thinks for a moment, then a bit of it hops onto
   the square and its O pops up there (a bud, like when it presses a button).
@@ -454,7 +471,7 @@ it asks). One board is up at a time: asking for the other game swaps it.
 - *Play again* on the board starts the next game; the board keeps the score
   while it's up. The `×` puts it away (or ask Jell-E to). Drag it around by
   its top, and Jell-E follows it.
-- `jelle tictactoe` and `jelle four` set up a game without Claude.
+- `jelle tictactoe`, `jelle four` and `jelle cards` set up a game without Claude.
 
 **Cheating.** On your turn, press *Cheat* on the board and Jell-E looks
 away for five seconds: it turns its head right round, looking up at
@@ -462,9 +479,10 @@ something, whistling a little tune (sometimes it says what it's looking at).
 Its O's start to fidget: click one and your X goes over it. (In four in a
 row its discs fidget: the one you point at blushes pink, and clicking it
 flips it over to yours. Clicking anywhere else in a column still just drops
-a disc.) That's your move; it looks back a moment later and plays on. Once a
-turn. Both games work the same way from here on, and the odds below count
-your cheats across both.
+a disc. At crazy eights its cards turn face up, so you can have a peek, and
+clicking one of yours slips it into its hand.) That's your move; it looks
+back a moment later and plays on. Once a turn. All the games work the same
+way from here on, and the odds below count your cheats across all of them.
 
 - Mostly it doesn't notice. Now and then it squints at the board as it
   looks back: "Hmm...? Wait... was that there before?". Win with a cheat and
@@ -529,11 +547,27 @@ thud, open and watch your cursor. Rounds are longer, so you get more time
 for a move (15 seconds, less each round) and it gives up sooner: after six
 rounds. A careful player usually gets out in two to four rounds.
 
+**Its revenge at crazy eights** is played with its own deck: old cards,
+bone-coloured and grimy, burnt dark at the edges, the hearts and diamonds in
+dried blood that drips, the clubs and spades in black. Its jacks, queens and
+kings are the very same faces as the cute deck's, twisted: the heads lean
+and the jaws sag, the skin's dead grey, the eyes are black sockets with a
+pinprick of white (one bigger than the other), the little smile is stretched
+into a grin of crooked yellow teeth, the cheeks are bruised, a tear of blood
+runs down, the crowns are bent and tarnished; its 8s are an eye, and the back of every card is an eye too, in a wet socket:
+they open as they're dealt and watch your cursor. Its hand is a row of eyes.
+And the deck is rigged ("My deck. My rules."): in round 1 you're dealt 10
+cards to its 5, and it gets two 8s; less so each round, a fair deal by round
+6. It sees your hand, too. You have 12 seconds a turn (drawing doesn't stop
+the clock; run out and it plays for you, or draws you a card), and it lets
+you go after six rounds. A careful player gets out about half the time by
+round 3.
+
 It only happens when it catches you cheating: insulting it or beating it
 just upsets it (or makes it a good sport about it). `jelle revenge` (not in
 `jelle help`) starts its revenge straight away, to try it out, at the game
 whose board is up (tic-tac-toe if none is); `jelle revenge four` at four in
-a row.
+a row, `jelle revenge cards` at crazy eights.
 
 How it works: the Game tool (`desktop/games.js`) opens the board's window
 (`desktop/game/`: `game.html` with `board.js`, which draws all three of its
@@ -547,7 +581,13 @@ moves `desktop/fourinarow.js` (alpha-beta search a few moves ahead, scoring
 the lines each side is building, with slips), and its board's page
 `desktop/game/four.html` (`four.js`, `four.css`); its revenge is
 `RULES.fourinarow` in `desktop/revenge.js` and the `game=four` look of
-`board.js`. When a game ends it leaves Claude a note for your next
+`board.js`. Crazy eights is `desktop/cards.js` (its window, Jell-E's moves,
+cheating at it; how well it plays: `NICE`), its rules and moves
+`desktop/crazyeights.js`, and its page `desktop/game/cards.html`
+(`cards.js`; the cards and the table, both looks, are `cards-art.js` and
+`cards.css`); its revenge is `RULES.crazyeights` and `RIG` in
+`desktop/revenge.js` and the `game=cards` look of `board.js` (the evil
+table from `cards-art.js`). When a game ends it leaves Claude a note for your next
 message (`Chat#note` in `desktop/chat.js`), so Claude knows you've just
 beaten it. Cheating is `desktop/games.js` too (how long it looks away:
 `AWAY_MS`; the odds of being caught: `CATCH`; how long it grins before it
@@ -979,10 +1019,12 @@ Jell-E/
 │   ├── games.js            the Game tool: tic-tac-toe in a window of its own, Jell-E's moves, cheating and getting caught, its notes for Claude (`jelle tictactoe`)
 │   ├── tictactoe.js        tic-tac-toe's rules, and how Jell-E picks its moves (minimax, with slips)
 │   ├── four.js             four in a row in a window of its own: Jell-E's moves, cheating at it (`jelle four`)
+│   ├── cards.js            crazy eights in a window of its own: Jell-E's moves, cheating at it (`jelle cards`)
+│   ├── crazyeights.js      crazy eights' rules, and how Jell-E picks its cards (with slips; rigged in its revenge)
 │   ├── fourinarow.js       four in a row's rules, and how Jell-E picks its moves (alpha-beta search, with slips)
-│   ├── revenge.js          its revenge (at either game): every screen taken over until you beat it, the clock, the jumpscares, the ways out
+│   ├── revenge.js          its revenge (at any of the games): every screen taken over until you beat it, the clock, the jumpscares, the ways out
 │   ├── game-preload.js     bridge between a game's window and the app (window.jelleGame)
-│   ├── game/               a game's window: game.html, board.js (the board, cute or demonic, and the dark of the other screens), game.css, horror.js (its sounds); four.html, four.js, four.css (four in a row's board)
+│   ├── game/               a game's window: game.html, board.js (the board, cute or demonic, and the dark of the other screens), game.css, horror.js (its sounds); four.html, four.js, four.css (four in a row's board); cards.html, cards.js, cards-art.js, cards.css (crazy eights' table and cards, cute and evil)
 │   ├── go.js               the Go tool: following the cursor, staying, going somewhere
 │   ├── screens.js          which monitor Jell-E is on (its window covers it, taskbar and all), and travelling between them
 │   ├── tasks.js            sends a bud to an app's desktop icon or taskbar button, or a button, before Jell-E uses it

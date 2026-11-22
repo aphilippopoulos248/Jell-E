@@ -1,9 +1,11 @@
 /*
- * Jell-E's revenge (main process): it caught you cheating at tic-tac-toe
- * or four in a row, so it turned evil (desktop/games.js), and now it takes
- * over your computer. Every screen goes black. On the one it's on, a demonic
- * board of the same game fills the screen (desktop/game/game.html,
- * `mode=evil`, `game=four` for four in a row): claw marks for lines, your
+ * Jell-E's revenge (main process): it caught you cheating at tic-tac-toe,
+ * four in a row or crazy eights, so it turned evil (desktop/games.js), and
+ * now it takes over your computer. Every screen goes black. On the one it's
+ * on, a demonic board of the same game fills the screen
+ * (desktop/game/game.html, `mode=evil`, `game=four` for four in a row,
+ * `game=cards` for crazy eights: its own deck, rotten, the backs of its
+ * cards all eyes, and rigged: RULES.crazyeights): claw marks for lines, your
  * moves scratched in, its eyes that open (or drop into the columns) and
  * watch your cursor, a sigil turning slowly behind it all, creepy music made on the
  * spot (desktop/game/horror.js). The others are just dark (`mode=curtain`).
@@ -35,6 +37,7 @@ const { app, BrowserWindow, globalShortcut, screen } = require('electron');
 const path = require('path');
 const T = require('./tictactoe');
 const F = require('./fourinarow');
+const C = require('./crazyeights');
 const { sendTo } = require('./util');
 
 const PANIC_KEY = 'Ctrl+Alt+Shift+J';
@@ -62,13 +65,16 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 /**
- * The games it can take its revenge with. A move is a square (tic-tac-toe)
- * or a column (four in a row): `moves` the ones you can make, `play` makes
- * one (and says which cell it took), `wins(board, mark)` the moves that
- * would win for `mark` right now, `choose` its move. How hard it plays,
- * round by round: `slip`, the chance it slips on a move; `turnTime`, ms you
- * have for a move; and after `maxRounds` it lets you go. `query` goes to the
- * board's page (which board to draw).
+ * The games it can take its revenge with. A move is a square (tic-tac-toe),
+ * a column (four in a row) or a card (crazy eights: desktop/crazyeights.js):
+ * `fresh(round)` a new board, `moves` the ones you can make, `play` makes
+ * one (and says which cell it took, or the card), `wins(board, mark)` the
+ * moves that would win for `mark` right now, `choose` its move. How hard it
+ * plays, round by round: `slip`, the chance it slips on a move; `turnTime`,
+ * ms you have for a move; and after `maxRounds` it lets you go. `query` goes
+ * to the board's page (which board to draw). Crazy eights has more: `again`
+ * (a card drawn: the same player goes on), `view` (what the page is shown:
+ * not its hand) and `says` (something it says as a round starts).
  */
 const RULES = {
   tictactoe: {
@@ -101,7 +107,58 @@ const RULES = {
     turnTime: [15000, 14000, 13000, 12000, 11000, 10000],
     maxRounds: 6,
   },
+  crazyeights: {
+    name: 'crazy eights',
+    query: { game: 'cards' },
+    // Its deck, its rules: you're dealt more cards than it is, and it gets the
+    // 8s; less so round by round (RIG). It sees your hand, too (`peek`).
+    // (Simulated against a careful player: about 1 in 5 get out in round 1,
+    // half by round 3, 9 in 10 by round 6; RIG and slip below.)
+    fresh: (round = 1) => C.fresh(rigged(round)),
+    moves: (b) => C.moves(b, 'X'),
+    play: (b, move, mark) => {
+      const did = C.play(b, move, mark);
+      return did && did.card !== undefined ? did.card : -1;
+    },
+    again: C.again,
+    outcome: C.outcome,
+    wins: (b, mark) => C.winning(b, mark),
+    choose: (b, slip) => C.choose(b, 'O', { slip, peek: true }),
+    view: (b) => ({
+      you: b.hands.X, me: b.hands.O.length, top: C.top(b), suit: b.suit, deck: b.deck.length,
+      playable: b.hands.X.filter((card) => C.fits(b, card)), canDraw: C.canDraw(b),
+    }),
+    says: ['My deck. My rules.', 'Count your cards.', null, 'Still here?', null, 'Last chance.'],
+    slip: [0, 0, 0.05, 0.1, 0.15, 0.25],
+    turnTime: [12000, 11000, 10000, 9500, 9000, 8500],
+    maxRounds: 6,
+  },
 };
+
+// Crazy eights, its revenge: how many cards you each get, and how many of the 8s it does, round by round.
+const RIG = [
+  { X: 10, O: 5, eights: 2 },
+  { X: 9, O: 5, eights: 2 },
+  { X: 9, O: 6, eights: 1 },
+  { X: 8, O: 6, eights: 1 },
+  { X: 8, O: 7, eights: 0 },
+  { X: 7, O: 7, eights: 0 },
+];
+function rigged(round) {
+  const r = RIG[Math.min(Math.max(round, 1) - 1, RIG.length - 1)];
+  return {
+    hand: { X: r.X, O: r.O },
+    // (its 8s go where its hand is dealt from: just under yours, at the top of the deck)
+    deal: (deck) => {
+      for (let k = 0; k < r.eights; k++) {
+        const at = deck.findIndex((c, i) => C.isEight(c) && i < deck.length - r.X - r.O);
+        if (at < 0) break;
+        const [eight] = deck.splice(at, 1);
+        deck.splice(deck.length - r.X, 0, eight);
+      }
+    },
+  };
+}
 
 /** What it says, in its evil voice (without Claude). Short and slow: it's a horror villain. */
 const SAYS = {
@@ -305,7 +362,7 @@ class Revenge {
   _send() {
     const timer = this.turn === 'X' && this.deadline ? { deadline: this.deadline, total: this.turnTotal } : null;
     const state = {
-      mode: 'evil', board: this.board, turn: this.turn, last: this.last, score: this.score, round: this.round,
+      mode: 'evil', board: this.rules.view ? this.rules.view(this.board) : this.board, turn: this.turn, last: this.last, score: this.score, round: this.round,
       timer, threat: this.rules.wins(this.board, 'O').length > 0, phase: this.phase,
     };
     for (const { win } of this.windows) sendTo(win, 'jelle:board', { type: 'state', state });
@@ -347,11 +404,13 @@ class Revenge {
       this.fakeAt = Date.now() + rand(...FAKE_EVERY);
     }
     this.round++;
-    this.board = this.rules.fresh();
+    this.board = this.rules.fresh(this.round);
     this.last = -1;
     this.turn = null;
     this._fx('round', { round: this.round });
     this._send();
+    const says = this.rules.says && this.rules.says[this.round - 1];
+    if (says) this._later(900, () => this.say(says, { feeling: 'evil', level: 1 }));
     this._later(1500, () => this._yourTurn());
   }
 
@@ -374,12 +433,25 @@ class Revenge {
     clearTimeout(this.turnTimer);
     this.turnTimer = setTimeout(() => this._safely(() => this._tooSlow()), total);
     this._send();
+    this._stuck();
+  }
+
+  /** Crazy eights: nothing fits and there's nothing to draw: you pass, by yourself, after a moment. */
+  _stuck() {
+    const moves = this.rules.moves(this.board);
+    if (moves.length !== 1 || moves[0] !== C.PASS || !this.rules.again) return;
+    this._later(1100, () => {
+      if (this.turn !== 'X' || this.scaring || this.phase !== 'play') return;
+      if (this.rules.moves(this.board)[0] !== C.PASS) return;
+      this._place(C.PASS, 'X');
+      this._afterYours(C.PASS);
+    });
   }
 
   _yours(move) {
     if (this.phase !== 'play' || this.turn !== 'X' || this.scaring || !this.rules.moves(this.board).includes(move)) return;
     this._place(move, 'X');
-    this._afterYours();
+    this._afterYours(move);
   }
 
   /** Your time's up: it plays your move for you, wherever it likes. */
@@ -401,17 +473,27 @@ class Revenge {
       return;
     }
     this.say(pick(SAYS.slow), { feeling: 'evil', level: 1 });
-    this._place(pick(others), 'X');
-    this._afterYours();
+    const move = pick(others);
+    this._place(move, 'X');
+    this._afterYours(move);
   }
 
   _place(move, mark) {
     const cell = this.rules.play(this.board, move, mark);
     this.last = cell;
-    this._fx('place', { cell, mark });
+    this._fx('place', { cell, mark, move });
   }
 
-  _afterYours() {
+  _afterYours(move) {
+    if (this.rules.again && this.rules.again(move)) {
+      // (crazy eights: you drew a card, and it's still your turn; if it was your time running out, a fresh clock)
+      if (!this.deadline || Date.now() >= this.deadline - 50) this._yourTurn();
+      else {
+        this._send();
+        this._stuck();
+      }
+      return;
+    }
     clearTimeout(this.turnTimer);
     this.deadline = 0;
     if (this._roundOver()) return;
@@ -432,6 +514,12 @@ class Revenge {
     const theirs = this.rules.wins(this.board, 'X');
     const move = this.rules.choose(this.board, slip);
     this._place(move, 'O');
+    if (this.rules.again && this.rules.again(move)) {
+      // (crazy eights: it drew a card; it goes on)
+      this._send();
+      this._later(rand(420, 640), () => this._mine());
+      return;
+    }
     sendTo(this.pet, 'jelle:game', { type: 'lunge' });
     if (this._roundOver()) return;
     if (theirs.includes(move)) this._taunt('block');

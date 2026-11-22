@@ -55,9 +55,10 @@
  * (desktop/feel.js), and Jell-E acts it out (js/sim/feel.js on the page).
  *
  * Games: asked to play, Jell-E sets up a board in a window of its own
- * (tic-tac-toe, or four in a row: desktop/four.js) and plays you, sitting
- * beside it. Tic-tac-toe's board has a Cheat button:
- * it looks away, and you can put your X over one of its O's. But if it
+ * (tic-tac-toe; four in a row: desktop/four.js; crazy eights, the card game:
+ * desktop/cards.js) and plays you, sitting beside it. Each has a Cheat
+ * button: it looks away, and you can put your X over one of its O's (turn
+ * its disc into yours, slip it one of your cards). But if it
  * catches you at it, it turns evil and takes its revenge: every screen goes
  * black, and you're stuck in front of a demonic board until you beat it
  * (desktop/games.js, desktop/revenge.js; desktop/game/ is the board's page).
@@ -83,8 +84,9 @@
  * `--jelle=zoom-out` (ZOOM below; zooming out doesn't start it), and
  * `--jelle=feel` with `--jelle-song=celebrate 3` and the like (FEEL below:
  * how it reacts to your news, shown without Claude). `--jelle=game` sets up a
- * game of tic-tac-toe and `--jelle=four` one of four in a row (GAMES below),
- * and `--jelle=revenge` (a secret) goes straight to its revenge.
+ * game of tic-tac-toe, `--jelle=four` one of four in a row and
+ * `--jelle=cards` one of crazy eights (GAMES below), and `--jelle=revenge`
+ * (a secret) goes straight to its revenge.
  */
 'use strict';
 
@@ -213,8 +215,10 @@ const feeling = command === 'feel' ? parseFeeling(song) : null;
 const GAMES = {
   game: 'Jell-E has set up a game of tic-tac-toe. You go first!',
   four: 'Jell-E has set up a game of four in a row. You go first!',
+  cards: 'Jell-E has dealt a game of crazy eights. You go first!',
   revenge: 'Jell-E wants a rematch...',
   'revenge-four': 'Jell-E wants a rematch...',
+  'revenge-cards': 'Jell-E wants a rematch...',
 };
 const gaming = GAMES[command] ? command : null;
 const feels = (f) => (f.feeling === 'evil' && f.level === 0 ? 'Jell-E is itself again.' : FEEL[f.feeling]);
@@ -320,7 +324,7 @@ function start() {
   });
   // Music: playing songs and listening to what's playing, dancing along.
   music = new Music(win, helper, { changed: () => updateTrayMenu() });
-  // Games: tic-tac-toe in a window of its own, and its revenge. It says
+  // Games: tic-tac-toe, four in a row and crazy eights in a window of their own, and its revenge. It says
   // things by itself as it plays (blurt, below).
   games = new Games({
     pet: win,
@@ -643,8 +647,10 @@ function playGame(asked) {
   if (!games) return;
   if (asked === 'game') games.start();
   else if (asked === 'four') games.startFour();
+  else if (asked === 'cards') games.startCards();
   else if (asked === 'revenge') games.startRevenge();
   else if (asked === 'revenge-four') games.startRevenge({ game: 'fourinarow' });
+  else if (asked === 'revenge-cards') games.startRevenge({ game: 'crazyeights' });
 }
 
 // ---- tray icon -------------------------------------------------------------

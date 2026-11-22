@@ -17,7 +17,10 @@
  * open in the board and never stop watching your cursor. (With &game=four,
  * its revenge at four in a row, desktop/four.js: seven columns clawed into
  * the dark, pits in them, and your scratches and its eyes drop down the
- * columns; you click a column.) A heartbeat and a
+ * columns; you click a column. With &game=cards, its revenge at crazy
+ * eights, desktop/cards.js: no board but a table, its own deck of rotten
+ * cards with an eye on the back of each (cards-art.js: Table), clawed lines
+ * between your hand, the pile and its.) A heartbeat and a
  * line of blood under the board count down your move. Now and then a word
  * flickers where the round is, too quick to be sure of. The app says what
  * happens ('fx': place, round, lose, draw, win, slow, hush, scare, unscare,
@@ -33,6 +36,7 @@
   const query = new URLSearchParams(location.search);
   const mode = query.get('mode') || 'nice';
   const FOUR = query.get('game') === 'four'; // (its revenge at four in a row: a 7 x 6 board)
+  const CARDS = query.get('game') === 'cards'; // (its revenge at crazy eights: a table of cards, as wide as four in a row's board)
   const app = document.getElementById('app');
   const sound = new window.Horror();
   const SVG = 'http://www.w3.org/2000/svg';
@@ -503,10 +507,10 @@
 
   function evil() {
     document.documentElement.classList.add('is-evil');
-    const COLS = FOUR ? 7 : 3;
-    const ROWS = FOUR ? 6 : 3;
+    const COLS = FOUR || CARDS ? 7 : 3;
+    const ROWS = FOUR || CARDS ? 6 : 3;
     const VIEW = `0 0 ${COLS * 100} ${ROWS * 100}`;
-    const root = el('div', { class: FOUR ? 'evil evil--four' : 'evil' });
+    const root = el('div', { class: CARDS ? 'evil evil--four evil--cards' : FOUR ? 'evil evil--four' : 'evil' });
     const dark = el('div', { class: 'evil__dark' });
     const vignette = el('div', { class: 'evil__vignette' });
     const heat = el('div', { class: 'evil__heat' });       // (a red glow round the board, stronger as it gets tense)
@@ -519,12 +523,16 @@
     const slash = el('svg:svg', { class: 'evil__slash', viewBox: VIEW });
     const cells = [];
     board.append(grooves);
-    for (let i = 0; i < COLS * ROWS; i++) {
+    for (let i = 0; i < (CARDS ? 0 : COLS * ROWS); i++) {
       // (four in a row: a click anywhere in a column is a move there)
       const cell = el('div', { class: 'evil__cell', onclick: () => game && game.move(FOUR ? i % COLS : i) });
       cells.push(cell);
       board.append(cell);
     }
+    // (crazy eights: the cards, on the table, under its slash)
+    const tableBox = CARDS ? el('div', { class: 'evil__table' }) : null;
+    if (tableBox) board.append(tableBox);
+    const table = CARDS ? new window.JellECards.Table({ look: 'evil', root: tableBox, sound, play: (move) => game && game.move(move), slam: () => jolt(6) }) : null;
     board.append(slash);
     if (FOUR) {
       // the column you point at, on your turn: a dark red glow down it
@@ -548,13 +556,16 @@
     app.append(root);
     const fx = film(canvas);
     const bulb = flicker();
-    requestAnimationFrame(() => requestAnimationFrame(() => report(cells, board)));
-    window.addEventListener('resize', () => report(cells, board));
+    const spots = () => (table ? table.spots() : cells);
+    requestAnimationFrame(() => requestAnimationFrame(() => report(spots(), board)));
+    window.addEventListener('resize', () => report(spots(), board));
 
     // the board's lines, clawed into the dark (during the intro: drawGrooves)
     function drawGrooves(gap = 420) {
-      // (four in a row: down each side of every column, and along the bottom)
-      const ends = FOUR
+      // (four in a row: down each side of every column, and along the bottom; crazy eights: across, between the hands and the pile)
+      const ends = CARDS
+        ? [[10, 189, 690, 189], [10, 411, 690, 411]]
+        : FOUR
         ? [...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => [Math.min(Math.max(k * 100, 6), 694), 6, Math.min(Math.max(k * 100, 6), 694), 594]), [6, 596, 694, 596]]
         : [[100, 8, 100, 292], [200, 8, 200, 292], [8, 100, 292, 100], [8, 200, 292, 200]];
       if (FOUR) gap *= 0.55;
@@ -596,6 +607,7 @@
       }
       eyes = [];
       shown = Array(COLS * ROWS).fill(null);
+      if (table) table.clear();
       slash.replaceChildren();
       board.classList.remove('is-lost', 'is-won');
     }
@@ -649,7 +661,7 @@
     }
 
     function strike(line, kind) {
-      const [x1, y1, x2, y2] = lineEnds(line, 46, COLS);
+      const [x1, y1, x2, y2] = line ? lineEnds(line, 46, COLS) : [60, 130, 640, 470]; // (crazy eights: across the table)
       if (kind === 'lose') {
         const s = swipe(x1, y1, x2, y2, { claws: 4, gap: 7, w: 7, cls: 'slash', ms: 260, rough: 1.4 });
         slash.append(el('svg:defs', {}, [s.mask]), s.g);
@@ -721,7 +733,9 @@
       if (message.type === 'state') {
         state = message.state;
         state.at = performance.now();
-        for (let i = 0; i < state.board.length; i++) if (state.board[i] && !shown[i]) place(i, state.board[i]);
+        if (table) {
+          if (state.round) table.update(state.board, { yours: state.turn === 'X' && state.phase === 'play' }); // (not in the intro: the cards are dealt as round 1 starts)
+        } else for (let i = 0; i < state.board.length; i++) if (state.board[i] && !shown[i]) place(i, state.board[i]);
         roundEl.textContent = state.round ? `ROUND ${state.round}` : '';
         scoreEl.innerHTML = '';
         scoreEl.append(el('span', { text: 'YOU' }), el('b', { text: String(state.score.you) }), el('i', { text: '†' }),
@@ -737,7 +751,9 @@
         sound.thud(0.8);
         fx.bars = 3;
         root.classList.add('is-hud');
-      } else if (f === 'place') place(message.cell, message.mark);
+      } else if (f === 'place') {
+        if (!table) place(message.cell, message.mark); // (crazy eights: the table works out what moved from the state that follows)
+      }
       else if (f === 'lose') {
         strike(message.line, 'lose');
         sound.boom();
@@ -850,6 +866,7 @@
         e.pupil.setAttribute('cy', (50 + dy).toFixed(2));
         e.pupil.setAttribute('r', (scaring ? 2.2 : 5.2 - 2.4 * (1 - Math.min(d / 200, 1))).toFixed(2));
       }
+      if (table) table.frame(now, cursor, scaring); // (crazy eights: the eyes on its cards)
       // the clock: a line of blood under the board, draining
       let left = 1;
       if (state && state.timer && !scaring) {

@@ -30,8 +30,10 @@
  *
  * Four in a row (desktop/four.js) has the same Cheat button (you turn one
  * of its discs into yours), the same odds of getting caught (_spotted: the
- * count goes across both games) and the same catch (_catch), and its
- * revenge is a demonic four in a row.
+ * count goes across all the games) and the same catch (_catch), and its
+ * revenge is a demonic four in a row. So does crazy eights (desktop/cards.js:
+ * its cards turn face up, and you slip one of yours into its hand), and its
+ * revenge is crazy eights with a deck of its own, rigged.
  */
 'use strict';
 
@@ -39,6 +41,7 @@ const { BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const T = require('./tictactoe');
 const { FourInARow } = require('./four');
+const { CrazyEights } = require('./cards');
 const { Revenge } = require('./revenge');
 const { toolResult: result, sendTo, sleep } = require('./util');
 
@@ -70,12 +73,12 @@ const SAYS = {
 
 const GAME_TOOL = {
   name: 'Game',
-  description: `Play a game with them, in a window of its own that you set up on their screen. Two games: "tictactoe" (tic-tac-toe) and "fourinarow" (four in a row: drop discs into a standing board of 7 columns, four in a line wins). One board is up at a time: starting the other game swaps it.
+  description: `Play a game with them, in a window of its own that you set up on their screen. Three games: "tictactoe" (tic-tac-toe), "fourinarow" (four in a row: drop discs into a standing board of 7 columns, four in a line wins) and "crazyeights" (crazy eights, the card game: 7 cards each, match the suit or the rank of the top card of the pile, 8s are wild and name the next suit, draw when nothing fits, first to get rid of all their cards wins). One game is up at a time: starting another swaps it.
 
-"start": when they want to play (or play again). The board pops up beside you and you go and sit next to it. In tic-tac-toe they're X and you're O; in four in a row they're pink and you're blue. You take turns going first (they go first in the first game). You make your own moves by yourself: a bit of you hops onto the square (or the top of the column). Don't call anything for your moves, and never use your computer tools on the board. When a game ends you react by yourself, and how it went comes in a note with their next message.
+"start": when they want to play (or play again). The board pops up beside you and you go and sit next to it. In tic-tac-toe they're X and you're O; in four in a row they're pink and you're blue; at crazy eights your hand is face down at the top, theirs at the bottom. You take turns going first (they go first in the first game). You make your own moves by yourself: a bit of you hops onto the square (or the top of the column). Don't call anything for your moves, and never use your computer tools on the board. When a game ends you react by yourself, and how it went comes in a note with their next message.
 "close": put the board away, when they want to stop playing.
 
-A secret: both boards have a Cheat button. When they press it you look away for a few seconds, all by yourself, and they can sneak their X over one of your O's (in four in a row: turn one of your discs into theirs). Now and then you turn round right as they do it, and catch them: then you turn evil and take your revenge, all by yourself too (a note tells you while it's on). Don't give the catch away: if they ask, the button is just a cheeky little cheat. Being insulted or beaten doesn't turn you evil: that's [upset] or [comfort] as usual.`,
+A secret: every game has a Cheat button. When they press it you look away for a few seconds, all by yourself, and they can sneak their X over one of your O's (in four in a row: turn one of your discs into theirs; at crazy eights: peek at your cards and slip one of theirs into your hand). Now and then you turn round right as they do it, and catch them: then you turn evil and take your revenge, all by yourself too (a note tells you while it's on). Don't give the catch away: if they ask, the button is just a cheeky little cheat. Being insulted or beaten doesn't turn you evil: that's [upset] or [comfort] as usual.`,
   input_schema: {
     type: 'object',
     properties: {
@@ -86,7 +89,7 @@ A secret: both boards have a Cheat button. When they press it you look away for 
       },
       game: {
         type: 'string',
-        enum: ['tictactoe', 'fourinarow'],
+        enum: ['tictactoe', 'fourinarow', 'crazyeights'],
         description: 'Which game, for "start" (if left out: the one whose board is up, or tic-tac-toe).',
       },
     },
@@ -126,20 +129,18 @@ class Games {
     this.forceCatch = false; // (the next cheat is caught, whatever the chance: for trying it out)
     this.catching = null; // it has caught you cheating: { timers }, until its revenge takes over
     this.revenge = null; // its revenge, while it's on (desktop/revenge.js)
-    // four in a row (desktop/four.js): cheating at it goes through here too (_spotted, _catch)
-    this.four = new FourInARow({
-      pet, tasks, screens, say, note, hush,
-      raise: () => this._raisePet(),
-      cheating: {
-        awayMs: AWAY_MS,
-        awayBack: AWAY_BACK,
-        suspect: SUSPECT,
-        cheats: () => this.cheats,
-        caught: () => this.caught,
-        spotted: () => this._spotted(),
-        catch: (cell) => this._catch(this.four.win, cell, 'fourinarow'),
-      },
+    // four in a row (desktop/four.js) and crazy eights (desktop/cards.js): cheating at them goes through here too (_spotted, _catch)
+    const cheating = (game, win) => ({
+      awayMs: AWAY_MS,
+      awayBack: AWAY_BACK,
+      suspect: SUSPECT,
+      cheats: () => this.cheats,
+      caught: () => this.caught,
+      spotted: () => this._spotted(),
+      catch: (cell) => this._catch(win(), cell, game),
     });
+    this.four = new FourInARow({ pet, tasks, screens, say, note, hush, raise: () => this._raisePet(), cheating: cheating('fourinarow', () => this.four.win) });
+    this.cards = new CrazyEights({ pet, tasks, screens, say, note, hush, raise: () => this._raisePet(), cheating: cheating('crazyeights', () => this.cards.win) });
 
     ipcMain.on('jelle:board-ready', (event, layout) => this._fromPage(event, 'ready', layout));
     ipcMain.on('jelle:board-move', (event, cell) => this._fromPage(event, 'move', cell));
@@ -163,8 +164,12 @@ class Games {
   async run(input) {
     const action = input && input.action;
     const which = input && input.game;
-    if (which && which !== 'tictactoe' && which !== 'fourinarow') return result(false, 'The games are "tictactoe" and "fourinarow".');
-    if (action === 'start') return which === 'fourinarow' || (!which && this.four.up) ? this.startFour() : this.start();
+    if (which && !['tictactoe', 'fourinarow', 'crazyeights'].includes(which)) return result(false, 'The games are "tictactoe", "fourinarow" and "crazyeights".');
+    if (action === 'start') {
+      if (which === 'fourinarow' || (!which && this.four.up)) return this.startFour();
+      if (which === 'crazyeights' || (!which && this.cards.up)) return this.startCards();
+      return this.start();
+    }
     if (action === 'close') return this.close();
     return result(false, '"action" should be "start" or "close".');
   }
@@ -173,6 +178,7 @@ class Games {
   start() {
     if (this.locked || this.caught) return result(false, "You're in the middle of your revenge game: it isn't over until they beat you.");
     if (this.four.up) this.four.close({ quiet: true }); // (one board at a time: Jell-E goes straight over to this one)
+    if (this.cards.up) this.cards.close({ quiet: true });
     const first = this.nextFirst;
     if (this.game) this._lookBack(this.game, { quiet: true }); // (it was looking away: not any more)
     this.game = { board: Array(9).fill(null), turn: first, over: null, first, last: -1, busy: false, away: null, cheated: false };
@@ -191,7 +197,16 @@ class Games {
   startFour() {
     if (this.locked || this.caught) return result(false, "You're in the middle of your revenge game: it isn't over until they beat you.");
     if (this.win) this._close({ quiet: true }); // (one board at a time: Jell-E goes straight over to this one)
+    if (this.cards.up) this.cards.close({ quiet: true });
     return this.four.start();
+  }
+
+  /** A new game of crazy eights (desktop/cards.js): its table pops up instead of the board that's up, or the next game is dealt on it. */
+  startCards() {
+    if (this.locked || this.caught) return result(false, "You're in the middle of your revenge game: it isn't over until they beat you.");
+    if (this.win) this._close({ quiet: true });
+    if (this.four.up) this.four.close({ quiet: true });
+    return this.cards.start();
   }
 
   /** Puts the board away (whichever is up). */
@@ -200,6 +215,10 @@ class Games {
     if (this.four.up) {
       this.four.close();
       return result(true, 'Done: the board is put away.');
+    }
+    if (this.cards.up) {
+      this.cards.close();
+      return result(true, 'Done: the cards are put away.');
     }
     if (!this.win) return result(true, "There's no board up.");
     this._close();
@@ -210,18 +229,19 @@ class Games {
    * Its revenge: every screen taken over, until they beat it. It caught
    * them cheating (`caught`: it has already turned, and screamed in their
    * face), or it's the `jelle revenge` command (it turns evil first).
-   * `game`: 'tictactoe' or 'fourinarow' (if not said: the one whose board
-   * is up, or tic-tac-toe).
+   * `game`: 'tictactoe', 'fourinarow' or 'crazyeights' (if not said: the
+   * one whose board is up, or tic-tac-toe).
    */
   startRevenge({ caught = false, game } = {}) {
     if (this.locked) return result(true, 'Your revenge game is already on.');
     this.catching = null;
-    if (!game) game = this.four.up ? 'fourinarow' : 'tictactoe';
-    if (this.four.up) {
+    if (!game) game = this.four.up ? 'fourinarow' : this.cards.up ? 'crazyeights' : 'tictactoe';
+    for (const other of [this.four, this.cards]) {
+      if (!other.up) continue;
       // (its board goes the same way as tic-tac-toe's, below)
-      if (!caught) this.four.fx('corrupt');
-      const four = this.four.win;
-      setTimeout(() => four === this.four.win && this.four.close({ quiet: true }), caught ? 300 : 1500);
+      if (!caught) other.fx('corrupt');
+      const win = other.win;
+      setTimeout(() => win === other.win && other.close({ quiet: true }), caught ? 300 : 1500);
     }
     const board = this.win;
     if (board) {
@@ -316,6 +336,10 @@ class Games {
     }
     if (this.four.owns(event.sender)) {
       this.four.fromPage(what, arg);
+      return;
+    }
+    if (this.cards.owns(event.sender)) {
+      this.cards.fromPage(what, arg);
       return;
     }
     if (!this.win || this.win.isDestroyed() || event.sender !== this.win.webContents) return;

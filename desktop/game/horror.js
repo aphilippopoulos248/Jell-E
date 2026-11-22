@@ -177,6 +177,17 @@
       }
     }
 
+    /** A card flicked onto the table (crazy eights: desktop/game/cards-art.js), `loud` 0..1. */
+    flick(loud = 0.7) {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.005;
+      const f = this._filter('bandpass', rand(2600, 3600), 1.4);
+      f.frequency.setValueAtTime(f.frequency.value, t);
+      f.frequency.exponentialRampToValueAtTime(1400, t + 0.07);
+      this._burst(this._noise(), [f], this.sfx, t, 0.2 * loud, 0.004, 0.07);
+      this._burst(this._noise(), [this._filter('lowpass', 700, 1)], this.sfx, t + 0.03, 0.12 * loud, 0.002, 0.05);
+    }
+
     // ---- cheating -------------------------------------------------------------------
 
     /** Jell-E whistling a little tune to itself, looking away (for `ms`): all innocent. */
