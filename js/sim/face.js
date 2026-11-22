@@ -103,6 +103,8 @@
       this.grin = 0;           // ...how far its grin has spread...
       this.pupil = 0;          // ...how big its white pupils are...
       this.glare = 0;          // ...and the glint in its eyes
+      this.creep = 0;          // 0..1: caught you cheating, its smile spreading far too wide...
+      this.dead = 0;           // ...and the light gone out of its eyes
       this.nuzzleT = 0;        // seconds left of leaning into a gentle click
       this.listen = false;     // listening to you talk (set by js/main.js)...
       this.hear = 0;           // ...and how loud you are right now, 0..1
@@ -142,7 +144,7 @@
 
     /** Click: a big happy cheer. (Sad for you, upset with you, scared, grossed out or evil, it isn't up to one: just a little start.) */
     cheer() {
-      if (this.sad > 0.3 || this.cross > 0.3 || this.fear > 0.3 || this.ick > 0.3 || this.evil > 0.3) {
+      if (this.sad > 0.3 || this.cross > 0.3 || this.fear > 0.3 || this.ick > 0.3 || this.evil > 0.3 || (this.feel && this.feel.hold)) {
         this.bounceVel += 1;
         return;
       }
@@ -223,6 +225,9 @@
       this.grin = feel ? feel.grin : 0;
       this.pupil = feel ? feel.pupil : 0;
       this.glare = feel ? feel.glare : 0;
+      // (caught you cheating: its smile spreading far too wide, the light gone out of its eyes)
+      this.creep = feel ? feel.creep || 0 : 0;
+      this.dead = feel ? feel.dead || 0 : 0;
       const sad = this.sad;
       const cross = this.cross;
       const upset = Math.max(sad, cross, this.fear, this.ick, this.evil); // (any of them: no giggling or peeking around)
@@ -233,6 +238,7 @@
       this.cheerT = Math.max(0, this.cheerT - dt);
       this.nuzzleT = Math.max(0, this.nuzzleT - dt);
       if (feel && m === feel && !feel.joy) this.giggleT = -1; // (its feeling has its face now: no giggle goes on over that)
+      if (feel && m === feel && feel.hold) this.cheerT = 0; // (...nor a cheer: looking away while you cheat, or staring at you having caught you)
 
       if (this.giggleT >= 0) {
         this.giggleT += dt;
@@ -371,7 +377,7 @@
           this.nextBlink = Math.random() < 0.2 ? 0.25 : rand(2, 4.5);
         }
       }
-      this.blink = this.blinkT >= 0 && this.evil < 0.5 ? Math.sin((Math.PI * this.blinkT) / blinkTime) : 0; // (evil, it never blinks)
+      this.blink = this.blinkT >= 0 && this.evil < 0.5 && this.dead < 0.1 ? Math.sin((Math.PI * this.blinkT) / blinkTime) : 0; // (evil, or staring at you having caught you cheating, it never blinks)
 
       // Listening, it nods along as you talk: a little dip as your voice picks up.
       this.nodT = Math.max(0, this.nodT - dt);
@@ -435,8 +441,8 @@
 
       // lean into the motion
       const lean = (m ? m.tilt : 0) + (listening ? c.listenTilt : 0) + (nuzzling ? 0.1 * Math.sin((Math.PI * this.nuzzleT) / 1.5) : 0);
-      // (evil, its head goes further over than it should, slowly or with a snap)
-      const most = 0.4 + 0.3 * this.evil;
+      // (evil, or grinning at you having caught you cheating, its head goes further over than it should, slowly or with a snap)
+      const most = 0.4 + 0.3 * Math.max(this.evil, this.creep);
       this.tilt = approach(this.tilt, clamp(-cr.svx * 0.22 + lean, -most, most), m && m.tiltRate ? m.tiltRate : m ? 12 : 6, dt);
     }
   }

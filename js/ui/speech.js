@@ -75,6 +75,11 @@
       }
     }
 
+    /** Hush, now: the bubble goes (it has caught you cheating, and says nothing at all: js/main.js). */
+    hush() {
+      if (this.shown && this.el.dataset.mode !== 'singing') this._done(performance.now());
+    }
+
     /** A finished reply stays up until `until` at least (performance.now() time): it's still being said out loud. */
     keep(until) {
       if (this.shown && this.hideAt < until) this.hideAt = until;

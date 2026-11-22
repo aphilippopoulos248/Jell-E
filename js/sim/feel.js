@@ -102,6 +102,18 @@
  * lunges at you and laughs, and mocks you for falling for it. (If it
  * doesn't, the mask comes off once it has finished talking.)
  *
+ * Playing tic-tac-toe, you can cheat (desktop/games.js): it looks away,
+ * head turned right round, whistling (lookAway). Mostly it looks back none
+ * the wiser, or squints at the board a moment, "hmm?" (lookBack). But if it
+ * turns round right as you do it (caught), it stops dead, its eyes on you,
+ * the light going out of them (`dead`: no sparkle, just a pinprick of
+ * white), and its sweet little smile starts to spread (`creep`): wider,
+ * and wider, up toward its eyes, far too wide for its face, parting on
+ * rows of little teeth, its head tilting slowly over, the colour draining
+ * out of it. Then, with no warning, it's evil, all the way, at once
+ * (snap): js/main.js has it in your face, huge, screaming, and once that's
+ * over it laughs (cackle).
+ *
  * Sad, upset, scared, disgusted or evil, it doesn't dance (`hush`), and a
  * click on it isn't a cheer (`soft`: sad, it leans into it; `guarded`:
  * upset, it huffs; and so on).
@@ -218,6 +230,13 @@
   const DRIP_FALL = 0.28;              // ...so it gets no further down than about this
   const HEART = 1.15;                  // seconds a heartbeat takes
   const OOZE = PARTY.length + 2;       // (its drips are droplets too)
+
+  // Caught cheating (desktop/games.js)
+  const CREEP_FROM = 0.4;              // seconds it just stares at you, caught, before its grin starts to spread...
+  const CREEP_SPAN = 1.85;             // ...and how long it takes to spread all the way (slowly at first)
+  const TILT_OVER = 0.62;              // radians its head tilts over meanwhile
+  const SUSPECT = 1.6;                 // seconds it squints at the board, looking back ("hmm?")
+  const CAUGHT_MAX = 8;                // (if nothing more comes of it, it's itself again after this long)
   // ...its laugh as it turns, made up (js/ui/sfx.js: only if its recorded one can't be had): [when (seconds from its start), how loud, how long, the vowel]
   const LAUGH_AT = FREEZE + 0.85;      // (it starts as its grin spreads, or once it has finished talking...)
   const LAUGH_WAIT = 20;               // (...unless that's this many seconds later still: then it doesn't)
@@ -350,6 +369,17 @@
       this.stare = { x: 0, y: 0, side: 1 }; // the way to your cursor: it never takes its eyes off it
       this._sil = [0, 0, 0, 0];
       this._evilBox = false; // (its canvas is kept around it, and its drips)
+      this._cackle = false;  // its laugh, asked for (cackle())
+
+      // caught cheating (tic-tac-toe: desktop/games.js)
+      this.awayLeft = 0;     // seconds it's still looking away (you pressed Cheat)...
+      this.awaySide = 1;     // ...which way: -1 left, 1 right (away from the board)
+      this.turnedAway = 0;   // 0..1: how far it has turned away (its body leans that way)
+      this.suspectLeft = 0;  // seconds of squinting at the board, back from looking away ("hmm?")
+      this.caughtT = -1;     // seconds since it caught you cheating (-1: it hasn't)
+      this.caughtSide = 1;   // (which way its head tilts over)
+      this.creep = 0;        // 0..1: its sweet little smile, spreading far too wide
+      this.dead = 0;         // 0..1: the light gone out of its eyes
 
       // what comes out each frame (see the top)
       this.offset = { x: 0, y: 0 };
@@ -366,7 +396,7 @@
       this.face = {
         act: 0, eyes: 1, calm: 0, joy: 0, squint: 0, blush: 0, lookX: 0, lookY: 0, look: 0, tilt: 0, roll: 0, mouth: 0, wide: 0, round: 0,
         sad: 0, shine: 0, tremble: 0, tears: [0, 0, 0, 0], cross: 0, mark: 0, glee: 0,
-        fear: 0, sweat: 0, gloom: 0, ick: 0, tongue: 0, star: 0, evil: 0, grin: 0, pupil: 0, glare: 0, tiltRate: 0,
+        fear: 0, sweat: 0, gloom: 0, ick: 0, tongue: 0, star: 0, evil: 0, grin: 0, pupil: 0, glare: 0, tiltRate: 0, creep: 0, dead: 0, hold: 0,
       };
       // evil, its body: [how dark, glitching, which way, its heartbeat] (for the renderer)
       this.dark = [0, 0, 0, 0];
@@ -414,6 +444,7 @@
         return;
       }
       if (this.evilT >= 0) this._unevil(); // (anything else, and it snaps out of it)
+      this.awayLeft = this.suspectLeft = 0; // (and it isn't looking away any more)
       level = clamp(Math.round(Number(level) || 2), 1, 3);
       if (feeling === 'celebrate') this._celebrate(level);
       else if (feeling === 'comfort') this._moody('sad', level);
@@ -479,7 +510,7 @@
 
     /** Is it too sad for you, too cross with you, scared, grossed out or evil, to dance? */
     get hush() {
-      return this.sad > 0.3 || this.cross > 0.3 || this.fear > 0.3 || this.ick > 0.3 || this.evil > 0.2 || this.evilT >= 0;
+      return this.sad > 0.3 || this.cross > 0.3 || this.fear > 0.3 || this.ick > 0.3 || this.evil > 0.2 || this.evilT >= 0 || this.caughtT >= 0;
     }
 
     /** Scared: a click on it (or your cursor rushing at it) makes it jump. */
@@ -521,7 +552,8 @@
     get shows() {
       return this.on > 1e-3 || this.sad > 1e-3 || this.cross > 1e-3 || this.glee > 1e-3 || this.flash > 0.01 ||
         this.fear > 1e-3 || this.ick > 1e-3 || this.eager > 1e-3 || this.evil > 1e-3 || this.evilT >= 0 || this.unevil >= 0 ||
-        this.eek >= 0 || this.relief >= 0 || Math.abs(this.tint.hue) > 1e-3 || Math.abs(this.tint.sat - 1) > 1e-3;
+        this.eek >= 0 || this.relief >= 0 || Math.abs(this.tint.hue) > 1e-3 || Math.abs(this.tint.sat - 1) > 1e-3 ||
+        this.caughtT >= 0 || this.creep > 1e-3 || this.turnedAway > 1e-3;
     }
 
     /** Is something going on that should be drawn at the full frame rate? */
@@ -532,6 +564,7 @@
       // (trembling, quivering, shuddering, glitching...)
       if (this.fear > 1e-3 || this.eager > 1e-3 || this.eek >= 0 || this.shudder > 0.02 || this.bleh >= 0 || this.gag >= 0) return true;
       if (this.evil > 1e-3 || this.evilT >= 0 || this.unevil >= 0) return true;
+      if (this.caughtT >= 0 || this.creep > 1e-3 || this.awayLeft > 0 || this.suspectLeft > 0 || this.turnedAway > 1e-3) return true;
       return !!this.mood && this.mood.t < 2.5; // (its face falling, or hardening)
     }
 
@@ -632,8 +665,65 @@
       this._calmFor = 1.2;
     }
 
+    // ---- cheating (tic-tac-toe: desktop/games.js) --------------------------------
+
+    /** You pressed Cheat: it looks away for `seconds` (toward `side`: -1 left, 1 right), whistling. */
+    lookAway(seconds, side = 1) {
+      if (this.evilT >= 0 || this.caughtT >= 0) return;
+      this.awayLeft = seconds;
+      this.awaySide = side < 0 ? -1 : 1;
+      this.suspectLeft = 0;
+    }
+
+    /** It looks back (`suspicious`: squinting at the board a moment, "hmm?"). */
+    lookBack(suspicious = false) {
+      if (this.awayLeft <= 0 && !suspicious) return;
+      this.awayLeft = 0;
+      this.suspectLeft = suspicious && this.caughtT < 0 && this.evilT < 0 ? SUSPECT : 0;
+    }
+
+    /** It turned round right as you did it: it stares at you, and grins (see the top). */
+    caught() {
+      if (this.evilT >= 0) return;
+      this.caughtSide = this.awayLeft > 0 ? -this.awaySide : Math.random() < 0.5 ? -1 : 1;
+      this.awayLeft = this.suspectLeft = 0;
+      this._clearMood();
+      this.act = null;
+      this.glee = 0;
+      this.relief = -1;
+      this.caughtT = 0;
+    }
+
+    /**
+     * ...and snaps: evil, all the way, at once (no freezing, no turning),
+     * glitching, its head snapped over the other way. It doesn't laugh yet
+     * (cackle()).
+     */
+    snap() {
+      this.caughtT = -1;
+      this.creep = this.dead = 0;
+      this.awayLeft = this.suspectLeft = 0;
+      this._evil();
+      this.evilT = FREEZE + 3;            // (as if it had turned long ago: dark, grinning, its eyes alive)
+      this.laughFrom = this.evilT - 60;   // (and laughed, long ago: it laughs when it's told to)
+      this.glitchLeft = 0.3;
+      this._slips = true;
+      this.tiltTo = -this.caughtSide * 0.5;
+      this.headTilt = this.tiltTo;
+      this.tiltRate = 30;
+      this.nextTilt = rand(1.5, 2.5);
+      this.lunge = 1;
+    }
+
+    /** Evil: it laughs, now (its laugh's sound too: laughNow). */
+    cackle() {
+      if (this.evilT >= 0) this._cackle = true;
+    }
+
     /** "Play evil": it turns (or, already evil, stays that way for longer). */
     _evil() {
+      this.caughtT = -1;
+      this.awayLeft = this.suspectLeft = 0;
       if (this.evilT < 0) {
         this._clearMood();
         this.act = null;
@@ -761,13 +851,14 @@
       f.eyes = 1;
       f.calm = f.joy = f.squint = f.blush = f.lookX = f.lookY = f.look = f.tilt = f.roll = f.mouth = f.wide = f.round = 0;
       f.shine = f.tremble = f.mark = 0;
-      f.sweat = f.gloom = f.tongue = f.evil = f.grin = f.pupil = f.glare = f.tiltRate = 0;
+      f.sweat = f.gloom = f.tongue = f.evil = f.grin = f.pupil = f.glare = f.tiltRate = f.hold = 0;
       this.jolt.x = this.jolt.y = 0;
       this._squash = this._lean = 0;
 
       this._bubbly(dt, move);
       this._moodOn(dt, cr, cursor, at, reach, move, scale);
       this._evilOn(dt, cr, cursor, move);
+      this._caughtOn(dt, cr, cursor);
       const a = this.act;
       if (a) this._perform(dt, a, pose, move, cr, scale);
       this.on = approach(this.on, a && move && !a.done ? 1 : 0, a && !a.done ? 14 : 5, dt);
@@ -801,16 +892,22 @@
       this.warp.sx = 1 / this.warp.sy;
       this.warp.lean = c.lean * clamp(pose.lean, -1.2, 1.2) * on +
         (0.09 * sad - (0.07 + 0.07 * this.guard) * cross - (0.08 + 0.06 * this.guard) * fear - 0.1 * ick) * this.side +
-        0.1 * evil * this.stare.side + (move ? this._lean : 0);
+        0.1 * evil * this.stare.side + 0.09 * this.turnedAway * this.awaySide + (move ? this._lean : 0);
       const lvl = this.mood ? this.mood.level : 1;
       const breath = evil * (0.075 + 0.025 * Math.sin(this.time * 1.7) + 0.015 * this.heart);
       this.size = (1 + this.cfg.puff * cross * (1 + 0.35 * this.huff + 0.3 * this.guard)) *
-        (1 - this.cfg.cower * fear * (0.4 + 0.2 * lvl)) * (1 + 0.04 * eager) * (1 + breath);
+        (1 - this.cfg.cower * fear * (0.4 + 0.2 * lvl)) * (1 + 0.04 * eager) * (1 + breath) * (1 + 0.08 * this.creep);
 
       this._colour(dt, a, move);
 
-      // its face: celebrating, evil, forgiving you, or how it feels about you
-      if (a && a.kind === 'party' && !a.done) {
+      // its face: caught you cheating (or looking away so you can), celebrating, evil, forgiving you, or how it feels about you
+      if (this.caughtT >= 0) {
+        this._caughtFace(f);
+      } else if (this.awayLeft > 0 && this.evilT < 0) {
+        this._awayFace(f);
+      } else if (this.suspectLeft > 0 && this.evilT < 0) {
+        this._suspectFace(f);
+      } else if (a && a.kind === 'party' && !a.done) {
         if (move) {
           f.look = 0.8 * Math.max(on, a.t < a.pre ? 1 : 0);
           f.lookX = clamp(pose.lookX, -1, 1);
@@ -841,6 +938,8 @@
       f.ick = ick;
       f.star = a && a.kind === 'eager' && this._squee ? 0 : eager; // (scrunched up, its eyes are shut)
       f.tongue = this.tongue;
+      f.creep = this.creep;
+      f.dead = this.dead;
       // evil, its body: how dark, glitching, which way, its heartbeat
       const d = this.dark;
       d[0] = evil;
@@ -1105,6 +1204,12 @@
       const seethe = cross * (0.45 + 0.25 * Math.sin(this.time * 5.5) + 0.6 * this.huff);
       const thrill = eager * (0.4 + 0.2 * Math.sin(this.time * 9));
       T.glow = (lerp(1, 1.35, party) + 1.1 * flash + 0.3 * this.glee + seethe + thrill) * (1 - 0.65 * sad) * (1 - 0.45 * fear);
+      // (caught you cheating: the colour drains out of it, and its glow dies, as it grins)
+      if (this.creep > 0) {
+        T.sat *= 1 - 0.5 * this.creep;
+        T.gain *= 1 - 0.3 * this.creep;
+        T.glow *= 1 - 0.85 * this.creep;
+      }
     }
 
     // ---- its fireworks ----------------------------------------------------------
@@ -1523,9 +1628,16 @@
       }
       if (!on && this.evil === 0 && this.unevil < 0) {
         this.grin = this.pupil = this.glare = this.jaw = this.lunge = this.headTilt = 0;
+        this._cackle = false;
         return;
       }
       const t = this.evilT;
+      if (on && this._cackle) {
+        // (told to laugh, now: caught you cheating, once it has screamed in your face)
+        this._cackle = false;
+        this.laughFrom = t;
+        this.laughNow = true;
+      }
       // how evil it looks: it goes dark as it turns, and back in a flash
       this.evil = on ? smoothstep(FREEZE, FREEZE + 1, t) : approach(this.evil, 0, 6, dt);
       if (!on && this.evil < 2e-3) this.evil = 0;
@@ -1956,6 +2068,88 @@
       f.lookY = clamp(this.stare.y + 0.15, -1, 1);
       f.tilt = 0.22 * Math.sin(this.time * 2.2);
       f.tiltRate = 8;
+    }
+
+    /**
+     * Caught cheating, `dt` further on: looking away (its body turning that
+     * way), squinting at the board, or, having caught you, staring at you
+     * as its grin spreads and the light goes out of its eyes.
+     */
+    _caughtOn(dt, cr, cursor) {
+      if (this.awayLeft > 0) this.awayLeft = Math.max(0, this.awayLeft - dt);
+      if (this.suspectLeft > 0) this.suspectLeft = Math.max(0, this.suspectLeft - dt);
+      this.turnedAway = approach(this.turnedAway, this.awayLeft > 0 ? 1 : 0, this.caughtT >= 0 ? 30 : 5, dt);
+      if (this.turnedAway < 1e-3) this.turnedAway = 0;
+      if (this.caughtT < 0) {
+        this.creep = approach(this.creep, 0, 10, dt);
+        this.dead = approach(this.dead, 0, 6, dt);
+        if (this.creep < 1e-3) this.creep = 0;
+        if (this.dead < 1e-3) this.dead = 0;
+        return;
+      }
+      this.caughtT += dt;
+      const t = this.caughtT;
+      if (t > CAUGHT_MAX) {
+        this.caughtT = -1; // (nothing more came of it)
+        return;
+      }
+      const u = clamp((t - CREEP_FROM) / CREEP_SPAN, 0, 1);
+      this.creep = u * u * (1.7 - 0.7 * u); // (slowly at first, then faster)
+      this.dead = smoothstep(0.05, 0.45, t);
+      // its eyes on you (your cursor), never leaving you
+      if (cursor && cr) {
+        const dx = cursor.x - cr.cx, dy = cursor.y - cr.cy;
+        const far = Math.hypot(dx, dy);
+        const k = Math.min(1, far / 0.25) / Math.max(far, 1e-4);
+        this.stare.x = clamp(dx * k, -1, 1);
+        this.stare.y = clamp(dy * k, -1, 1) * 0.8;
+        if (Math.abs(dx) > 0.02) this.stare.side = dx < 0 ? -1 : 1;
+      }
+      // trembling a little, at the last, with how much it's enjoying this
+      const shiver = smoothstep(0.7, 1, u);
+      this.jolt.x += rand(-1, 1) * 0.0018 * shiver;
+      this.jolt.y += rand(-1, 1) * 0.0012 * shiver;
+    }
+
+    /** Looking away (you pressed Cheat): its head turned right round, up at something, whistling. */
+    _awayFace(f) {
+      f.act = 1;
+      f.hold = 1; // (no happy cheer over this: js/sim/face.js)
+      f.eyes = 1;
+      f.look = 1;
+      f.lookX = 0.95 * this.awaySide;
+      f.lookY = 0.5 + 0.08 * Math.sin(this.time * 1.4);
+      f.mouth = 0.2; // (a little "o": whistling)
+      f.round = 1;
+      f.wide = -0.6;
+      f.tilt = -0.16 * this.awaySide + 0.07 * Math.sin(this.time * 2.3);
+      f.tiltRate = 5;
+    }
+
+    /** Looking back, suspicious: squinting at the board, head on one side. "Hmm?" */
+    _suspectFace(f) {
+      f.act = 1;
+      f.hold = 1;
+      f.eyes = 1;
+      f.squint = 0.8;
+      f.look = 1;
+      f.lookX = -0.75 * this.awaySide;
+      f.lookY = -0.25;
+      f.tilt = 0.22 * this.awaySide;
+      f.tiltRate = 6;
+    }
+
+    /** Caught you: it stares at you, not blinking, and grins, wider and wider, its head tilting slowly over. */
+    _caughtFace(f) {
+      f.act = 1;
+      f.hold = 1;
+      f.eyes = 1;
+      f.look = 1;
+      f.lookX = this.stare.x;
+      f.lookY = clamp(this.stare.y, -1, 1);
+      f.mouth = 0;
+      f.tilt = this.caughtT > CREEP_FROM ? TILT_OVER * this.caughtSide : 0;
+      f.tiltRate = 1.3;
     }
 
     /** Its face while it's evil (and as it turns, and snaps out of it). */

@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('jelleGame', {
   /**
    * What the app says: { type: 'state', state } how the game is now (the
    * board, whose turn, the score, ...), or { type: 'fx', fx, ... } something
-   * happening ('place', 'round', 'scare', 'hush', ...: see board.js).
+   * happening ('away', 'caught', 'snap', 'place', 'round', 'scare', ...: see board.js).
    */
   on: (listener) => ipcRenderer.on('jelle:board', (_event, message) => listener(message)),
 
@@ -26,4 +26,7 @@ contextBridge.exposeInMainWorld('jelleGame', {
 
   /** The close button. */
   close: () => ipcRenderer.send('jelle:board-close'),
+
+  /** The Cheat button: Jell-E looks away for a moment (desktop/games.js). */
+  cheat: () => ipcRenderer.send('jelle:board-cheat'),
 });

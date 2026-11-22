@@ -140,7 +140,12 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
 
   /**
    * Playing a game with you: { type: 'sit', board } go and sit beside the
-   * board's window (`board`: { x, y, w, h }, CSS px); { type: 'loom', board }
+   * board's window (`board`: { x, y, w, h }, CSS px); { type: 'away', ms }
+   * look away (you pressed Cheat), { type: 'back', suspicious } look back
+   * (squinting at the board, "hmm?"); { type: 'caught', ms } it caught you
+   * cheating: it stares, a grin spreading over its cute face, far too wide;
+   * { type: 'snap', ms } and then it's evil, in your face, screaming;
+   * { type: 'loom', board }
    * its revenge: loom big beside the board; { type: 'lunge' } lunge at the
    * board (its move); { type: 'scare', ms } a jumpscare: huge, in your face,
    * screaming, for `ms`; { type: 'end' } back to its spot, its usual size.

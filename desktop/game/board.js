@@ -5,7 +5,11 @@
  * onto them) and passes your clicks on (jelleGame.move).
  *
  * ?mode=nice, playing for fun: a little glassy card, blue like Jell-E, with
- * your X's in coral and its O's as jelly rings that pop up.
+ * your X's in coral and its O's as jelly rings that pop up. And a Cheat
+ * button: Jell-E looks away, whistling, and its O's can be clicked, to put
+ * your X over one. If it catches you at it, your X stops half-drawn, the
+ * colour drains out of the board as Jell-E grins at you ('caught'), and
+ * then the lights go out, it screams, and the board goes bad ('snap').
  *
  * ?mode=evil, its revenge: the whole screen. Black, grainy and flickering
  * like old film, a dark red sigil turning slowly behind a board clawed into
@@ -101,10 +105,19 @@
     const scores = { you: el('b', { text: '0' }), draws: el('b', { text: '0' }), me: el('b', { text: '0' }) };
     const status = el('div', { class: 'status' });
     const again = el('button', { class: 'again', text: 'Play again', onclick: () => game && game.again() });
+    // Cheat: Jell-E looks away for a moment (a little closed eye on it), and its O's can be swapped for your X
+    const cheatLabel = el('span', { class: 'cheat__label', text: 'Cheat' });
+    const cheat = el('button', { class: 'cheat', title: 'Psst... make Jell-E look away', onclick: () => game && !cheat.disabled && game.cheat() }, [
+      el('svg:svg', { class: 'cheat__eye', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+        el('svg:path', { d: 'M3 11 Q12 18 21 11 M6 14.2 L4.6 16.4 M10 15.9 L9.5 18.4 M14 15.9 L14.5 18.4 M18 14.2 L19.4 16.4' }),
+      ]),
+      cheatLabel,
+    ]);
+    const close = el('button', { class: 'card__close', title: 'Put the board away', 'aria-label': 'Close', text: '×', onclick: () => game && !frozen && game.close() });
     const card = el('div', { class: 'card' }, [
       el('div', { class: 'card__bar' }, [
         el('div', { class: 'card__title' }, [el('span', { class: 'blob' }), document.createTextNode('Tic-Tac-Toe')]),
-        el('button', { class: 'card__close', title: 'Put the board away', 'aria-label': 'Close', text: '×', onclick: () => game && game.close() }),
+        close,
       ]),
       el('div', { class: 'scores' }, [
         el('div', {}, [el('span', { text: 'You (X)' }), scores.you]),
@@ -113,8 +126,10 @@
       ]),
       grid,
       status,
-      again,
+      el('div', { class: 'actions' }, [again, cheat]),
     ]);
+    const black = el('div', { class: 'card__black' }); // (it snaps: the lights go out)
+    card.append(black);
     app.append(card);
     requestAnimationFrame(() => requestAnimationFrame(() => report(cells, grid)));
 
@@ -129,12 +144,28 @@
 
     let shown = Array(9).fill(null);
     let wasOver = null;
+    let frozen = false; // (it caught you cheating: nothing moves any more)
     game.on((message) => {
-      if (message.type === 'fx' && message.fx === 'corrupt') {
-        corrupt(card);
+      if (message.type === 'fx') {
+        const f = message.fx;
+        if (f === 'corrupt') corrupt(card);
+        else if (f === 'away') {
+          // it's looking away (for message.ms): its O's can be swapped, and the button counts down
+          sound.whistle(message.ms);
+          cheat.style.setProperty('--ms', `${message.ms}ms`);
+          cheat.classList.remove('is-away');
+          void cheat.offsetWidth; // (the countdown starts afresh)
+          cheat.classList.add('is-away');
+          cheatLabel.textContent = "It's not looking!";
+        } else if (f === 'back') {
+          sound.whistleStop();
+          cheat.classList.remove('is-away');
+          cheatLabel.textContent = 'Cheat';
+        } else if (f === 'caught') caught(message.cell, message.ms || 2400);
+        else if (f === 'snap') snap(message.ms || 950);
         return;
       }
-      if (message.type !== 'state') return;
+      if (message.type !== 'state' || frozen) return;
       const s = message.state;
       if (s.board.every((c) => !c) && shown.some(Boolean)) {
         // a new game: the marks pop away
@@ -144,21 +175,37 @@
       }
       s.board.forEach((mark, i) => {
         if (mark && shown[i] !== mark) {
+          if (shown[i] === 'O' && mark === 'X') {
+            // your X over its O, while it wasn't looking: the O squishes away
+            const old = cells[i].firstChild;
+            if (old) {
+              old.classList.add('is-swapped');
+              later(260, () => old.remove());
+            }
+            cells[i].append(X());
+            sound.swish();
+          } else {
+            cells[i].replaceChildren(mark === 'X' ? X() : O());
+            sound.pop(mark);
+          }
           shown[i] = mark;
-          cells[i].replaceChildren(mark === 'X' ? X() : O());
-          sound.pop(mark);
         }
       });
       scores.you.textContent = s.score.you;
       scores.draws.textContent = s.score.draws;
       scores.me.textContent = s.score.me;
       status.textContent = s.status;
-      status.classList.toggle('is-thinking', s.turn === 'O' && !s.over);
+      status.classList.toggle('is-thinking', s.turn === 'O' && !s.over && !s.away);
       card.classList.toggle('is-yours', s.turn === 'X' && !s.over);
       card.classList.toggle('is-over', !!s.over);
+      card.classList.toggle('is-away', !!s.away && s.turn === 'X');
       cells.forEach((c, i) => {
-        c.disabled = !!s.board[i] || s.turn !== 'X' || !!s.over;
+        const swappable = !!s.away && s.turn === 'X' && s.board[i] === 'O';
+        c.classList.toggle('is-swappable', swappable);
+        c.disabled = !swappable && (!!s.board[i] || s.turn !== 'X' || !!s.over);
       });
+      cheat.disabled = !s.canCheat && !s.away;
+      cheat.classList.toggle('is-used', !s.canCheat && !s.away);
       const over = s.over ? JSON.stringify(s.over) : null;
       if (s.over && over !== wasOver) {
         if (s.over.line) {
@@ -171,6 +218,48 @@
       }
       wasOver = over;
     });
+
+    /**
+     * It turned round right as you did it. Your X stops half-way over its O,
+     * the whistling dies, and everything freezes; the colour drains out of
+     * the board while it stares at you and grins (js/sim/feel.js: caught),
+     * and the board says one more thing.
+     */
+    function caught(cell, ms) {
+      frozen = true;
+      card.classList.add('is-caught');
+      card.classList.remove('is-yours'); // (its O's stop dead mid-fidget)
+      sound.caught(ms);
+      const x = X();
+      x.classList.add('is-caught-x');
+      cells[cell].append(x);
+      for (const c of cells) c.disabled = true;
+      cheat.disabled = true;
+      close.disabled = true;
+      later(ms * 0.56, () => {
+        status.textContent = 'i saw that.';
+        status.classList.remove('is-thinking');
+        status.classList.add('is-saw');
+      });
+    }
+
+    /** ...and then it snaps: the lights go out, it screams, and the board shreds and is gone. */
+    function snap(ms) {
+      sound.snap(ms);
+      card.classList.add('is-snap');
+      let k = 0;
+      const strobe = () => {
+        if (k > 24) return;
+        black.style.background = k < 10 ? (k % 2 ? '#3a0004' : '#000') : Math.random() < 0.3 ? '#2a0003' : '#000';
+        card.style.setProperty('--jx', `${rand(-14, 14)}px`);
+        card.style.setProperty('--jy', `${rand(-8, 8)}px`);
+        card.style.setProperty('--cut', `${rand(0, 70)}%`);
+        if (k === Math.round((ms * 0.5) / 55)) card.classList.add('is-shred');
+        k++;
+        later(k < 4 ? 40 : 60, strobe);
+      };
+      strobe();
+    }
   }
 
   /** The cute board goes bad (its revenge is starting): it glitches, bleeds red and is gone. */
@@ -648,10 +737,10 @@
       };
       cover();
       later(2000, () => sound.start(6));
-      later(2400, () => say('you laughed at me.', 2100));
-      later(4800, () => say('so we play again.', 1900));
+      later(2400, () => say('i saw that.', 2100));
+      later(4800, () => say("cheaters don't get to leave.", 1900));
       later(6900, () => {
-        say('beat me...\nand you can leave.', 2100);
+        say('beat me...\nand you can go.', 2100);
         sound.whisper();
       });
       later(7300, () => {

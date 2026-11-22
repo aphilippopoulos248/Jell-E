@@ -55,9 +55,10 @@
  * (desktop/feel.js), and Jell-E acts it out (js/sim/feel.js on the page).
  *
  * Games: asked to play, Jell-E sets up a tic-tac-toe board in a window of
- * its own and plays you, sitting beside it. Beat it and then laugh at it,
- * and it turns evil and takes its revenge: every screen goes black, and
- * you're stuck in front of a demonic board until you beat it again
+ * its own and plays you, sitting beside it. The board has a Cheat button:
+ * it looks away, and you can put your X over one of its O's. But if it
+ * catches you at it, it turns evil and takes its revenge: every screen goes
+ * black, and you're stuck in front of a demonic board until you beat it
  * (desktop/games.js, desktop/revenge.js; desktop/game/ is the board's page).
  *
  * This file is where the parts are put together (start()). Each part talks
@@ -207,7 +208,7 @@ const FEEL = {
 const feeling = command === 'feel' ? parseFeeling(song) : null;
 
 // Games (`jelle tictactoe`): a game of tic-tac-toe, set up without Claude.
-// (`jelle revenge`, a secret: its revenge, straight away, as if you'd beaten it and laughed.)
+// (`jelle revenge`, a secret: its revenge, straight away, as if it had caught you cheating.)
 const GAMES = {
   game: 'Jell-E has set up a game of tic-tac-toe. You go first!',
   revenge: 'Jell-E wants a rematch...',
@@ -326,6 +327,7 @@ function start() {
     say: (text, feeling) => blurt(text, feeling),
     feel: (feeling, level) => blurt('', { feeling, level }),
     laugh: () => voice.laugh(),
+    hush: () => voice.hush(),
     note: (text, key) => chat.note(text, key),
   });
   const ownTools = [new Morpher(win), go, zoom, mouse, music, games];
@@ -372,8 +374,10 @@ function start() {
   };
   // What Claude says. During its revenge (desktop/revenge.js) it stays evil:
   // [evil off] ends the revenge (Claude does that if they're really
-  // frightened), and any other feeling is left out.
+  // frightened), and any other feeling is left out. (Just as it catches you
+  // cheating, staring at you, grinning, it shows no feeling of Claude's.)
   const fromClaude = (event) => {
+    if (event.type === 'feel' && games.caught) return;
     if (event.type === 'feel' && games.locked) {
       if (event.feeling === 'evil' && event.level === 0) games.mercy();
       else if (event.feeling !== 'evil' && event.feeling !== 'mock') return;
@@ -635,7 +639,7 @@ function playMusic(asked, what) {
 function playGame(asked) {
   if (!games) return;
   if (asked === 'game') games.start();
-  else if (asked === 'revenge') games.startRevenge({ forced: true });
+  else if (asked === 'revenge') games.startRevenge();
 }
 
 // ---- tray icon -------------------------------------------------------------

@@ -98,6 +98,7 @@ uniform vec4      uFaceTears;          // a tear under each eye: xy = the left o
 uniform vec4      uFaceAlarm;          // x = scared (eyes wide and white, tiny pupils, a wobbly mouth), y = a sweat drop by its head, z = excited, starry eyes, w = dark lines down over its forehead (terrified, or utterly grossed out)
 uniform vec2      uFaceIck;            // disgusted: x = how much (one eye screwed up, a crooked grimace), y = its tongue out ("bleh!")
 uniform vec4      uFaceEvil;           // evil: x = how much (its other face: black sunken eyes, a grin far too wide, full of teeth), y = how far its grin has spread, z = how big its white pupils are (1: as usual), w = its eyes coming to life
+uniform vec2      uFaceCreep;          // caught you cheating (js/sim/feel.js): x = its sweet smile spreading far too wide, parting on little teeth (0..1), y = the light gone out of its eyes (0..1)
 
 // Zoomed in (js/sim/close-up.js): all of it drawn uCloseUp.z times as big
 // around uCloseUp.xy, undone: what's drawn at p is what's at
@@ -704,6 +705,8 @@ vec4 faceInk(vec2 p, float px) {
   float fear = uFaceAlarm.x;
   float star = uFaceAlarm.z;
   float ick = uFaceIck.x;
+  float creep = uFaceCreep.x;
+  float dead = uFaceCreep.y;
   vec4 acc = vec4(0.0);
 
   // features slide a little further than the face: reads as the head turning
@@ -748,7 +751,7 @@ vec4 faceInk(vec2 p, float px) {
     // (squinting, the eyes narrow to flat ovals: concentrating; shining, they're a little bigger;
     // scared or excited, bigger still; grossed out, screwed up)
     float dOpen = sdEllipse(ep, vec2(0.085 * (1.0 + 0.12 * fear), mix(0.018, 0.12, open) * (1.0 - 0.5 * uFaceMood.w) * (1.0 - screw)) *
-                                (1.0 + 0.1 * shine + 0.25 * fear + 0.22 * star));
+                                (1.0 + 0.1 * shine + 0.25 * fear + 0.22 * star + 0.12 * dead));
     // (sad: its top slants down toward the outside, a drooping lid; cross:
     // down toward the inside, under a lowered brow)
     dOpen = max(dOpen, dot(ep - vec2(0.0, mix(0.2, 0.04, sad)), normalize(vec2(s * 0.6 * sad, 1.0))));
@@ -758,7 +761,7 @@ vec4 faceInk(vec2 p, float px) {
 
     // light coming up through the jelly, low in the eye: it has some depth
     float deep = smoothstep(0.25, 0.6, open) * smoothstep(-0.008, -0.03, dOpen) * smoothstep(0.01, -0.1, ep.y);
-    layer(acc, IRIS, 0.6 * aOpen * deep);
+    layer(acc, IRIS, 0.6 * aOpen * deep * (1.0 - dead));
 
     // sparkles in the open eye: bigger, and shimmering, when its eyes shine
     // (lower down under a drooping lid)
@@ -766,7 +769,13 @@ vec4 faceInk(vec2 p, float px) {
     float sp = min(length(ep - vec2(-0.028 + 0.02 * s * cross, 0.045 - 0.04 * sad - 0.05 * cross) * open) - 0.03 * open * glint * (1.0 - 0.35 * cross),
                    length(ep - vec2(0.032, -0.042) * open) - 0.014 * open * (2.0 * glint - 1.0));
     sp = min(sp, length(ep - vec2(-0.034, -0.05) * open) - 0.012 * open * shine);
-    layer(acc, vec3(1.6), aOpen * smoothstep(0.25, 0.6, open) * (1.0 - star) * smoothstep(aa, -aa, sp)); // (starry: a star instead)
+    layer(acc, vec3(1.6), aOpen * smoothstep(0.25, 0.6, open) * (1.0 - star) * (1.0 - dead) * smoothstep(aa, -aa, sp)); // (starry: a star instead)
+
+    // the light gone out of them (caught you cheating): no sparkle, just a pinprick of white, on you
+    if (dead > 0.0) {
+      vec2 pp = ep - look * vec2(0.022, 0.03);
+      layer(acc, vec3(1.3), dead * aOpen * smoothstep(aa, -aa, length(pp) - 0.0125));
+    }
 
     // excited: a star in each eye, twinkling
     if (star > 0.0) {
@@ -808,7 +817,8 @@ vec4 faceInk(vec2 p, float px) {
   float dW = sdArc(mw, 1.45, 0.072, 0.03);
   float frown = smoothstep(0.2, 0.3, max(sad, cross));
   float wavy = smoothstep(0.15, 0.3, max(fear, ick));
-  float lips = 0.95 * (1.0 - smoothstep(0.08, 0.4, mouthOpen));
+  float hide = 1.0 - smoothstep(0.0, 0.1, creep); // (caught you cheating: its grin takes over, below)
+  float lips = 0.95 * (1.0 - smoothstep(0.08, 0.4, mouthOpen)) * hide;
   layer(acc, INK, lips * (1.0 - frown) * (1.0 - wavy) * smoothstep(aa, -aa, dW));
 
   // sad: a little frown instead, trembling when it's close to tears; cross:
@@ -849,12 +859,29 @@ vec4 faceInk(vec2 p, float px) {
   float dBowl = max(sdEllipse(mo, vec2(mwid, mh)), mo.y);
   float dRound = sdEllipse(mo + vec2(0.0, mh * 0.55), vec2(mwid * 0.8, mh * 0.6 + 0.012));
   dBowl = mix(dBowl, dRound, roundness);
-  float aBowl = smoothstep(0.04, 0.2, mouthOpen) * smoothstep(aa, -aa, dBowl - 0.012);
+  float aBowl = smoothstep(0.04, 0.2, mouthOpen) * smoothstep(aa, -aa, dBowl - 0.012) * hide;
   layer(acc, INK, 0.97 * aBowl);                           // outline
-  float aIn = smoothstep(0.04, 0.2, mouthOpen) * smoothstep(aa, -aa, dBowl + 0.012);
+  float aIn = smoothstep(0.04, 0.2, mouthOpen) * smoothstep(aa, -aa, dBowl + 0.012) * hide;
   layer(acc, MOUTH, aIn);
   float dTongue = max(sdEllipse(mo - vec2(0.0, -mh * 0.95), vec2(mwid * 0.62, mh * 0.55 * (1.0 - 0.5 * roundness))), dBowl + 0.012);
   layer(acc, TONGUE, aIn * smoothstep(aa, -aa, dTongue));
+
+  // ---- caught you cheating: its sweet little smile spreads, wider and
+  // wider, up toward its eyes, far too wide for its face, and parts on rows
+  // of little teeth (the same grin as evil's: evilFace takes over from it)
+  if (creep > 0.0) {
+    Grin G = grinAt(q - feat * 0.8 - vec2(0.0, 0.03), 0.92 * creep, 0.0);
+    float part = smoothstep(0.16, 0.55, creep);         // (at first, only a line: then its lips part)
+    float side = (abs(G.a) - G.corner) * G.r;
+    float dShut = max(abs(G.r - G.R2) - 0.004, side);  // (the line of it)
+    float dOpen = max(max(G.R2 - G.r, G.r - mix(G.R2, G.low, part)), side);
+    layer(acc, INK, 0.97 * smoothstep(aa, -aa, min(dShut - 0.016, dOpen - 0.018)));
+    float inMouth = smoothstep(aa, -aa, dOpen);
+    layer(acc, vec3(0.05, 0.0, 0.012), inMouth);
+    Tooth T = toothAt(G);
+    float tooth = inMouth * smoothstep(aa, -aa, max(T.d, dOpen + 0.008));
+    layer(acc, mix(vec3(0.62, 0.6, 0.6), vec3(1.05, 1.03, 0.98), smoothstep(0.0, 0.5, T.t)), tooth);
+  }
 
   // ---- tears: one wells up under an eye's outer corner, rolls down the
   // cheek and melts back into the jelly

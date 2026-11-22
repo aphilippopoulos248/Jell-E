@@ -163,6 +163,131 @@
       });
     }
 
+    // ---- cheating -------------------------------------------------------------------
+
+    /** Jell-E whistling a little tune to itself, looking away (for `ms`): all innocent. */
+    whistle(ms = 5000) {
+      const ctx = this._ensure();
+      this.whistleStop(true);
+      const t0 = ctx.currentTime + 0.06;
+      const end = t0 + ms / 1000;
+      const out = this._gain(0);
+      out.connect(this.sfx);
+      out.connect(this._gain(0.3)).connect(this.reverb);
+      const o = this._osc('sine', midi(79));
+      const vib = this._osc('sine', 5.2);
+      const depth = this._gain(9);
+      vib.connect(depth).connect(o.frequency);
+      o.connect(out);
+      // (a breathy edge to it)
+      const air = this._noise();
+      const airBand = this._filter('bandpass', 2600, 1.4);
+      const airGain = this._gain(0.012);
+      air.connect(airBand).connect(airGain).connect(out);
+      const TUNE = [[79, 1], [84, 1], [83, 0.5], [81, 0.5], [79, 1], [76, 1], [null, 0.5], [77, 0.5], [79, 0.5], [81, 0.5], [79, 1.5], [null, 1]];
+      const beat = 0.26;
+      let t = t0;
+      let i = 0;
+      while (t < end - 0.05) {
+        const [n, beats] = TUNE[i++ % TUNE.length];
+        const len = Math.min(beats * beat, end - t);
+        if (n === null) out.gain.setTargetAtTime(0, t, 0.02);
+        else {
+          o.frequency.setTargetAtTime(midi(n), t, 0.012); // (a whistle slides from note to note)
+          out.gain.setTargetAtTime(0.065, t, 0.015);
+          out.gain.setTargetAtTime(0.03, t + len * 0.7, 0.03);
+        }
+        t += len;
+      }
+      out.gain.setTargetAtTime(0, end, 0.04);
+      for (const s of [o, vib, air]) {
+        s.start(t0);
+        s.stop(end + 0.4);
+      }
+      this._whistling = { out, o, srcs: [o, vib, air] };
+    }
+
+    /** It stops whistling: trailing off, or (`die`) dying in its throat, the note falling away, at once (it has caught you). */
+    whistleStop(die = false) {
+      const w = this._whistling;
+      if (!w || !this.ctx) return;
+      this._whistling = null;
+      const t = this.ctx.currentTime;
+      w.out.gain.cancelScheduledValues(t);
+      w.o.frequency.cancelScheduledValues(t);
+      w.out.gain.setValueAtTime(w.out.gain.value, t);
+      w.o.frequency.setValueAtTime(w.o.frequency.value, t);
+      if (die) {
+        w.o.frequency.exponentialRampToValueAtTime(w.o.frequency.value * 0.45, t + 0.16);
+        w.out.gain.linearRampToValueAtTime(0, t + 0.17);
+      } else w.out.gain.setTargetAtTime(0, t, 0.05);
+      for (const s of w.srcs) s.stop(t + 0.4);
+    }
+
+    /** Your X going over its O, on the sly: a quick little swish. */
+    swish() {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.01;
+      const f = this._filter('bandpass', 4200, 2.2);
+      f.frequency.setValueAtTime(4200, t);
+      f.frequency.exponentialRampToValueAtTime(900, t + 0.16);
+      this._burst(this._noise(), [f], this.sfx, t, 0.22, 0.02, 0.17);
+      this.pop('X');
+    }
+
+    /**
+     * Caught: the whistle dies, a tick like a clock stopping, and then for
+     * `ms` a ringing in your ears, a low drone swelling and a tone bending
+     * slowly up, a heartbeat or two; and, just before the end, nothing at
+     * all, for a breath (it's about to snap: see snap()).
+     */
+    caught(ms = 2400) {
+      const ctx = this._ensure();
+      this.whistleStop(true);
+      const t = ctx.currentTime + 0.01;
+      const end = t + ms / 1000;
+      const quiet = end - 0.3; // (silence from here)
+      // the tick
+      this._burst(this._noise(), [this._filter('bandpass', 3400, 5)], this.sfx, t + 0.12, 0.6, 0.001, 0.035);
+      const swell = (g, peak, from) => {
+        g.gain.setValueAtTime(0, t + from);
+        g.gain.linearRampToValueAtTime(peak, quiet);
+        g.gain.linearRampToValueAtTime(0, quiet + 0.03);
+      };
+      // ringing in your ears
+      const ring = this._osc('sine', 3950);
+      const ringGain = this._gain(0);
+      ring.connect(ringGain).connect(this.sfx);
+      swell(ringGain, 0.03, 0.3);
+      // a low drone, opening up
+      const drone = this._osc('sawtooth', 41);
+      const lp = this._filter('lowpass', 90, 3);
+      lp.frequency.setValueAtTime(90, t);
+      lp.frequency.exponentialRampToValueAtTime(520, quiet);
+      const droneGain = this._gain(0);
+      drone.connect(lp).connect(droneGain).connect(this.sfx);
+      swell(droneGain, 0.17, 0.35); // (well under its scream, which comes next: the jump is what's loud)
+      // a tone bending slowly up, like something being stretched
+      const bend = this._osc('triangle', 170);
+      bend.frequency.setValueAtTime(170, t);
+      bend.frequency.exponentialRampToValueAtTime(330, quiet);
+      const bendGain = this._gain(0);
+      bend.connect(bendGain).connect(this.sfx);
+      swell(bendGain, 0.07, 0.7);
+      for (const s of [ring, drone, bend]) {
+        s.start(t);
+        s.stop(end + 0.1);
+      }
+      // a heartbeat or two
+      for (const at of [0.75, 1.15, 1.75]) if (t + at < quiet - 0.2) this._thump(t + at, 0.55);
+    }
+
+    /** It snaps: its scream, in your face, and the static of everything going bad. */
+    snap(ms = 950) {
+      this.scream(ms);
+      this.staticBurst(Math.min(ms, 700));
+    }
+
     // ---- its revenge: the music -----------------------------------------------------
 
     /** The horror score starts (fading in over `fade` s). */

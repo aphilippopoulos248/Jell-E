@@ -109,8 +109,8 @@ terminal, which is handy for seeing its logs while working on it.)
   it, until you say sorry, and gets excited, scared or grossed out. And it
   has a secret one (see [Feelings](#feelings)).
 - It **plays games** with you: ask it to play and it sets up a tic-tac-toe
-  board beside it. Beat it and laugh at it, though, and it takes its revenge
-  (see [Games](#games)).
+  board beside it. There's a Cheat button... but if it catches you cheating,
+  it takes its revenge (see [Games](#games)).
 - **More than one monitor**: Jell-E travels between them. It glides to the
   edge your monitors share, slips off it and comes in from the matching edge
   on the other one, at the same height. It does that when it follows your
@@ -348,8 +348,8 @@ way a friend would, with its whole body, as it starts to answer.
   utterly, it gags too. Click it and it shudders.
 - **The secret one: evil.** Only when you ask it to play evil ("play evil",
   "be evil"): it never does it by itself, and calling it evil doesn't count.
-  (Or when it takes its revenge on you, for laughing at it after you beat it
-  at tic-tac-toe: see [Games](#games).)
+  (Or when it takes its revenge on you, for cheating at tic-tac-toe: see
+  [Games](#games).)
   It freezes and stares at you, glitches, and turns into something out of a
   horror film, shaded to look real rather than drawn: dark, wet, translucent
   flesh, red only where light gets into it, with membranes and strands
@@ -445,11 +445,33 @@ tic-tac-toe.
   its top, and Jell-E follows it.
 - `jelle tictactoe` sets up a game without Claude.
 
-**The secret one: its revenge.** Beat it, and then rub it in ("haha, you
-suck", "loser"), and it snaps. It turns evil (see [Feelings](#feelings)),
-the cute board glitches and bleeds away, and then it takes over your
-computer: every screen glitches to black. On the screen it's on, words come
-out of the dark ("you laughed at me." ... "beat me... and you can leave."),
+**Cheating.** On your turn, press *Cheat* on the board and Jell-E looks
+away for five seconds: it turns its head right round, looking up at
+something, whistling a little tune (sometimes it says what it's looking at).
+Its O's start to fidget: click one and your X goes over it. That's your
+move; it looks back a moment later and plays on. Once a turn.
+
+- Mostly it doesn't notice. Now and then it squints at the board as it
+  looks back: "Hmm...? Wait... was that there before?". Win with a cheat and
+  it's puzzled: "Hey... how did that happen?"
+- But every time you get away with it, it's likelier to turn round right as
+  you do it: one in ten the first time, about one in five the second, half
+  the time by the fourth, nine in ten by the seventh.
+- **Caught.** It catches you in the act: your X stops half-drawn over its O,
+  its whistle dies in its throat, and everything stops. Not a word. It stares
+  at you, the light gone out of its eyes (just a pinprick of white), and its
+  sweet little smile starts to spread: wider and wider, up toward its eyes,
+  far too wide for its face, parting on rows of little teeth, while its head
+  tilts slowly over and the colour drains out of it and the board. A ringing
+  in your ears, a low drone swelling. The board says "i saw that." Then a
+  moment of total silence... and with no warning it's evil, all at once, in
+  your face, filling the screen, jaw wide, screaming; the board blacks out
+  and shreds; and its revenge takes over your computer. It laughs.
+- Getting caught resets the odds.
+
+**Its revenge.** Every screen glitches to black. On the screen it's on,
+words come out of the dark ("i saw that." ... "cheaters don't get to
+leave." ... "beat me... and you can go."),
 and a demonic board is clawed into the screen, dripping, a sigil turning
 slowly behind it, while Jell-E looms beside it, big, staring at you. A
 horror score plays (made on the spot: a low drone, wind, a heartbeat, a
@@ -469,8 +491,8 @@ detuned music box far away), and you're trapped until you beat it again.
 - Every so often, rarely, it jumpscares you: the music cuts out, nothing
   happens for a moment... and then it's in your face, filling the screen,
   jaw wide, screaming.
-- Beat it and it screams one last time, the screen shatters, and it snaps
-  out of it: "just kidding!"
+- Beat it (fair and square, this time) and it screams one last time, the
+  screen shatters, and it snaps out of it: "just kidding!"
 
 **Getting out early:** it's a prank, so it never really traps you.
 
@@ -483,10 +505,9 @@ detuned music box far away), and you're trapped until you beat it again.
 - Quitting Jell-E (`jelle off`, or the tray menu) ends it too, as does
   anything going wrong with it, and Windows shutting down or signing out.
 
-It only happens right after you've beaten it at tic-tac-toe and then
-insulted it: being mean to it any other time just upsets it, and so does
-insulting it after it won. `jelle revenge` (not in `jelle help`) starts it
-without Claude, to try it out.
+It only happens when it catches you cheating: insulting it or beating it
+just upsets it (or makes it a good sport about it). `jelle revenge` (not in
+`jelle help`) starts its revenge straight away, to try it out.
 
 How it works: the Game tool (`desktop/games.js`) opens the board's window
 (`desktop/game/`: `game.html` with `board.js`, which draws all three of its
@@ -496,8 +517,15 @@ game: the rules and how Jell-E picks its moves are `desktop/tictactoe.js`
 `NICE_SLIP` there, and `SLIP` in `desktop/revenge.js` for the revenge,
 round by round). When a game ends it leaves Claude a note for your next
 message (`Chat#note` in `desktop/chat.js`), so Claude knows you've just
-beaten it; Claude starts its revenge with `[evil]` and the tool's
-`revenge`. `desktop/revenge.js` puts a window over every screen and keeps
+beaten it. Cheating is `desktop/games.js` too (how long it looks away:
+`AWAY_MS`; the odds of being caught: `CATCH`; how long it grins before it
+snaps: `CREEP_MS`, `SNAP_MS`); Jell-E's side of it (looking away, the
+creeping grin, snapping evil all at once) is in `js/sim/feel.js`, the grin
+on its cute face in `js/shaders/jelly.js` (`uFaceCreep`: the same grin
+shape its evil face has), and the board's side in `desktop/game/board.js`
+and `horror.js` (the whistle, the dread). Claude isn't asked: it all happens
+by itself, and Claude is told while the revenge is on.
+`desktop/revenge.js` puts a window over every screen and keeps
 them there, and plays the rounds, the clock and the jumpscares (how often:
 `SCARE_FIRST`, `SCARE_EVERY`; the clock: `TURN_TIME`). Jell-E looms and
 jumps out at you by being drawn bigger somewhere else on the screen, like
@@ -916,7 +944,7 @@ Jell-E/
 │   ├── windows-mcp.js      runs Windows-MCP (with uv) and talks to it as an MCP client
 │   ├── morph.js            the Morph tool: Claude draws a shape for Jell-E to turn into
 │   ├── zoom.js             the Zoom tool: up close in the middle of the screen, and back (`jelle zoom`)
-│   ├── games.js            the Game tool: tic-tac-toe in a window of its own, Jell-E's moves, its notes for Claude (`jelle tictactoe`)
+│   ├── games.js            the Game tool: tic-tac-toe in a window of its own, Jell-E's moves, cheating and getting caught, its notes for Claude (`jelle tictactoe`)
 │   ├── tictactoe.js        tic-tac-toe's rules, and how Jell-E picks its moves (minimax, with slips)
 │   ├── revenge.js          its revenge: every screen taken over until you beat it, the clock, the jumpscares, the ways out
 │   ├── game-preload.js     bridge between a game's window and the app (window.jelleGame)

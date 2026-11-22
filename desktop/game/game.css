@@ -185,9 +185,19 @@ button { font: inherit; }
   animation: dots 1.1s steps(4) infinite;
 }
 @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+.actions {
+  position: relative;
+  height: 35px;
+  margin-top: 4px;
+}
+.again, .cheat {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
 .again {
-  display: block;
-  margin: 4px auto 0;
   padding: 7px 22px;
   border: 0;
   border-radius: 999px;
@@ -199,8 +209,108 @@ button { font: inherit; }
   cursor: pointer;
   visibility: hidden;
 }
-.is-over .again { visibility: visible; animation: pop 400ms cubic-bezier(0.2, 1.8, 0.4, 1) both; }
+.is-over .again { visibility: visible; animation: again-in 400ms cubic-bezier(0.2, 1.8, 0.4, 1) both; }
+@keyframes again-in {
+  from { transform: translateX(-50%) scale(0.2); opacity: 0; }
+  50% { opacity: 1; }
+  to { transform: translateX(-50%); opacity: 1; }
+}
 .again:hover { filter: brightness(1.08); }
+
+/* Cheat: a sneaky little button (Jell-E looks away). While it's looking away, it drains: that's how long you have. */
+.cheat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  padding: 6px 16px 6px 12px;
+  border: 1px solid rgba(43, 95, 174, 0.25);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  color: #5d7fb6;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  transition: opacity 200ms, background 200ms;
+}
+.cheat:hover:not(:disabled) { background: #fff; color: #2b5fae; }
+.cheat:disabled { cursor: default; }
+.cheat.is-used { opacity: 0.4; }
+.is-over .cheat { visibility: hidden; }
+.cheat__eye { width: 18px; height: 18px; flex: none; }
+.cheat__eye path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.cheat__label { position: relative; }
+.cheat.is-away {
+  border-color: rgba(255, 111, 145, 0.6);
+  background: #fff2f5;
+  color: #e0476f;
+  opacity: 1;
+}
+.cheat.is-away::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 111, 145, 0.22);
+  transform-origin: left;
+  animation: drain var(--ms, 5000ms) linear forwards;
+}
+@keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* Its O's, while it's looking away: click one to put your X over it. They fidget, nervously. */
+.is-away .cell.is-swappable { cursor: pointer; }
+.is-away .cell.is-swappable .mark--o { animation: pop 460ms cubic-bezier(0.2, 1.9, 0.4, 1) both, fidget 900ms ease-in-out infinite; } /* (pop kept in the list: taking fidget off again doesn't pop it in afresh) */
+.is-away .cell.is-swappable:hover { background: rgba(255, 255, 255, 0.55); }
+.is-away .cell.is-swappable:hover::after {
+  content: "";
+  position: absolute;
+  inset: 30%;
+  background:
+    linear-gradient(45deg, transparent 44%, rgba(255, 111, 145, 0.55) 44% 56%, transparent 56%),
+    linear-gradient(-45deg, transparent 44%, rgba(255, 111, 145, 0.55) 44% 56%, transparent 56%);
+}
+@keyframes fidget {
+  0%, 100% { rotate: 0deg; scale: 1; }
+  30% { rotate: -5deg; scale: 0.97; }
+  70% { rotate: 5deg; scale: 1.02; }
+}
+/* ...and one goes: your X in its place */
+.mark--o.is-swapped { animation: swapped 240ms ease-in forwards; }
+@keyframes swapped { to { transform: scale(0.1) rotate(90deg); opacity: 0; } }
+
+/* Caught: your X stops half-drawn over its O, and everything freezes; the colour drains out. */
+.mark--x.is-caught-x path { animation: draw-caught 130ms ease-out forwards; }
+.mark--x.is-caught-x path + path { animation: none; }
+@keyframes draw-caught { to { stroke-dashoffset: 0.42; } }
+.card.is-caught {
+  filter: saturate(0.08) brightness(0.78) contrast(1.15);
+  transition: filter 2.2s cubic-bezier(0.5, 0, 0.9, 0.6);
+}
+.card.is-caught .card__bar { -webkit-app-region: no-drag; }
+.card.is-caught .blob,
+.card.is-caught .mark--o,
+.card.is-caught .cheat::before,
+.card.is-caught .status::after { animation-play-state: paused; }
+.card.is-caught .cell, .card.is-caught .cheat, .card.is-caught .card__close { cursor: default; pointer-events: none; }
+.status.is-saw {
+  color: #5a0a12;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+/* ...and it snaps: the lights go out (strobing black and dark red), then the board goes bad. */
+.card__black {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+}
+.card.is-snap .card__black { opacity: 1; }
+.card.is-snap { animation: none; transform: translate(var(--jx), var(--jy)); filter: none; transition: none; }
+.card.is-snap.is-shred {
+  animation: corrupt-fade 0.65s ease-in forwards;
+  clip-path: polygon(0 0, 100% 0, 100% var(--cut, 40%), 0 calc(var(--cut, 40%) + 3%), 0 100%, 100% 100%, 100% calc(var(--cut, 40%) + 6%), 0 calc(var(--cut, 40%) + 6%));
+}
 
 /* The cute board goes bad (its revenge is starting). */
 .card.is-corrupt {

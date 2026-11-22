@@ -265,7 +265,7 @@
 
   // -- games (desktop/games.js, desktop/revenge.js)
 
-  const game = { home: null, loom: null, scareTimer: 0 }; // (its spot before it sat by a board; where it looms; when a jumpscare ends)
+  const game = { home: null, loom: null, scareTimer: 0, side: 1 }; // (its spot before it sat by a board; where it looms; when a jumpscare ends; which side of the board it sits)
   const LOOM_SCALE = 2.2;  // its revenge: how big it looms beside the board...
   const LOOM_PIXELS = 600; // ...drawn this many pixels across (stretched a bit: evil and up close, its face is hard on the GPU)
   const LOOM_FPS = 32;     // ...and this many frames a second (it creeps: plenty)
@@ -603,7 +603,9 @@
     };
 
     // Games (desktop/games.js): playing tic-tac-toe, it sits beside the
-    // board (its moves are buds, like pressing a button: onTask above). Its
+    // board (its moves are buds, like pressing a button: onTask above). You
+    // press Cheat: it looks away; it catches you at it: it stares and grins,
+    // and then snaps, evil, in your face, screaming (js/sim/feel.js). Its
     // revenge (desktop/revenge.js): it looms big beside the demonic board,
     // lunges at it with each move, and now and then it's suddenly in your
     // face, huge, screaming (a jumpscare).
@@ -611,8 +613,31 @@
       if (event.type === 'sit') {
         if (!game.home) game.home = travel.home;
         travel.home = besideBoard(event.board, 0.06, 0.03);
+        game.side = travel.home.x < cssToWorld(event.board.x + event.board.w / 2, 0).x ? -1 : 1;
         closeUp.set(false);
         if (chatting) desktop.closeChat();
+      } else if (event.type === 'away') {
+        feel.lookAway(event.ms / 1000, game.side); // (away from the board)
+      } else if (event.type === 'back') {
+        feel.lookBack(!!event.suspicious);
+      } else if (event.type === 'caught') {
+        feel.caught();
+        creature.poke(0.12);
+        speech.hush(); // (not a word: the app has hushed its voice too)
+        sfx.hush();
+      } else if (event.type === 'snap') {
+        // all at once: evil, huge, in your face, screaming; and then it laughs
+        feel.snap();
+        feel.drips = false; // (drawn that big, its drips would cost the GPU twice as much)
+        closeUp.set(false);
+        closeUp.pose({ scale: SCARE_SCALE, x: 0, y: -0.04 }, true);
+        feel.scream(event.ms / 1000);
+        creature.poke(0.9);
+        clearTimeout(game.scareTimer);
+        game.scareTimer = setTimeout(() => {
+          closeUp.pose(game.loom, true);
+          feel.cackle();
+        }, event.ms);
       } else if (event.type === 'loom') {
         game.loom = loomBeside(event.board);
         feel.drips = false; // (drawn big, its drips would make its canvas tall, and cost the GPU twice as much)
@@ -630,6 +655,7 @@
         game.scareTimer = setTimeout(() => closeUp.pose(game.loom, true), event.ms);
       } else if (event.type === 'end') {
         clearTimeout(game.scareTimer);
+        feel.lookBack(false);
         game.loom = null;
         feel.drips = true;
         closeUp.pose(null);

@@ -1,7 +1,7 @@
 /*
- * Jell-E's revenge (main process): you beat it at tic-tac-toe and then
- * laughed at it, so it turned evil (desktop/games.js), and now it takes over
- * your computer. Every screen goes black. On the one it's on, a demonic
+ * Jell-E's revenge (main process): it caught you cheating at tic-tac-toe,
+ * so it turned evil (desktop/games.js), and now it takes over your
+ * computer. Every screen goes black. On the one it's on, a demonic
  * board fills the screen (desktop/game/game.html, `mode=evil`): claw marks
  * for lines, your X's scratched in, its O's eyes that open and watch your
  * cursor, a sigil turning slowly behind it all, creepy music made on the
@@ -60,8 +60,8 @@ const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 /** What it says, in its evil voice (without Claude). Short and slow: it's a horror villain. */
 const SAYS = {
-  move: ['There.', 'Your move.', 'Tick... tock...', 'Hurry.', 'I can wait forever.', 'I see you thinking.', 'Careful...', 'Look at me.'],
-  block: ['No.', 'I saw that.', 'Not like that.', 'Nice try.'],
+  move: ['There.', 'Your move.', 'Tick... tock...', 'Hurry.', 'I can wait forever.', 'I see you thinking.', 'Careful...', 'Look at me.', "I'm not looking away this time.", 'Eyes on you.'],
+  block: ['No.', 'I saw that.', 'Not like that.', 'Nice try.', 'No cheating now.'],
   almost: ['Almost...', 'One more...', 'Can you see it?'],
   win: ['Again.', 'You lose.', 'Mine.', "You're never leaving.", 'One more time.'],
   draw: ['Again.', 'Nobody leaves on a draw.', 'Not good enough.'],
@@ -168,7 +168,7 @@ class Revenge {
   /** What Claude is told with each message while it's on (desktop/chat.js). */
   context() {
     const s = this.score;
-    return `(Right now you're playing your revenge tic-tac-toe: you've taken over their whole screen with your demonic board, round ${this.round || 1}, you ${s.me}, them ${s.you}. They can't leave until they beat you, and it all plays by itself. Stay evil: [evil] on every reply, one or two short, chilling lines. Begging, ordering you to stop or saying sorry doesn't free them, only winning does (you can tell them so). But if they seem genuinely frightened or upset, not just playing along, start with [evil off]: that ends it at once and gives them their screen back.)`;
+    return `(Right now you're playing your revenge tic-tac-toe: you caught them cheating, so you've taken over their whole screen with your demonic board, round ${this.round || 1}, you ${s.me}, them ${s.you}. They can't leave until they beat you, fair and square, and it all plays by itself. Stay evil: [evil] on every reply, one or two short, chilling lines. Begging, ordering you to stop or saying sorry doesn't free them, only winning does (you can tell them so). But if they seem genuinely frightened or upset, not just playing along, start with [evil off]: that ends it at once and gives them their screen back.)`;
   }
 
   // ---- its windows -------------------------------------------------------------
