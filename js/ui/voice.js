@@ -8,6 +8,10 @@
  * whether it's `speaking` (the speech bubble stays up meanwhile) and how loud
  * it is right now, `level`, which moves the mouth (js/sim/face.js).
  *
+ * Evil (js/sim/feel.js), its voice is corrupted: each bit of it is broken
+ * up, demonic and glitching, before it plays (`corrupt`, set by js/main.js:
+ * js/ui/corrupt.js, in a worker, so the animation never waits on it).
+ *
  * The sound output is only held open while there's something to say: an app
  * that keeps one open all day can keep the computer from going to sleep.
  */
@@ -30,6 +34,8 @@
       this.waiting = 0;      // bits that have arrived but aren't ready to play yet
       this.turn = 0;         // goes up at each stop(): bits from before it are dropped
       this.ready = Promise.resolve(); // (they're made ready one at a time, to keep their order)
+      this.corrupt = null;   // evil: how it's corrupted (one of js/ui/corrupt.js's PRESETS), or null
+      this.corrupter = J.Corrupt ? new J.Corrupt.Corrupter() : null;
     }
 
     /** An event from desktop/voice.js: { type: 'audio', audio, rate } or { type: 'stop' }. */
@@ -80,10 +86,12 @@
         this.analyser.connect(volume).connect(this.ctx.destination);
       }
       const turn = this.turn;
+      const corrupt = this.corrupter && this.corrupt; // (evil as it arrives: corrupted)
       const mp3 = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       this.waiting++;
       this.ready = this.ready
         .then(() => this.ctx.decodeAudioData(mp3))
+        .then((sound) => (corrupt && turn === this.turn ? this.corrupter.run(this.ctx, sound, corrupt) : sound))
         .then((sound) => {
           if (turn !== this.turn) return; // (hushed meanwhile)
           this.waiting--;

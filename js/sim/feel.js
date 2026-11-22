@@ -47,8 +47,54 @@
  * colour comes back, it looks at you with soft eyes, and then it's glad
  * again: a little hop and a giggle.
  *
- * Sad or upset, it doesn't dance (`hush`), and a click on it isn't a cheer
- * (`soft`: sad, it leans into it; `guarded`: upset, it huffs).
+ * Excited (something fun is coming): a "squee!", scrunched up and
+ * quivering, then it bounces on the spot, quick little hops, eyes big and
+ * starry, mouth wide open, glowing; for the big ones it twirls too, and
+ * twinkles fly off it. It can't keep still for a while after (`eager`): it
+ * quivers, and every so often bounces again.
+ *
+ * Scared: "eek!", it jumps (`eek`), eyes wide and white with tiny pupils
+ * (`fear`), mouth open; then it cowers, squashed down and smaller, pale,
+ * trembling, a wobbly mouth, worried brows, a sweat drop by its head
+ * (`sweat`), glancing about nervously, and it shies away from your cursor.
+ * Terrified, it chatters, and dark lines come down over its forehead
+ * (`gloom`). Your cursor rushing at it, or a click on it, makes it jump
+ * again (`jumpy`).
+ *
+ * Disgusted: "ew!", it recoils from you with a shudder, one eye screwed up
+ * and the other narrowed, a crooked grimace (`ick`), and goes green. More
+ * grossed out, it sticks its tongue out ("bleh!": `tongue`); utterly, it
+ * gags too, cheeks puffed. A click on it gets another shudder (`squeamish`).
+ *
+ * Evil (a secret: only when you ask it to play evil): it freezes and stares
+ * at you, glitches, and turns into something out of a horror film, shaded
+ * to look real rather than drawn: dark, wet, translucent flesh, red only
+ * where light gets into it (its thin edges, membranes and strands inside
+ * it), slimy and glistening all over, folded round its eyes and lips, only
+ * its face caught in a dim light, grainy and flickering like old film. Its eyes sink into real hollows in the jelly,
+ * black, glossy eyeballs bulging in them, with a white pupil that never
+ * stops looking at you (it doesn't blink) and shrinks to a pinprick as you
+ * come close (`pupil`). A grin spreads, far too wide (`grin`): a real
+ * hollow, lips stretched back, corners up by its eyes, with real teeth
+ * standing in it, long, crowded, pointed and uneven, red at the roots,
+ * strings of slime between them (js/shaders/jelly.js: evilShape), slime
+ * dripping off its lip. As it spreads it laughs, "heh... heh... heh... HA HA HA HA
+ * HAAA", its jaw dropping and its body bobbing with each one, its head
+ * going back: its own voice laughing (sounds/evil-laugh.mp3, corrupted like
+ * its evil voice), its jaw and body going with how loud it is; but
+ * not over its own words: talking, it waits till it has finished (and
+ * after LAUGH_WAIT, it lets it go).
+ * Dark drips ooze off the bottom of it. It breathes, heavily, its head
+ * tilts slowly over and snaps back, it twitches and glitches (now and then
+ * its old face flickers through), and it creeps up on your cursor. A click
+ * on it and it lunges, jaw wide (`sinister`). Its speech bubble goes black, the
+ * words blood red (js/main.js). It stays that way until it's told to stop
+ * (or, after a good while, by itself); then it glitches back, shakes it
+ * off and giggles: just kidding.
+ *
+ * Sad, upset, scared, disgusted or evil, it doesn't dance (`hush`), and a
+ * click on it isn't a cheer (`soft`: sad, it leans into it; `guarded`:
+ * upset, it huffs; and so on).
  *
  * A feeling doesn't switch off: it stays for a while (longer the bigger the
  * news), then wears off slowly, and it perks up with a little wobble once
@@ -119,6 +165,65 @@
   const BACK_FROM = 0.7;               // it backs off from a cursor nearer than this
   const RELIEF = 1.3;                  // seconds, forgiving you, from letting its breath out to being glad again
 
+  // Excited: its routines (bouncing, quickly), by how excited it is, the
+  // seconds a beat of them takes, and its "squee!" before them
+  const EAGER = [
+    [['bounce', 4, 0.8]],
+    [['bounce', 4, 1], ['shimmy', 2, 1], ['bounce', 4, 1]],
+    [['bounce', 4, 1.2], ['twirl', 4, 0.9], ['jump', 2, 0.7], ['bounce', 4, 1.2]],
+  ];
+  const EAGER_BEAT = 0.27;
+  const SQUEE = [0.22, 0.3, 0.36];
+  const FIDGET = [['bounce', 3, 0.8]]; // still excited: a few quick hops now and then...
+  const FIDGET_EVERY = [1.4, 3];       // ...this many seconds apart
+  const TWINKLES = [0, 3, 6];          // times it throws off twinkles as it bounces, at most
+  const SPARKLE = PARTY.length + 1;    // (its twinkles are droplets: this is their colour's number)
+  const SPARKLE_TINT = { ...Dance.tintOf('#ffe680'), gain: 1.5 }; // (gold)
+
+  // Scared
+  const EEK = 0.42;                    // seconds its startled jump takes
+  const DART_EVERY = [0.3, 0.85];      // seconds between its nervous glances about
+  const RUSH = 1.4;                    // your cursor coming at it faster than this (world units a second) makes it jump
+
+  // Disgusted
+  const GREEN = Dance.tintOf('#8bd83a'); // the sickly green it turns...
+  GREEN.hue = Math.atan2(Math.sin(GREEN.hue), Math.cos(GREEN.hue)); // (...the short way round: not by way of red)
+  GREEN.sat *= 0.8; // (sickly: duller than it would be...)
+  GREEN.gain *= 0.85; // (...and darker)
+  const RECOIL = 0.5;                  // seconds of its first recoil
+  const BLEH = 1.35;                   // seconds its tongue is out for...
+  const BLEH_EVERY = [3.5, 6.5];       // ...and between one "bleh!" (or gag) and the next
+  const GAG = 1;                       // seconds a gag takes
+
+  // Evil
+  const FREEZE = 0.45;                 // seconds it freezes and stares before it turns
+  const UNTURN = 1.5;                  // seconds snapping out of it: a glitch, it shakes it off, a giggle
+  const GLITCH_EVERY = [1.6, 5];       // seconds between glitches...
+  const GLITCH = [0.08, 0.24];         // ...and how long one lasts
+  const TILT_EVERY = [2, 4.5];         // seconds between its head tilting over (or snapping back)
+  const DRIP_EVERY = [0.7, 1.6];       // seconds between drips of ooze...
+  const DRIP_LIFE = [1.4, 1.8];        // ...how long one lasts...
+  const DRIP_HANG = 0.6;               // ...hanging on for this long before it falls...
+  const DRIP_PULL = 0.35;              // ...this fast (world units a second, a second)...
+  const DRIP_FALL = 0.28;              // ...so it gets no further down than about this
+  const HEART = 1.15;                  // seconds a heartbeat takes
+  const OOZE = PARTY.length + 2;       // (its drips are droplets too)
+  // ...its laugh as it turns, made up (js/ui/sfx.js: only if its recorded one can't be had): [when (seconds from its start), how loud, how long, the vowel]
+  const LAUGH_AT = FREEZE + 0.85;      // (it starts as its grin spreads, or once it has finished talking...)
+  const LAUGH_WAIT = 20;               // (...unless that's this many seconds later still: then it doesn't)
+  const LAUGH_SPAN = 5;                // seconds its laugh (the recording of it: js/main.js) goes on for, about
+  const LAUGH = [
+    [0, 0.5, 0.17, 'e'], [0.45, 0.55, 0.17, 'e'], [0.85, 0.6, 0.17, 'e'],
+    [1.25, 0.8, 0.14, 'a'], [1.43, 0.9, 0.14, 'a'], [1.61, 0.95, 0.14, 'a'], [1.79, 1, 0.14, 'a'], [1.97, 1, 0.14, 'a'], [2.17, 0.95, 0.42, 'a'],
+  ];
+  const OOZE_TINT = { hue: HOT.hue, sat: 1.2, gain: 0.45 };
+
+  // How long each feeling lasts (config.feel): [stays that way, wears off over]
+  const LASTS = {
+    sad: ['hold', 'ease'], cross: ['grudge', 'cool'], fear: ['fright', 'calm'], ick: ['queasy', 'settle'], eager: ['eager', 'unwind'],
+  };
+  const MOODS = Object.keys(LASTS);
+
   const frac = (v) => v - Math.floor(v);
 
   class Feel {
@@ -171,6 +276,57 @@
       this.flatterDepth = 0; // ...and how pink that is
       this._shy = false;     // a bashful giggle to come, next frame
 
+      // excited, scared, disgusted (moods too, like sad and cross)
+      this.fear = 0;         // 0..1: how scared it is right now
+      this.ick = 0;          // 0..1: how grossed out
+      this.eager = 0;        // 0..1: how excited
+      this.eek = -1;         // seconds into a startled jump (-1: it isn't)
+      this._eekSize = 1;     // ...how big a one (1..3)
+      this.dart = { x: 0, y: 0 }; // where it's glancing, scared
+      this.nextDart = 0;
+      this._cursor = null;   // where your cursor was last frame (is it rushing at it?)
+      this._calmFor = 0;     // seconds before it can be made to jump again by your cursor
+      this.shudder = 0;      // a shudder, fading
+      this.bleh = -1;        // seconds into sticking its tongue out (-1: it isn't)
+      this.tongue = 0;       // 0..1: how far out its tongue is
+      this.gag = -1;         // seconds into a gag (-1: it isn't)
+      this.nextBleh = 0;
+      this._gags = 0;
+      this._up = 0;          // excited: how high it is in its hop (0..1)
+      this._squee = false;   // ...scrunched up before it starts
+      this.nextFidget = 0;
+
+      // evil (a secret)
+      this.evil = 0;         // 0..1: how evil it looks
+      this.evilT = -1;       // seconds since it turned (-1: it isn't evil)
+      this.evilLeft = 0;     // seconds it stays evil unless it's told again
+      this.unevil = -1;      // seconds since it snapped out of it (-1: it hasn't just)
+      this.grin = 0;         // 0..1: how far its grin has spread
+      this.pupil = 0;        // how big its (white) pupils are: 1 as usual, smaller as you come close
+      this.glare = 0;        // 0..1: the glint in its eyes (as it comes to)
+      this.jaw = 0;          // 0..1: how far its jaw is open (not talking)
+      this.lunge = 0;        // a lunge at you, fading
+      this.laughNow = false; // it starts laughing, this frame (js/main.js: the sound of it)
+      this.laughFrom = -1;   // ...when it did (evilT), or -1
+      this.talking = false;  // is it talking (its voice, or its blips)? It doesn't laugh over itself
+      this.ha = 0;           // 0..1: a "ha", right now (its jaw drops, it bobs)
+      this.laughBack = 0;    // 0..1: its head back, laughing
+      this.heart = 0;        // 0..1: its heartbeat, throbbing
+      this.glitch = 0;       // 0..1: glitching, this frame
+      this.glitchSeed = 0;   // ...which way
+      this.glitchLeft = 0;   // seconds left of this glitch
+      this.nextGlitch = 0;
+      this._slip = false;    // its old face flickering through, this frame
+      this._slips = false;   // ...in this glitch
+      this.headTilt = 0;     // its head's tilt (radians), over to one side...
+      this.tiltTo = 0;       // ...heading for this
+      this.tiltRate = 1;     // ...this quickly (slowly, or snapping)
+      this.nextTilt = 0;
+      this.nextDrip = 0;
+      this.stare = { x: 0, y: 0, side: 1 }; // the way to your cursor: it never takes its eyes off it
+      this._sil = [0, 0, 0, 0];
+      this._evilBox = false; // (its canvas is kept around it, and its drips)
+
       // what comes out each frame (see the top)
       this.offset = { x: 0, y: 0 };
       this.warp = { sx: 1, sy: 1, lean: 0 };
@@ -180,11 +336,19 @@
       // (like the dance's face, plus: `act` how much of its face this takes
       // over, `sad`, `shine`, `tremble`, `tears`: the size of the tear under
       // each eye and how far down the cheek it is, `cross`, `mark`: its
-      // anger mark, and `glee`)
+      // anger mark, `glee`; `fear`, `sweat`, `gloom`, `ick`, `tongue`,
+      // `star`: its starry eyes; and evil: `evil`, `grin`, `pupil`, `glare`,
+      // and `tiltRate`, how quickly its head tilts (0: as usual))
       this.face = {
         act: 0, eyes: 1, calm: 0, joy: 0, squint: 0, blush: 0, lookX: 0, lookY: 0, look: 0, tilt: 0, roll: 0, mouth: 0, wide: 0, round: 0,
         sad: 0, shine: 0, tremble: 0, tears: [0, 0, 0, 0], cross: 0, mark: 0, glee: 0,
+        fear: 0, sweat: 0, gloom: 0, ick: 0, tongue: 0, star: 0, evil: 0, grin: 0, pupil: 0, glare: 0, tiltRate: 0,
       };
+      // evil, its body: [how dark, glitching, which way, its heartbeat] (for the renderer)
+      this.dark = [0, 0, 0, 0];
+      this.jolt = { x: 0, y: 0 }; // a jump, a tremble, a shudder, a twitch: on top of where it's heading, this frame
+      this._squash = 0;      // ...squashed (or, less than 0, stretched) by these, this frame
+      this._lean = 0;        // ...and leant
       this.poke = 0;         // a squish to give its body this frame (0: none)
       this.splash = 0;       // droplets to throw this frame
       this.cheer = false;    // a cheer this frame
@@ -212,13 +376,23 @@
 
     /**
      * Claude's reply says how it feels: `feeling` is 'celebrate', 'comfort',
-     * 'upset' or 'blush', with `level` 1 (a little) to 3 (a lot), or 'forgive'.
+     * 'upset', 'blush', 'excited', 'scared' or 'disgusted', with `level` 1
+     * (a little) to 3 (a lot), or 'forgive'; or 'evil' (level 0: stop).
      */
     start(feeling, level) {
+      if (feeling === 'evil') {
+        if (Number(level) === 0) this._unevil();
+        else this._evil();
+        return;
+      }
+      if (this.evilT >= 0) this._unevil(); // (anything else, and it snaps out of it)
       level = clamp(Math.round(Number(level) || 2), 1, 3);
       if (feeling === 'celebrate') this._celebrate(level);
       else if (feeling === 'comfort') this._moody('sad', level);
       else if (feeling === 'upset') this._moody('cross', level);
+      else if (feeling === 'scared') this._moody('fear', level);
+      else if (feeling === 'disgusted') this._moody('ick', level);
+      else if (feeling === 'excited') this._excited(level);
       else if (feeling === 'forgive') this._forgive();
       else if (feeling === 'blush') this._blush(level);
     }
@@ -243,9 +417,44 @@
       if (this.mood && this.mood.level >= 3) this.steam = Math.max(this.steam, 1);
     }
 
-    /** Is it too sad for you, or too cross with you, to dance? */
+    /** Clicked while it's scared: it jumps out of its skin. */
+    startled() {
+      this._jump(Math.max(2, this.mood && this.mood.kind === 'fear' ? this.mood.level : 2));
+    }
+
+    /** Clicked while it's grossed out: a shudder, and it recoils. */
+    shuddered() {
+      this.shudder = 1;
+    }
+
+    /** Clicked while it's evil: it lunges at you, jaw wide, head snapping straight. */
+    lunged() {
+      this.lunge = 1;
+      this.tiltTo = 0;
+      this.tiltRate = 30;
+      this.nextTilt = rand(1.5, 2.5);
+      this.glitchLeft = Math.max(this.glitchLeft, 0.14);
+      this._slips = false;
+    }
+
+    /** Is it too sad for you, too cross with you, scared, grossed out or evil, to dance? */
     get hush() {
-      return this.sad > 0.3 || this.cross > 0.3;
+      return this.sad > 0.3 || this.cross > 0.3 || this.fear > 0.3 || this.ick > 0.3 || this.evil > 0.2 || this.evilT >= 0;
+    }
+
+    /** Scared: a click on it (or your cursor rushing at it) makes it jump. */
+    get jumpy() {
+      return this.fear > 0.2;
+    }
+
+    /** Grossed out: a click on it gets a shudder. */
+    get squeamish() {
+      return this.ick > 0.2;
+    }
+
+    /** Evil: a click on it, and it lunges at you. */
+    get sinister() {
+      return this.evil > 0.5;
     }
 
     /** Sad for you: a click on it should be a gentle one. */
@@ -266,7 +475,8 @@
     /** Does any of it show (its shape, its colour)? */
     get shows() {
       return this.on > 1e-3 || this.sad > 1e-3 || this.cross > 1e-3 || this.glee > 1e-3 || this.flash > 0.01 ||
-        this.relief >= 0 || Math.abs(this.tint.hue) > 1e-3 || Math.abs(this.tint.sat - 1) > 1e-3;
+        this.fear > 1e-3 || this.ick > 1e-3 || this.eager > 1e-3 || this.evil > 1e-3 || this.evilT >= 0 || this.unevil >= 0 ||
+        this.eek >= 0 || this.relief >= 0 || Math.abs(this.tint.hue) > 1e-3 || Math.abs(this.tint.sat - 1) > 1e-3;
     }
 
     /** Is something going on that should be drawn at the full frame rate? */
@@ -274,6 +484,9 @@
       if (this.act || this.on > 1e-3 || this.sparkCount > 0 || this.flash > 0.01 || this.sigh >= 0) return true;
       if (this.drops[0].t >= 0 || this.drops[1].t >= 0) return true;
       if (this.huff > 0.02 || this.steam > 0 || this.relief >= 0 || this.guard > 0.02) return true;
+      // (trembling, quivering, shuddering, glitching...)
+      if (this.fear > 1e-3 || this.eager > 1e-3 || this.eek >= 0 || this.shudder > 0.02 || this.bleh >= 0 || this.gag >= 0) return true;
+      if (this.evil > 1e-3 || this.evilT >= 0 || this.unevil >= 0) return true;
       return !!this.mood && this.mood.t < 2.5; // (its face falling, or hardening)
     }
 
@@ -294,7 +507,11 @@
       this.glee = 0;
     }
 
-    /** Bad news ('sad': it feels for you), or you were mean to it ('cross': it's upset with you). */
+    /**
+     * Bad news ('sad': it feels for you), you were mean to it ('cross': it's
+     * upset with you), something scary ('fear'), something gross ('ick'), or
+     * something fun coming up ('eager').
+     */
     _moody(kind, level) {
       const c = this.cfg;
       // No more celebrating.
@@ -304,13 +521,24 @@
       const was = this.mood && this.mood.kind === kind ? this.mood : null;
       if (!was) this._clearMood();
       const i = (was ? Math.max(level, was.level) : level) - 1;
-      const feeling = kind === 'sad' ? this.sad : this.cross;
+      const feeling = this[kind];
+      const [hold, ease] = LASTS[kind];
       // (already feeling it: no "oh!", it just goes on, or gets worse)
-      this.mood = {
-        kind, level: i + 1, depth: c.depth[i], t: was && feeling > 0.2 ? OH : 0,
-        hold: (kind === 'sad' ? c.hold : c.grudge)[i], ease: (kind === 'sad' ? c.ease : c.cool)[i],
-      };
-      if (kind === 'sad') {
+      this.mood = { kind, level: i + 1, depth: c.depth[i], t: was && feeling > 0.2 ? OH : 0, hold: c[hold][i], ease: c[ease][i] };
+      if (kind === 'fear') {
+        // "eek!" (not again if it's still jumpy, unless this is worse)
+        if (!was || feeling < 0.3 || level > was.level) this._jump(i + 1);
+        this.nextDart = rand(0.4, 0.7);
+      } else if (kind === 'ick') {
+        // "ew!": it recoils, with a shudder; more grossed out, a "bleh!" (or a gag) in a moment
+        this.mood.t = 0;
+        this.shudder = 1;
+        this._gags = 0;
+        this.nextBleh = i + 1 >= 2 ? 0.55 : Infinity;
+      } else if (kind === 'eager') {
+        this.mood.t = 0;
+        this.nextFidget = rand(FIDGET_EVERY[0], FIDGET_EVERY[1]);
+      } else if (kind === 'sad') {
         this.nextSigh = rand(3.5, 5.5);
         if (i + 1 >= 3) {
           this.tearsLeft = TEARS;
@@ -340,6 +568,53 @@
       this.tearsLeft = 0;
       this.hmph = -1;
       this.steam = 0;
+      this.bleh = -1;
+      this.gag = -1;
+    }
+
+    /** Something fun is coming: a "squee!", and it bounces on the spot (and can't keep still for a while). */
+    _excited(level) {
+      this._moody('eager', level);
+      this.act = this._routine(EAGER[level - 1], level, SQUEE[level - 1], 'eager', EAGER_BEAT);
+    }
+
+    /** "Eek!": a startled jump (`size` 1..3). */
+    _jump(size) {
+      this.eek = 0;
+      this._eekSize = size;
+      this.poke = Math.max(this.poke, 0.25 + 0.12 * size);
+      if (size >= 3) this.splash = Math.max(this.splash, 6); // (it jumps out of its skin)
+      this._calmFor = 1.2;
+    }
+
+    /** "Play evil": it turns (or, already evil, stays that way for longer). */
+    _evil() {
+      if (this.evilT < 0) {
+        this._clearMood();
+        this.act = null;
+        this.glee = 0;
+        this.relief = -1;
+        this.flatterT = 0;
+        this.evilT = 0;
+        this.unevil = -1;
+        this.nextGlitch = rand(GLITCH_EVERY[0], GLITCH_EVERY[1]);
+        this.nextTilt = rand(1, 2);
+        this.tiltTo = 0;
+        this.nextDrip = 3;
+        this.laughFrom = -1;
+      }
+      this.evilLeft = this.cfg.evil;
+    }
+
+    /** Told to stop playing evil (or it's had enough): it snaps out of it. */
+    _unevil() {
+      if (this.evilT < 0) return;
+      this.evilT = -1;
+      this.unevil = 0;
+      this.glitchLeft = 0;
+      for (let i = 0; i < this.max; i++) if (this.scolor[i] === OOZE) this.slife[i] = 0; // (its drips are gone with it)
+      this.tiltTo = 0;
+      this.tiltRate = 20;
     }
 
     /**
@@ -378,10 +653,16 @@
      * sitting, { left, right, down, up }; `reach`: how far its moves take it
      * of what's said here, and `scale` how much bigger it's drawn (zoomed
      * in: js/main.js); `at`: where it's sitting, `cr` the creature and
-     * `cursor` where your cursor is ({ x, y }, world units).
+     * `cursor` where your cursor is ({ x, y }, world units); `talking`: it's
+     * saying something (it doesn't laugh over itself); `level`: how loud its
+     * voice is (0..1), and `voicedLaugh`: its laugh is its voice (the app
+     * plays a recording: its jaw and body go with how loud that is, not LAUGH).
      */
-    update(dt, { free = true, dancing = false, room, reach = 1, scale = 1, at, cr, cursor }) {
+    update(dt, { free = true, dancing = false, room, reach = 1, scale = 1, at, cr, cursor, talking = false, level = 0, voicedLaugh = false }) {
       this.time += dt;
+      this.talking = talking;
+      this.level = level;
+      this.voicedLaugh = voicedLaugh;
       this.poke = 0;
       this.splash = 0;
       this.cheer = false;
@@ -401,9 +682,13 @@
       f.eyes = 1;
       f.calm = f.joy = f.squint = f.blush = f.lookX = f.lookY = f.look = f.tilt = f.roll = f.mouth = f.wide = f.round = 0;
       f.shine = f.tremble = f.mark = 0;
+      f.sweat = f.gloom = f.tongue = f.evil = f.grin = f.pupil = f.glare = f.tiltRate = 0;
+      this.jolt.x = this.jolt.y = 0;
+      this._squash = this._lean = 0;
 
       this._bubbly(dt, move);
       this._moodOn(dt, cr, cursor, at, reach, move, scale);
+      this._evilOn(dt, cr, cursor, move);
       const a = this.act;
       if (a) this._perform(dt, a, pose, move, cr, scale);
       this.on = approach(this.on, a && move && !a.done ? 1 : 0, a && !a.done ? 14 : 5, dt);
@@ -413,29 +698,39 @@
       const on = this.on;
       const sad = this.sad;
       const cross = this.cross;
+      const fear = this.fear;
+      const ick = this.ick;
+      const eager = this.eager;
+      const evil = this.evil;
       this._stage(dt, a && move ? a : null, room);
       const k = on * this.stage.fit;
       // (bristling: it shakes)
       const shake = 0.005 * this._bristle * Math.sin(this.time * 70) * (move ? 1 : 0);
-      this.offset.x = (pose.x * k + this.stage.x) + this.near.x + shake;
-      this.offset.y = (pose.y * k + this.stage.y) + this.near.y;
+      this.offset.x = (pose.x * k + this.stage.x) + this.near.x + shake + (move ? this.jolt.x : 0);
+      this.offset.y = (pose.y * k + this.stage.y) + this.near.y + (move ? this.jolt.y : 0);
       if (room) {
         // (never further than there's room for)
         if (room.left + room.right > 0) this.offset.x = clamp(this.offset.x, -room.left, room.right);
         if (room.down + room.up > 0) this.offset.y = clamp(this.offset.y, -room.down, room.up);
       }
       this.spin = pose.spin * on;
-      const squash = clamp(pose.squash * on, -1.6, 2.2);
-      // sad, it sags; cross, it draws itself up; forgiving you, it lets its breath out
-      const stand = (1 - this.cfg.droop * this._sag) * (1 + 0.05 * cross) * (1 - 0.07 * this._exhale);
+      const squash = clamp(pose.squash * on + (move ? this._squash : 0), -1.6, 2.2);
+      // sad, it sags; cross, it draws itself up; forgiving you, it lets its breath out;
+      // scared, it cowers; evil, it looms
+      const stand = (1 - this.cfg.droop * this._sag) * (1 + 0.05 * cross) * (1 - 0.07 * this._exhale) * (1 - 0.08 * fear) * (1 + 0.07 * evil);
       this.warp.sy = (1 - c.squash * squash) * stand;
       this.warp.sx = 1 / this.warp.sy;
-      this.warp.lean = c.lean * clamp(pose.lean, -1.2, 1.2) * on + (0.09 * sad - (0.07 + 0.07 * this.guard) * cross) * this.side;
-      this.size = 1 + this.cfg.puff * cross * (1 + 0.35 * this.huff + 0.3 * this.guard);
+      this.warp.lean = c.lean * clamp(pose.lean, -1.2, 1.2) * on +
+        (0.09 * sad - (0.07 + 0.07 * this.guard) * cross - (0.08 + 0.06 * this.guard) * fear - 0.1 * ick) * this.side +
+        0.1 * evil * this.stare.side + (move ? this._lean : 0);
+      const lvl = this.mood ? this.mood.level : 1;
+      const breath = evil * (0.075 + 0.025 * Math.sin(this.time * 1.7) + 0.015 * this.heart);
+      this.size = (1 + this.cfg.puff * cross * (1 + 0.35 * this.huff + 0.3 * this.guard)) *
+        (1 - this.cfg.cower * fear * (0.4 + 0.2 * lvl)) * (1 + 0.04 * eager) * (1 + breath);
 
       this._colour(dt, a, move);
 
-      // its face: celebrating, sad for you, upset with you, or forgiving you
+      // its face: celebrating, evil, forgiving you, or how it feels about you
       if (a && a.kind === 'party' && !a.done) {
         if (move) {
           f.look = 0.8 * Math.max(on, a.t < a.pre ? 1 : 0);
@@ -444,18 +739,33 @@
           f.tilt = pose.tilt * on;
           f.roll = pose.roll * on;
         }
+      } else if (evil > 1e-3 || this.evilT >= 0 || this.unevil >= 0) {
+        this._evilFace(f);
       } else if (this.relief >= 0) {
         this._reliefFace(f);
-      } else if (this.mood ? this.mood.kind === 'cross' : cross > sad) {
-        this._crossFace(f, cross);
-      } else if (sad > 0 || this.mood) {
-        this._sadFace(f, sad);
+      } else {
+        const kind = this.mood ? this.mood.kind : this._strongest();
+        if (kind === 'cross') this._crossFace(f, cross);
+        else if (kind === 'fear') this._fearFace(f, fear);
+        else if (kind === 'ick') this._ickFace(f, ick);
+        else if (kind === 'eager') this._eagerFace(f, eager, a && a.kind === 'eager' ? a : null);
+        else if (kind === 'sad') this._sadFace(f, sad);
       }
       // (dancing to music, or busy: its face stays as it is, and cheers)
       if (a && a.kind === 'party' && !move) f.act = 0;
       f.sad = sad;
       f.cross = cross;
       f.glee = this.glee;
+      f.fear = fear;
+      f.ick = ick;
+      f.star = a && a.kind === 'eager' && this._squee ? 0 : eager; // (scrunched up, its eyes are shut)
+      f.tongue = this.tongue;
+      // evil, its body: how dark, glitching, which way, its heartbeat
+      const d = this.dark;
+      d[0] = evil;
+      d[1] = this.glitch;
+      d[2] = this.glitchSeed;
+      d[3] = this.heart;
       // its blush: only when you've complimented it (in quickly, out slowly)
       this.flatterT = Math.max(0, this.flatterT - dt);
       const pink = this.flatterT > 0 ? this.flatterDepth : 0;
@@ -503,6 +813,20 @@
         }
         if (beat < 0) {
           if (move) this.on = Math.max(this.on, smoothstep(0, 0.3, u)); // (the gasp and the crouch show at once)
+          return;
+        }
+      }
+      this._squee = false;
+      if (!a.launched && a.kind === 'eager' && a.pre > 0) {
+        // "squee!": scrunched up, eyes squeezed happy, quivering (its face: _eagerFace)
+        const u = clamp(a.t / a.pre, 0, 1);
+        this._squee = beat < 0;
+        if (move) {
+          pose.squash = 0.9 * smoothstep(0, 0.6, u);
+          pose.x = 0.004 * Math.sin(this.time * 90);
+        }
+        if (beat < 0) {
+          if (move) this.on = Math.max(this.on, smoothstep(0, 0.3, u));
           return;
         }
       }
@@ -571,6 +895,11 @@
         // fireworks at the top of a jump
         if (move && big && (air ? lands > 1 : m.name === 'bounce') && frac(into / lands) > (air ? 0.5 : 0.55)) {
           this._burst(a, `${i}:${Math.floor(into / lands)}`, cr, scale);
+        }
+        if (a.kind === 'eager') {
+          // excited: how high it is in its hop (for its face), and twinkles off the top of some
+          this._up = z.H > 0 ? clamp(pose.y / (2 * z.H), 0, 1) : 0;
+          if (move && m.name === 'bounce' && whole % 2 === 1 && frac(into) > 0.55) this._twinkle(a, `${i}:${whole}`, cr, scale);
         }
         if (big) {
           const up = z.J > 0 ? clamp(pose.y / z.J, 0, 1) : 0;
@@ -680,14 +1009,21 @@
       const white = clamp(this.flash - 1, 0, 0.4) * 2; // (jumping off, it flashes nearly white)
       const sad = this.sad;
       const cross = this.cross;
+      const fear = this.fear;
+      const ick = this.ick;
+      const eager = this.eager;
       const dim = this.cfg.dim;
-      const hue = party > 0.5 ? to.hue : HOT.hue * cross + 0.05 * sad;
-      T.hue = approachAngle(T.hue, hue, party > 0.5 ? 11 : cross > 0 ? 6 : 3.5, dt);
-      T.sat = approach(T.sat, lerp(1, to.sat * (1 - 0.6 * white), party) * (1 - dim * sad) * lerp(1, HOT.sat * 1.1, cross), 10, dt);
-      T.gain = lerp(1, to.gain, party) * (1 + 0.35 * flash + 0.25 * white) * (1 - 0.5 * dim * sad) * (1 + 0.12 * cross * this.huff);
-      // (seething: its glow throbs)
+      // (cross, toward red; grossed out, toward a sickly green; scared, it goes pale)
+      const hue = party > 0.5 ? to.hue : (ick > cross ? GREEN.hue * ick : HOT.hue * cross) + 0.05 * sad;
+      T.hue = approachAngle(T.hue, hue, party > 0.5 ? 11 : cross > 0 || ick > 0 ? 6 : 3.5, dt);
+      T.sat = approach(T.sat, lerp(1, to.sat * (1 - 0.6 * white), party) * (1 - dim * sad) * lerp(1, HOT.sat * 1.1, cross) *
+        (1 - 0.6 * fear) * lerp(1, GREEN.sat, ick) * (1 + 0.25 * eager), 10, dt);
+      T.gain = lerp(1, to.gain, party) * (1 + 0.35 * flash + 0.25 * white) * (1 - 0.5 * dim * sad) * (1 + 0.12 * cross * this.huff) *
+        (1 + 0.15 * fear) * lerp(1, GREEN.gain, ick) * (1 + 0.1 * eager);
+      // (seething: its glow throbs; excited, it pulses)
       const seethe = cross * (0.45 + 0.25 * Math.sin(this.time * 5.5) + 0.6 * this.huff);
-      T.glow = (lerp(1, 1.35, party) + 1.1 * flash + 0.3 * this.glee + seethe) * (1 - 0.65 * sad);
+      const thrill = eager * (0.4 + 0.2 * Math.sin(this.time * 9));
+      T.glow = (lerp(1, 1.35, party) + 1.1 * flash + 0.3 * this.glee + seethe + thrill) * (1 - 0.65 * sad) * (1 - 0.45 * fear);
     }
 
     // ---- its fireworks ----------------------------------------------------------
@@ -749,6 +1085,45 @@
       this.huff = Math.max(this.huff, 0.8);
     }
 
+    /** Excited: a few twinkles thrown up off creature `cr`, once for each `key` (a hop of routine `a`). */
+    _twinkle(a, key, cr, scale) {
+      if (a.burstKey === key) return;
+      a.burstKey = key;
+      if (a.bursts >= TWINKLES[a.level - 1] || !cr) return;
+      a.bursts++;
+      const r = cr.radius[cr.count >> 1];
+      for (let n = 0; n < 3; n++) {
+        const i = this._slot();
+        if (i < 0) return;
+        const angle = rand(0.25, Math.PI - 0.25); // (up, and out to the sides)
+        const speed = rand(0.3, 0.5) / Math.sqrt(scale);
+        this.sx[i] = cr.cx + Math.cos(angle) * r * 0.6;
+        this.sy[i] = cr.cy + Math.sin(angle) * r * 0.6;
+        this.svx[i] = Math.cos(angle) * speed;
+        this.svy[i] = Math.sin(angle) * speed;
+        this.sr[i] = this.cfg.sparkSize * rand(0.45, 0.7);
+        this.sage[i] = 0;
+        this.slife[i] = rand(0.5, 0.8);
+        this.scolor[i] = SPARKLE;
+      }
+    }
+
+    /** Evil: a drip of ooze, oozing out of the bottom of creature `cr` (it hangs there a moment, then falls). */
+    _drip(cr) {
+      const i = this._slot();
+      if (i < 0 || !cr) return;
+      const r = cr.radius[cr.count >> 1];
+      const bottom = cr.silhouetteBounds(this._sil)[1];
+      this.sx[i] = cr.cx + rand(-0.5, 0.5) * r;
+      this.sy[i] = bottom + 0.35 * r;
+      this.svx[i] = 0;
+      this.svy[i] = 0;
+      this.sr[i] = this.cfg.sparkSize * rand(0.8, 1.15);
+      this.sage[i] = 0;
+      this.slife[i] = rand(DRIP_LIFE[0], DRIP_LIFE[1]);
+      this.scolor[i] = OOZE;
+    }
+
     _sparks(dt) {
       const drag = Math.exp(-2.4 * dt);
       let count = 0;
@@ -759,7 +1134,15 @@
           this.slife[i] = 0;
           continue;
         }
-        this.svy[i] += (this.scolor[i] === STEAM ? 0.12 : -0.55) * dt; // (fireworks fall; steam rises)
+        const kind = this.scolor[i];
+        if (kind === OOZE) {
+          // (it hangs on, sagging, then lets go and falls)
+          this.svy[i] = this.sage[i] < DRIP_HANG ? -0.025 : this.svy[i] - DRIP_PULL * dt;
+          this.sy[i] += this.svy[i] * dt;
+          count++;
+          continue;
+        }
+        this.svy[i] += (kind === STEAM ? 0.12 : kind === SPARKLE ? -0.25 : -0.55) * dt; // (fireworks fall; steam rises; twinkles float)
         this.svx[i] *= drag;
         this.svy[i] *= drag;
         this.sx[i] += this.svx[i] * dt;
@@ -779,7 +1162,8 @@
       for (let i = 0; i < this.max && k < limit; i++) {
         if (this.slife[i] === 0) continue;
         const u = this.sage[i] / this.slife[i];
-        const r = this.sr[i] * Math.min(1, this.sage[i] / 0.08) * (1 - smoothstep(0.55, 1, u));
+        const grow = this.scolor[i] === OOZE ? 0.5 : 0.08; // (a drip swells as it oozes out)
+        const r = this.sr[i] * Math.min(1, this.sage[i] / grow) * (1 - smoothstep(0.55, 1, u));
         if (r < 0.0015) continue;
         out[k * 4] = this.sx[i];
         out[k * 4 + 1] = this.sy[i];
@@ -794,12 +1178,13 @@
     /** Writes the colours of the fireworks pack() just wrote into `out`, as vec4s (turn of hue, saturation, brightness, glow), from slot `k` on. */
     packTints(out, k = 0) {
       for (const i of this._packed) {
-        const steam = this.scolor[i] === STEAM;
-        const t = steam ? STEAM_TINT : PARTY[this.scolor[i]];
+        const kind = this.scolor[i];
+        const steam = kind === STEAM;
+        const t = steam ? STEAM_TINT : kind === SPARKLE ? SPARKLE_TINT : kind === OOZE ? OOZE_TINT : PARTY[kind];
         out[k * 4] = t.hue;
         out[k * 4 + 1] = t.sat;
-        out[k * 4 + 2] = t.gain * (steam ? 1 : 1.2);
-        out[k * 4 + 3] = steam ? 1.2 : 2.4;
+        out[k * 4 + 2] = t.gain * (steam || kind === OOZE ? 1 : 1.2);
+        out[k * 4 + 3] = steam ? 1.2 : kind === OOZE ? 0.5 : kind === SPARKLE ? 3 : 2.4;
         k++;
       }
       return k;
@@ -812,6 +1197,20 @@
      * over as it jumps and the fireworks fly (each new one is a stutter).
      */
     _keep(a, at, reach, scale) {
+      if (at && (this.evilT >= 0 || (this._evilBox && this.sparkCount > 0))) {
+        // evil: around where it's sitting, as far as it creeps up on you, and down as far as its drips fall
+        const b = this._box;
+        const side = 0.3 + this.cfg.creep * reach;
+        b[0] = at.x - side;
+        b[2] = at.x + side;
+        b[1] = at.y - 0.3 - DRIP_FALL;
+        b[3] = at.y + side;
+        this.box = b;
+        this._evilBox = true;
+        return;
+      }
+      if (this._evilBox) this.box = null;
+      this._evilBox = false;
       const party = a && a.kind === 'party';
       if (!at || !(party || (this.box && this.sparkCount > 0))) {
         this.box = null;
@@ -848,8 +1247,10 @@
       let want = 0;
       if (m) {
         m.t += dt;
-        const late = m.t - OH - m.hold;
-        want = m.t < OH ? 0 : late < 0 ? m.depth : m.depth * Math.max(0, 1 - late / m.ease);
+        // (sad or cross, its feeling shows after an "oh!"; the rest at once)
+        const oh = m.kind === 'sad' || m.kind === 'cross' ? OH : 0;
+        const late = m.t - oh - m.hold;
+        want = m.t < oh ? 0 : late < 0 ? m.depth : m.depth * Math.max(0, 1 - late / m.ease);
         if (late > m.ease) {
           // itself again: it perks up
           this._clearMood();
@@ -857,17 +1258,17 @@
         }
       }
       const kind = this.mood ? this.mood.kind : null;
-      const fresh = this.sad === 0 && this.cross === 0;
-      this.sad = this._ease(this.sad, kind === 'sad' ? want : 0, dt);
-      this.cross = this._ease(this.cross, kind === 'cross' ? want : 0, dt);
+      const fresh = MOODS.every((k) => this[k] === 0);
+      for (const k of MOODS) this[k] = this._ease(this[k], kind === k ? want : 0, dt);
       const sad = this.sad;
       const cross = this.cross;
+      const fear = this.fear;
       // Which side your cursor is on (it leans toward it, or back from it).
-      if (cursor && cr && fresh && (sad > 0 || cross > 0)) this.side = cursor.x < cr.cx ? -1 : 1;
+      if (cursor && cr && fresh && kind) this.side = cursor.x < cr.cx ? -1 : 1;
 
       this._sag = sad;
       this._bristle = 0;
-      if (m && m.t < OH) {
+      if (m && m.t < OH && (m.kind === 'sad' || m.kind === 'cross')) {
         const start = Math.sin((Math.PI * m.t) / OH);
         this._sag = -0.3 * start; // ("oh!": it starts up)
       }
@@ -875,9 +1276,14 @@
       this._tears(dt, sad);
       this._sulk(dt, cross, cr, cursor, move, scale);
       this._forgiving(dt, move);
+      this._cower(dt, fear, cr, cursor, move);
+      this._queasy(dt, this.ick, move);
+      this._fidget(dt, this.eager, move);
 
       // A little closer to you when it's sad for you: toward your cursor, if
-      // that's a way off. Cross with you, it backs off from a cursor that's close.
+      // that's a way off. Cross with you, it backs off from a cursor that's
+      // close; scared, from your cursor at all, more the closer it is. Evil,
+      // it creeps up on it.
       let nx = 0, ny = 0;
       if (move && cursor && at && reach > 0) {
         const dx = cursor.x - at.x, dy = cursor.y - at.y;
@@ -885,13 +1291,260 @@
         let go = 0;
         if (kind === 'sad' && m.level >= 2) go = (this.cfg.near * (m.level - 1) / 2) * sad * smoothstep(NEAR_FROM, NEAR_FROM + 0.3, far);
         if (cross > 0) go = -this.cfg.near * cross * this.guard;
+        if (fear > 0) go = -this.cfg.near * fear * (0.35 + 0.65 * this.guard);
+        if (this.evil > 0) go = this.cfg.creep * this.evil * smoothstep(0.2, 0.45, far);
         if (far > 1e-3) {
           nx = ((dx / far) * go) / reach;
           ny = ((dy / far) * go * 0.5) / reach; // (mostly sideways: it's sitting down)
         }
       }
-      this.near.x = approach(this.near.x, nx, cross > 0 ? 3 : 1.6, dt);
-      this.near.y = approach(this.near.y, ny, cross > 0 ? 3 : 1.6, dt);
+      const rate = this.evil > 0 ? 0.5 : cross > 0 || fear > 0 ? 3 : 1.6; // (evil, it creeps)
+      this.near.x = approach(this.near.x, nx, rate, dt);
+      this.near.y = approach(this.near.y, ny, rate, dt);
+    }
+
+    /**
+     * Scared: its startled jump (`eek`), then trembling, glancing about
+     * (`dart`), and jumping again at your cursor rushing at it.
+     */
+    _cower(dt, fear, cr, cursor, move) {
+      if (this.eek >= 0) {
+        this.eek += dt;
+        const u = this.eek / EEK;
+        if (u >= 1) {
+          this.eek = -1;
+          this.poke = Math.max(this.poke, 0.2); // (down it comes)
+        } else {
+          const size = 0.45 + 0.275 * (this._eekSize - 1);
+          this.jolt.y += this.cfg.eek * size * 4 * u * (1 - u);
+          this._squash -= 1.1 * size * Math.sin(Math.PI * u); // (stretched tall in the air)
+        }
+      }
+      this._calmFor = Math.max(0, this._calmFor - dt);
+      const m = this.mood && this.mood.kind === 'fear' ? this.mood : null;
+      // (your cursor rushing at it: it jumps)
+      if (cursor && cr) {
+        const was = this._cursor;
+        if (was && m && fear > 0.3 && this.eek < 0 && this._calmFor === 0 && dt > 0) {
+          const speed = Math.hypot(cursor.x - was.x, cursor.y - was.y) / dt;
+          const far = Math.hypot(cursor.x - cr.cx, cursor.y - cr.cy);
+          const coming = (was.x - cursor.x) * (cursor.x - cr.cx) + (was.y - cursor.y) * (cursor.y - cr.cy) > 0;
+          if (speed > RUSH && far < BACK_FROM && coming) this._jump(m.level);
+        }
+        if (!this._cursor) this._cursor = { x: 0, y: 0 };
+        this._cursor.x = cursor.x;
+        this._cursor.y = cursor.y;
+      }
+      if (fear < 1e-3) return;
+      // trembling (terrified: shaking)
+      const level = m ? m.level : 1;
+      const amp = this.cfg.shiver * fear * (0.5 + 0.35 * (level - 1));
+      this.jolt.x += amp * (0.65 * Math.sin(this.time * 57) + 0.35 * Math.sin(this.time * 89 + 1.3));
+      this.jolt.y += 0.3 * amp * Math.sin(this.time * 71 + 0.4);
+      this._squash += 0.55 * fear * (0.5 + 0.25 * (level - 1)); // (cowering)
+      // glancing about: this way, that way, at you
+      this.nextDart -= dt;
+      if (this.nextDart <= 0) {
+        this.nextDart = rand(DART_EVERY[0], DART_EVERY[1]);
+        const r = Math.random();
+        this.dart.x = r < 0.3 ? 0 : (this.dart.x > 0 ? -1 : 1) * rand(0.55, 0.95);
+        this.dart.y = r < 0.3 ? 0 : rand(-0.35, 0.4);
+      }
+    }
+
+    /**
+     * Grossed out: its shudders, its "bleh!" (tongue out) and, utterly
+     * grossed out, its gags (cheeks puffed, heaving).
+     */
+    _queasy(dt, ick, move) {
+      this.shudder *= Math.exp(-dt / 0.3);
+      if (this.shudder > 0.01) {
+        this.jolt.x += 0.007 * this.shudder * Math.sin(this.time * 52);
+        this._lean -= 0.35 * this.shudder * this.side; // (recoiling from you)
+      }
+      const m = this.mood && this.mood.kind === 'ick' ? this.mood : null;
+      if (m && m.t < RECOIL) this._lean -= 0.12 * Math.sin((Math.PI * m.t) / RECOIL) * this.side;
+      // "bleh!": its tongue out, and a shake of the head
+      this.tongue = 0;
+      if (this.bleh >= 0) {
+        this.bleh += dt;
+        const u = this.bleh / BLEH;
+        this.tongue = smoothstep(0, 0.1, u) * (1 - smoothstep(0.78, 1, u));
+        this._lean += 0.06 * this.tongue * Math.sin(this.time * 26);
+        if (u >= 1) this.bleh = -1;
+      }
+      // a gag: a heave (it rises), then it puffs out its cheeks and squashes down, then a shudder
+      if (this.gag >= 0) {
+        this.gag += dt;
+        const u = this.gag / GAG;
+        this._squash += u < 0.3 ? -0.7 * Math.sin((Math.PI * u) / 0.3) : 1.4 * Math.sin((Math.PI * (u - 0.3)) / 0.7);
+        if (u >= 1) {
+          this.gag = -1;
+          this.shudder = 1;
+        }
+      }
+      if (!m || ick < 0.4 || this.bleh >= 0 || this.gag >= 0) return;
+      this.nextBleh -= dt;
+      if (this.nextBleh > 0) return;
+      this.nextBleh = rand(BLEH_EVERY[0], BLEH_EVERY[1]);
+      if (m.level >= 3 && this._gags++ % 2 === 0) {
+        this.gag = 0;
+        this.poke = Math.max(this.poke, 0.2);
+      } else {
+        this.bleh = 0;
+      }
+    }
+
+    /** Excited: it quivers, and every so often it can't help bouncing again. */
+    _fidget(dt, eager, move) {
+      if (eager < 1e-3) return;
+      this.jolt.x += 0.0025 * eager * Math.sin(this.time * 75);
+      const m = this.mood && this.mood.kind === 'eager' ? this.mood : null;
+      if (!m || this.act || eager < 0.35) return;
+      this.nextFidget -= dt;
+      if (this.nextFidget > 0) return;
+      this.nextFidget = rand(FIDGET_EVERY[0], FIDGET_EVERY[1]) / (0.5 + 0.5 * eager);
+      if (move) this.act = this._routine(FIDGET, m.level, 0, 'eager', EAGER_BEAT);
+      else this.giggle = true;
+    }
+
+    /**
+     * Evil, `dt` further on: turning (it freezes, glitches, goes dark, its
+     * grin spreads), its heartbeat, glitches and twitches,
+     * its head tilting over and snapping back, its jaw, its drips, its
+     * stare; or, snapping out of it, glitching back to itself.
+     */
+    _evilOn(dt, cr, cursor, move) {
+      this.glitch = 0;
+      this._slip = false;
+      this.laughNow = false;
+      this.ha = this.laughBack = 0;
+      if (this.evilT >= 0) {
+        this.evilT += dt;
+        this.evilLeft -= dt;
+        if (this.evilLeft <= 0) this._unevil(); // (it's had enough)
+      }
+      const on = this.evilT >= 0;
+      let back = -1;
+      if (this.unevil >= 0) {
+        back = this.unevil;
+        this.unevil += dt;
+        // shaking it off, then "just kidding!": a giggle and a hop
+        if (back < 0.95 && this.unevil >= 0.95) {
+          this.giggle = true;
+          if (move && !this.act) this.act = this._routine(HOP, 1, 0, 'hop');
+          this.glee = Math.max(this.glee, 0.5);
+          this.gleeTime = 6;
+          this.nextHop = rand(2, 3.5);
+        }
+        if (back > 0.3 && back < 0.95) this.jolt.x += 0.008 * Math.sin(this.time * 55) * (1 - smoothstep(0.6, 0.95, back));
+        if (this.unevil >= UNTURN) this.unevil = -1;
+      }
+      if (!on && this.evil === 0 && this.unevil < 0) {
+        this.grin = this.pupil = this.glare = this.jaw = this.lunge = this.headTilt = 0;
+        return;
+      }
+      const t = this.evilT;
+      // how evil it looks: it goes dark as it turns, and back in a flash
+      this.evil = on ? smoothstep(FREEZE, FREEZE + 1, t) : approach(this.evil, 0, 6, dt);
+      if (!on && this.evil < 2e-3) this.evil = 0;
+      this.grin = on ? smoothstep(FREEZE + 0.8, FREEZE + 2.6, t) : this.grin * Math.exp(-dt / 0.1);
+      // its heartbeat: lub-dub
+      const ph = frac(this.time / HEART);
+      const beat = (x) => Math.exp(-(x * x) / 0.0025);
+      this.heart = beat(ph) + beat(ph - 1) + 0.6 * beat(ph - 0.2);
+      this.glare = on ? smoothstep(FREEZE + 0.5, FREEZE + 1.1, t) * (0.8 + 0.25 * this.heart) : this.glare * Math.exp(-dt / 0.08);
+
+      // its laugh, as it turns: a "ha" drops its jaw, and it bobs (and shakes) with it
+      if (on) {
+        if (this.laughFrom < 0 && t >= LAUGH_AT && t < LAUGH_AT + LAUGH_WAIT && !this.talking) {
+          this.laughFrom = t;
+          this.laughNow = true;
+        }
+        const lt = this.laughFrom >= 0 ? t - this.laughFrom : -1;
+        if (this.voicedLaugh) {
+          // (its own voice laughing: each "ha" as loud as it is)
+          if (lt >= 0 && lt < LAUGH_SPAN) this.ha = clamp(this.level * 1.6, 0, 1);
+          this.laughBack = smoothstep(0.3, 0.8, lt) * (1 - smoothstep(LAUGH_SPAN - 1, LAUGH_SPAN, lt));
+        } else {
+          for (const [at, loud, len] of LAUGH) {
+            const u = (lt - at) / len;
+            if (u > 0 && u < 1) this.ha = Math.max(this.ha, loud * Math.sin(Math.PI * u));
+          }
+          this.laughBack = smoothstep(1.0, 1.4, lt) * (1 - smoothstep(2.4, 3.0, lt));
+        }
+        this._squash += 0.7 * this.ha;
+        this.jolt.y += 0.004 * this.ha * Math.sin(this.time * 45);
+        this._lean -= 0.05 * this.laughBack * this.stare.side;
+      }
+
+      // glitching: all through its turning, as it snaps out of it, and now and then
+      if (on && t > FREEZE && t < FREEZE + 0.8) {
+        this.glitch = rand(0.5, 1);
+        this._slip = Math.random() < 0.35; // (its faces flicker)
+      } else if (back >= 0 && back < 0.3) {
+        this.glitch = rand(0.6, 1);
+        this._slip = Math.random() < 0.5;
+      } else if (on && this.evil > 0.9) {
+        if (this.glitchLeft > 0) {
+          this.glitchLeft -= dt;
+          this.glitch = rand(0.4, 1);
+          this._slip = this._slips && Math.random() < 0.7;
+        } else {
+          this.nextGlitch -= dt;
+          if (this.nextGlitch <= 0) {
+            this.nextGlitch = rand(GLITCH_EVERY[0], GLITCH_EVERY[1]);
+            this.glitchLeft = rand(GLITCH[0], GLITCH[1]);
+            this._slips = Math.random() < 0.35; // (now and then its old face flickers through)
+            this.poke = Math.max(this.poke, 0.12);
+          }
+        }
+      }
+      if (this.glitch > 0) {
+        this.glitchSeed = Math.random();
+        this.jolt.x += rand(-1, 1) * 0.012 * this.glitch; // (twitching)
+        this.jolt.y += rand(-1, 1) * 0.004 * this.glitch;
+      }
+
+      // its head: tilting slowly over to one side, then snapping back (or over)
+      if (on && t > FREEZE + 1) {
+        this.nextTilt -= dt;
+        if (this.nextTilt <= 0) {
+          this.nextTilt = rand(TILT_EVERY[0], TILT_EVERY[1]);
+          const snap = Math.random() < 0.5;
+          this.tiltTo = Math.abs(this.tiltTo) > 0.2 && Math.random() < 0.5 ? 0 : (Math.random() < 0.5 ? -1 : 1) * rand(0.35, 0.6);
+          this.tiltRate = snap ? 30 : 1.1;
+          if (snap) this.glitchLeft = Math.max(this.glitchLeft, 0.06);
+        }
+      }
+      this.headTilt = approach(this.headTilt, on ? this.tiltTo : 0, on ? this.tiltRate : 12, dt);
+
+      // the way to your cursor: it never takes its eyes off it
+      if (cursor && cr) {
+        const dx = cursor.x - cr.cx, dy = cursor.y - cr.cy;
+        const far = Math.hypot(dx, dy);
+        const k = Math.min(1, far / 0.25) / Math.max(far, 1e-4);
+        this.stare.x = clamp(dx * k, -1, 1);
+        this.stare.y = clamp(dy * k, -1, 1) * 0.8;
+        if (Math.abs(dx) > 0.02) this.stare.side = dx < 0 ? -1 : 1;
+        // its jaw: it opens a little as your cursor comes close, and wide when it lunges at you
+        this.lunge *= Math.exp(-dt / 0.45);
+        const close = smoothstep(0.35, 0.12, far);
+        this.jaw = approach(this.jaw, on ? Math.max(0.12 * close, 0.6 * this.lunge) : 0, 9, dt);
+        // its pupils: slowly pulsing, shrinking to pinpricks as your cursor comes close, or as it lunges
+        const want = (1 + 0.1 * Math.sin(this.time * 1.3)) * (1 - 0.5 * close) * (1 - 0.45 * this.lunge);
+        this.pupil = approach(this.pupil || want, want, 5, dt);
+        if (on && this.lunge > 0.05) this.jolt.x += 0.03 * this.lunge * this.stare.side; // (at you)
+      }
+
+      // its drips
+      if (on && this.evil > 0.8) {
+        this.nextDrip -= dt;
+        if (this.nextDrip <= 0) {
+          this.nextDrip = rand(DRIP_EVERY[0], DRIP_EVERY[1]);
+          this._drip(cr);
+        }
+      }
     }
 
     /** A feeling (0..1) on its way to `want`: up quickly, down slowly, and gone in a moment once it's over. */
@@ -952,8 +1605,9 @@
       const m = this.mood && this.mood.kind === 'cross' ? this.mood : null;
       // (your cursor close to it: it doesn't like that)
       let close = 0;
-      if (cross > 0 && cursor && cr) close = smoothstep(BACK_FROM, 0.25, Math.hypot(cursor.x - cr.cx, cursor.y - cr.cy));
-      this.guard = approach(this.guard, close * (cross > 0.2 ? 1 : 0), 5, dt);
+      const wary = Math.max(cross, this.fear); // (cross, or scared)
+      if (wary > 0 && cursor && cr) close = smoothstep(BACK_FROM, 0.25, Math.hypot(cursor.x - cr.cx, cursor.y - cr.cy));
+      this.guard = approach(this.guard, close * (wary > 0.2 ? 1 : 0), 5, dt);
       if (!m) {
         this.hmph = -1;
         return;
@@ -1087,7 +1741,112 @@
       f.lookY = -0.15 * (1 - u);
       f.tilt = 0.08 * this.side;
     }
+
+    /** Which of its moods shows most (with none going on: as they wear off), or null. */
+    _strongest() {
+      let best = null;
+      let most = 0;
+      for (const k of MOODS) {
+        if (this[k] > most) {
+          most = this[k];
+          best = k;
+        }
+      }
+      return best;
+    }
+
+    /** Its face while it's scared (`fear`: how scared): eyes wide and white, tiny pupils darting about, a wobbly mouth, a sweat drop. */
+    _fearFace(f, fear) {
+      const m = this.mood;
+      const level = m ? m.level : 1;
+      f.act = this.eek >= 0 ? 1 : smoothstep(0.16, 0.24, fear);
+      f.eyes = 1;
+      f.look = 0.8 * fear;
+      f.lookX = this.dart.x;
+      f.lookY = this.dart.y;
+      f.tilt = -0.07 * fear * this.side; // (shrinking away)
+      f.sweat = fear * (level >= 2 ? 1 : 0.75);
+      f.gloom = level >= 3 ? fear : 0;
+      f.tremble = fear * (level >= 3 ? 1 : level >= 2 ? 0.6 : 0.3); // (its lip wobbling: terrified, its teeth chatter)
+      if (this.eek >= 0) {
+        // "eek!": mouth open, eyes on you
+        const u = this.eek / EEK;
+        f.mouth = 0.42 * Math.sin(Math.PI * Math.min(1, u * 1.3));
+        f.round = 1;
+        f.wide = -0.35;
+        f.look = 0;
+      }
+    }
+
+    /** Its face while it's grossed out (`ick`): one eye screwed up, a crooked grimace, its tongue out ("bleh!"), turning away. */
+    _ickFace(f, ick) {
+      const m = this.mood;
+      const level = m ? m.level : 1;
+      f.act = (m && m.t < RECOIL) || this.bleh >= 0 || this.gag >= 0 ? 1 : smoothstep(0.16, 0.24, ick);
+      f.eyes = 1;
+      f.look = 0.55 * ick;
+      f.lookX = -0.6 * this.side; // (looking away from it)
+      f.lookY = -0.12;
+      f.tilt = -0.1 * ick * this.side;
+      f.gloom = level >= 3 ? ick : 0;
+      if (this.gag >= 0) {
+        // gagging: eyes screwed shut
+        const u = this.gag / GAG;
+        f.squint = Math.sin(Math.PI * clamp(u, 0, 1));
+        f.lookY = -0.3;
+      }
+    }
+
+    /** Its face while it's excited (`eager`): eyes big and starry, mouth wide open, joy marks; scrunched up and squealing first. */
+    _eagerFace(f, eager, a) {
+      f.act = a ? 1 : smoothstep(0.16, 0.24, eager);
+      if (a && this._squee) {
+        // "squee!": eyes squeezed happy
+        f.eyes = 0;
+        f.joy = 1;
+        f.mouth = 0.3;
+        f.wide = 0.5;
+        return;
+      }
+      const up = a ? this._up : 0;
+      f.eyes = 1;
+      f.shine = 0.7 * eager;
+      f.joy = a ? 1 : 0.7 * eager;
+      f.mouth = (a ? 0.7 + 0.3 * up : 0.5) * Math.min(1, eager * 1.5);
+      f.wide = 0.6;
+      f.look = 0.5 * eager;
+      f.lookY = 0.2 + 0.2 * up; // (looking up, dreamily: it can't wait)
+    }
+
+    /** Its face while it's evil (and as it turns, and snaps out of it). */
+    _evilFace(f) {
+      const t = this.evilT;
+      f.act = 1;
+      f.eyes = 1;
+      if (t >= 0 && t < FREEZE) {
+        // it freezes, and stares at you
+        f.look = 0;
+        return;
+      }
+      if (this.unevil >= 0) {
+        // snapping out of it: shaking it off, eyes screwed shut, then itself again
+        const u = this.unevil;
+        if (u > 0.3) f.squint = 1 - smoothstep(0.75, 0.95, u);
+        if (u >= 0.95) f.act = 0;
+      }
+      f.evil = this._slip ? 0 : this.evil;
+      f.grin = this.grin;
+      f.pupil = this.pupil;
+      f.glare = this.glare;
+      f.look = this.evil;
+      f.lookX = this.stare.x;
+      f.lookY = clamp(this.stare.y + 0.35 * this.laughBack, -1, 1); // (laughing: head back)
+      f.tilt = this.headTilt;
+      f.tiltRate = this.evil > 0.5 ? (this.tiltRate > 5 ? 30 : 4) : 0;
+      f.mouth = Math.max(this.jaw, 0.55 * this.ha);
+    }
   }
 
+  Feel.LAUGH = LAUGH; // (js/main.js, for js/ui/sfx.js)
   J.Feel = Feel;
 })(window.JellE = window.JellE || {});

@@ -39,6 +39,16 @@
  *                narrowed eyes glaring at you, a pout, red in the face
  *                (`cross`), an anger mark by its head (`mark`); it turns
  *                away with its eyes shut ("hmph!"), and it doesn't cheer.
+ *                Excited: big starry eyes (`star`), mouth wide open.
+ *                Scared: eyes wide and white with tiny pupils (`fear`), a
+ *                wobbly mouth, a sweat drop (`sweat`), dark lines over its
+ *                forehead when it's terrified (`gloom`). Disgusted: one eye
+ *                screwed up, a crooked grimace (`ick`), its tongue out
+ *                (`tongue`). Evil: black eyes sunk in shadow, a wet glint
+ *                in each (`glare`), a grin far too wide over gums and
+ *                yellowed teeth (`grin`), white pupils (`pupil`),
+ *                all shaded to look real; it never blinks, and
+ *                its head tilts further over than it should.
  *
  * Looking
  *   The face looks the way the blob is travelling: it slides that way and the
@@ -83,6 +93,16 @@
       this.cross = 0;          // 0..1: upset with you (brows down, glaring, a pout)
       this.mark = 0;           // its anger mark (springy, may overshoot)
       this.markVel = 0;
+      this.fear = 0;           // 0..1: scared (eyes wide and white, tiny pupils, a wobbly mouth)
+      this.sweat = 0;          // 0..1: a sweat drop by its head
+      this.gloom = 0;          // 0..1: dark lines down over its forehead (terrified, or utterly grossed out)
+      this.ick = 0;            // 0..1: grossed out (one eye screwed up, a crooked grimace)
+      this.tongue = 0;         // 0..1: its tongue out ("bleh!")
+      this.star = 0;           // 0..1: excited, starry eyes
+      this.evil = 0;           // 0..1: evil (black sunken eyes, a grin far too wide, full of teeth)...
+      this.grin = 0;           // ...how far its grin has spread...
+      this.pupil = 0;          // ...how big its white pupils are...
+      this.glare = 0;          // ...and the glint in its eyes
       this.nuzzleT = 0;        // seconds left of leaning into a gentle click
       this.listen = false;     // listening to you talk (set by js/main.js)...
       this.hear = 0;           // ...and how loud you are right now, 0..1
@@ -120,9 +140,9 @@
       this.y += dy;
     }
 
-    /** Click: a big happy cheer. (Sad for you, or upset with you, it isn't up to one: just a little start.) */
+    /** Click: a big happy cheer. (Sad for you, upset with you, scared, grossed out or evil, it isn't up to one: just a little start.) */
     cheer() {
-      if (this.sad > 0.3 || this.cross > 0.3) {
+      if (this.sad > 0.3 || this.cross > 0.3 || this.fear > 0.3 || this.ick > 0.3 || this.evil > 0.3) {
         this.bounceVel += 1;
         return;
       }
@@ -192,10 +212,22 @@
       // (its anger mark pops in on a bouncy spring, like the joy marks)
       this.markVel += (((feel ? feel.mark : 0) - this.mark) * 160 - this.markVel * 12) * dt;
       this.mark = clamp(this.mark + this.markVel * dt, 0, 1.6);
+      this.fear = approach(this.fear, feel ? feel.fear : 0, 10, dt);
+      this.sweat = approach(this.sweat, feel ? feel.sweat : 0, 4, dt);
+      this.gloom = approach(this.gloom, feel ? feel.gloom : 0, 3, dt);
+      this.ick = approach(this.ick, feel ? feel.ick : 0, 9, dt);
+      this.tongue = approach(this.tongue, feel ? feel.tongue : 0, 16, dt);
+      this.star = approach(this.star, feel ? feel.star : 0, 8, dt);
+      // (evil: as it comes, at once; it flickers)
+      this.evil = feel ? feel.evil : 0;
+      this.grin = feel ? feel.grin : 0;
+      this.pupil = feel ? feel.pupil : 0;
+      this.glare = feel ? feel.glare : 0;
       const sad = this.sad;
       const cross = this.cross;
+      const upset = Math.max(sad, cross, this.fear, this.ick, this.evil); // (any of them: no giggling or peeking around)
       const listening = this.listen && !m; // (dancing, the music says how it looks)
-      const idle = !moving && this.idleTime > 1.2 && !m && !listening && sad < 0.1 && cross < 0.1; // (no giggling or peeking around while dancing or listening, or sad, or cross)
+      const idle = !moving && this.idleTime > 1.2 && !m && !listening && upset < 0.1; // (no giggling or peeking around while dancing or listening, or sad, or cross, ...)
 
       // ---- little scripted moments
       this.cheerT = Math.max(0, this.cheerT - dt);
@@ -339,7 +371,7 @@
           this.nextBlink = Math.random() < 0.2 ? 0.25 : rand(2, 4.5);
         }
       }
-      this.blink = this.blinkT >= 0 ? Math.sin((Math.PI * this.blinkT) / blinkTime) : 0;
+      this.blink = this.blinkT >= 0 && this.evil < 0.5 ? Math.sin((Math.PI * this.blinkT) / blinkTime) : 0; // (evil, it never blinks)
 
       // Listening, it nods along as you talk: a little dip as your voice picks up.
       this.nodT = Math.max(0, this.nodT - dt);
@@ -403,7 +435,9 @@
 
       // lean into the motion
       const lean = (m ? m.tilt : 0) + (listening ? c.listenTilt : 0) + (nuzzling ? 0.1 * Math.sin((Math.PI * this.nuzzleT) / 1.5) : 0);
-      this.tilt = approach(this.tilt, clamp(-cr.svx * 0.22 + lean, -0.4, 0.4), m ? 12 : 6, dt);
+      // (evil, its head goes further over than it should, slowly or with a snap)
+      const most = 0.4 + 0.3 * this.evil;
+      this.tilt = approach(this.tilt, clamp(-cr.svx * 0.22 + lean, -most, most), m && m.tiltRate ? m.tiltRate : m ? 12 : 6, dt);
     }
   }
 

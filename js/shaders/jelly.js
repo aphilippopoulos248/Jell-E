@@ -95,6 +95,9 @@ uniform vec4      uFaceMood;           // x = mouth open (0 = ω), y = joy marks
 uniform vec4      uFaceShape;          // x = open mouth's width (-1 narrow .. 1 wide), y = how round it is (an "o"), z = closed eyes calm (‿) rather than happy (^), w = its anger mark
 uniform vec4      uFaceFeel;           // its feelings (js/sim/feel.js): x = sad (worried brows, drooping eyes, a little frown), y = eyes shining (wet, or starry), z = its lip trembling, w = cross (brows down, glaring eyes, a pout)
 uniform vec4      uFaceTears;          // a tear under each eye: xy = the left one's size (0: none) and how far down the cheek it has rolled (0..1), zw = the right one's
+uniform vec4      uFaceAlarm;          // x = scared (eyes wide and white, tiny pupils, a wobbly mouth), y = a sweat drop by its head, z = excited, starry eyes, w = dark lines down over its forehead (terrified, or utterly grossed out)
+uniform vec2      uFaceIck;            // disgusted: x = how much (one eye screwed up, a crooked grimace), y = its tongue out ("bleh!")
+uniform vec4      uFaceEvil;           // evil: x = how much (its other face: black sunken eyes, a grin far too wide, full of teeth), y = how far its grin has spread, z = how big its white pupils are (1: as usual), w = its eyes coming to life
 
 // Zoomed in (js/sim/close-up.js): all of it drawn uCloseUp.z times as big
 // around uCloseUp.xy, undone: what's drawn at p is what's at
@@ -110,6 +113,10 @@ uniform vec2      uWarpPivot;
 // otherwise), and how much brighter its glow is.
 uniform mat3      uTint;
 uniform float     uGlow;
+// Evil (js/sim/feel.js): x = how far it has gone dark (tar, a red glow,
+// veins), y = glitching (bands of it slip sideways), z = which way (a
+// random number), w = its heartbeat (0..1, throbbing).
+uniform vec4      uEvil;
 
 // What's near this pixel, worked out once (in main): the body, and which
 // droplets. The rest is too far off to make any difference to it.
@@ -145,6 +152,124 @@ const vec3 BLUSH    = vec3(1.000, 0.220, 0.520);
 const vec3 JOY      = vec3(0.300, 0.720, 1.000);  // the glowing joy marks
 const vec3 TEAR     = vec3(0.620, 0.900, 1.350);  // a tear: paler and brighter than the jelly it's on
 const vec3 ANGER    = vec3(1.000, 0.060, 0.120);  // its anger mark (red, whatever colour it has gone)
+const vec3 SCLERA   = vec3(0.930, 0.960, 1.000);  // the whites of its eyes, scared
+const vec3 STAR     = vec3(2.000, 1.850, 1.300);  // the stars in its eyes, excited (bright: they glow)
+const vec3 SWEAT    = vec3(0.550, 0.850, 1.350);  // a sweat drop
+
+// ------------------------------------------------------- shared shapes ----
+// (the face's, which evil's shape uses too: see map)
+
+mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+
+// Cheap ellipse distance (good enough for small shapes). By Inigo Quilez.
+float sdEllipse(vec2 p, vec2 r) {
+  float k0 = length(p / r);
+  float k1 = length(p / (r * r));
+  return k0 * (k0 - 1.0) / max(k1, 1e-5);
+}
+
+float hash1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
+
+vec2 toFace(vec2 p) {
+  return rot2(-uFace.w) * (p - uFace.xy) / uFace.z;
+}
+
+// -------------------------------------------------------- evil's mouth ----
+// Evil (js/sim/feel.js): its grin is a real hollow in the jelly, with real
+// teeth standing in it, and its eyes are sunk in real hollows, eyeballs
+// bulging in them. The same shapes give the jelly its shape there (map:
+// evilShape) and the face its colours (evilFace), so they line up. Face
+// units: 1.0 = one blob radius, around the face's middle, +y up.
+
+// The grin: between two circles through its corners, the bottom of one its
+// top lip, the other's its bottom lip. Measured from the top lip's circle's
+// middle: how far out (r) and which way (a, 0 straight down), so its teeth
+// stand across it, the way it curves.
+struct Grin {
+  float r, a, ca, sa;  // how far out, which way (and its cos and sin)
+  float R2, low, gap;  // the top lip (r = R2), the bottom lip, and how far apart they are, shut
+  float corner;        // the way to its corners
+  float mouth;         // how far outside the grin's outline (negative: inside)
+  float u, au;         // which way, -1 (a corner) .. 1 (the other)
+  float yt, yl;        // the top lip's middle and the bottom lip's (y)
+  float k1, k2, R1;    // the circles' middles (y) and the bottom lip's radius
+};
+
+// m: from the face's middle; grin: how far it has spread (0..1); jaw: how far open (0..1)
+Grin grinAt(vec2 m, float grin, float jaw) {
+  Grin G;
+  float W = mix(0.16, 0.6, grin);        // half as wide as it is
+  float yc = mix(-0.1, 0.13, grin);      // its corners: up by its eyes
+  G.yt = mix(-0.11, -0.12, grin);
+  float yl0 = G.yt - mix(0.06, 0.36, grin);
+  G.yl = yl0 - 0.22 * jaw;
+  float k2 = (W * W + yc * yc - G.yt * G.yt) / (2.0 * (yc - G.yt));
+  float k1 = (W * W + yc * yc - G.yl * G.yl) / (2.0 * (yc - G.yl));
+  float k0 = (W * W + yc * yc - yl0 * yl0) / (2.0 * (yc - yl0));
+  G.R2 = k2 - G.yt;
+  G.k1 = k1;
+  G.k2 = k2;
+  G.R1 = k1 - G.yl;
+  vec2 v = m - vec2(0.0, k2);
+  G.r = length(v);
+  G.a = atan(v.x, -v.y);
+  G.ca = cos(G.a);
+  G.sa = sin(G.a);
+  G.corner = atan(W, k2 - yc);
+  float o1 = (k2 - k1) * G.ca, o0 = (k2 - k0) * G.ca;
+  G.low = o1 + sqrt(max(o1 * o1 - (k2 - k1) * (k2 - k1) + (k1 - G.yl) * (k1 - G.yl), 0.0));
+  float low0 = o0 + sqrt(max(o0 * o0 - (k2 - k0) * (k2 - k0) + (k0 - yl0) * (k0 - yl0), 0.0));
+  G.gap = max(low0 - G.R2, 1e-3);
+  G.mouth = max(max(G.R2 - G.r, G.r - G.low), (abs(G.a) - G.corner) * G.r);
+  G.u = clamp(G.a / G.corner, -1.0, 1.0);
+  G.au = abs(G.u);
+  return G;
+}
+
+// The tooth nearest to where G is: its outline's distance (face units,
+// negative inside), where in it this is (x: across, -1..1; t: root 0 to tip
+// 1), which it is (k: its number along the row; n: 0 the front ones, 1, 2
+// the canine, ...; row: 0 top, 1 bottom) and half its width.
+struct Tooth { float d, x, t, k, n, row, halfw; };
+
+Tooth toothAt(Grin G) {
+  Tooth best = Tooth(1e3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01);
+  // (more of them, and thinner, out toward the corners)
+  const float N = 14.0;
+  float c = N * sign(G.u) * (G.au + 0.9 * G.au * G.au * G.au) / 1.9;
+  float cw = G.r * G.corner * 1.9 / (N * (1.0 + 2.7 * G.au * G.au)); // a tooth's width here
+  float gum = 0.1 * G.gap;
+  for (int row = 0; row < 2; row++) {
+    float cc = c + (row == 0 ? 0.0 : 0.5);
+    float k = floor(cc);
+    float n = row == 0 ? (k < 0.0 ? -k - 1.0 : k) : abs(k);
+    if (hash1(k * 3.3 + float(row) + 1.0) > 0.94 && n > 1.0) continue; // (one missing here and there)
+    float h = hash1(k + (row == 0 ? 3.1 : 47.7));
+    float f = fract(cc) - 0.5;
+    // Real ones: in front two wide, flat incisors (a little gap between
+    // them), narrower ones beside them, then a pointed canine, then rounder,
+    // shorter ones going back.
+    bool canine = n == 2.0;
+    float incisor = 1.0 - step(1.5, n);
+    float hw = (0.39 - 0.03 * (1.0 - incisor) + 0.05 * (h - 0.5)) * cw;
+    float from = row == 0 ? G.r - G.R2 : G.low - G.r;     // (from the lip it grows from)
+    float root = gum * (0.75 + 1.2 * abs(f));               // (the gum comes down further between them)
+    float len = (n == 0.0 ? 1.0 : n == 1.0 ? 0.95 : canine ? 1.1 : 0.85 + 0.2 * h) * (row == 0 ? 1.12 : 0.8);
+    float tip = 0.5 * G.gap * len * (1.0 + 0.1 * h) + 0.004;
+    float crook = 0.2 * (hash1(k + 5.3) - 0.5);             // (crooked)
+    vec2 tp = vec2(f * cw - crook * (from - root), from - 0.5 * (root + tip));
+    float halfLen = max(0.5 * (tip - root), 1e-4);
+    float w = clamp(tp.y / halfLen, -1.0, 1.0);
+    float narrow = 1.0 - (canine ? 0.75 : 0.45) * smoothstep(0.0, 1.0, w); // (narrowing to a point)
+    vec2 hb = vec2(hw * narrow, halfLen);
+    float rr = min(0.4 * hb.x, hb.y);
+    vec2 dq = abs(tp) - hb + rr;
+    float d = length(max(dq, 0.0)) + min(max(dq.x, dq.y), 0.0) - rr;
+    if (d < best.d) best = Tooth(d, clamp(tp.x / hb.x, -1.0, 1.0), clamp((from - root) / max(tip - root, 1e-3), 0.0, 1.0), k, n, float(row), hb.x);
+  }
+  best.d = max(best.d, G.mouth);
+  return best;
+}
 
 // ---------------------------------------------------------------- SDF ----
 
@@ -158,6 +283,41 @@ float smin(float a, float b, float k) {
   k *= SMIN_REACH;
   float h = max(k - abs(a - b), 0.0) / k;
   return min(a, b) - h * h * h * k * (1.0 / 6.0);
+}
+float smax(float a, float b, float k) { return -smin(-a, -b, k); }
+
+// Evil: carves its grin and its eye sockets into the field d at b (a
+// point on its body), and stands its teeth and its eyeballs in them: real
+// hollows and real teeth, so its light and its gloss go over them as they
+// would. Its colours are evilFace's.
+float evilShape(vec3 b, float d) {
+  vec2 q = toFace(b.xy);
+  if (abs(q.x) > 0.85 || q.y > 0.45 || q.y < -0.75) return d;
+  float s = uFace.z;                   // (a face unit, in world units)
+  float e = uFaceEvil.x;               // (how much: as it comes, and as its old face flickers through)
+  float d0 = d;                        // (where its surface was)
+  vec2 feat = uFaceLook.xy * vec2(0.06, 0.04);
+  // its eyes: sunk in hollows, the eyeballs bulging in them
+  for (int i = 0; i < 2; i++) {
+    float sg = i == 0 ? -1.0 : 1.0;
+    vec2 c = q - vec2(sg * 0.3, 0.17 + (i == 0 ? 0.0 : 0.01)) - feat * 0.5;
+    float socket = sdEllipse(c - vec2(0.0, -0.015), vec2(0.17, 0.14)) * s;
+    d = smax(d, min(d0 + 0.07 * s * e, -socket), 0.06 * s * e + 1e-5);
+    float big = i == 0 ? 1.07 : 0.95;
+    float eye = big * sdEllipse((c - feat * 0.5) / big, vec2(0.115, 0.088)) * s;
+    d = min(d, smax(d0 + 0.025 * s + 0.1 * s * (1.0 - e), eye, 0.06 * s));
+  }
+  // its grin: a hollow down from its lips (rounded off), and its teeth
+  // standing in it, their tops just under where its surface was in front,
+  // further down toward the corners (further back in its mouth)
+  Grin G = grinAt(q - feat * 0.6, uFaceEvil.y, uFaceMood.x);
+  if (G.mouth < 0.15) {
+    d = smax(d, min(d0 + 0.22 * s * e, -G.mouth * s), 0.07 * s * e + 1e-5);
+    Tooth T = toothAt(G);
+    float top = (0.03 + 0.09 * G.au * G.au) * s + 0.3 * s * (1.0 - e);
+    d = min(d, smax(d0 + top, T.d * s, 0.3 * T.halfw * s));
+  }
+  return d;
 }
 
 // Soft union of all body spheres: -k * log(sum(w * exp(-d / k))).
@@ -228,6 +388,9 @@ float map(vec3 p) {
 
     // turned into a shape: blend over to it
     if (uMorph.z > 0.0) d = mix(d, morphSdf(b), uMorph.z);
+
+    // evil: its grin and its eyes carved into it, its teeth and its eyeballs in them
+    if (uFaceEvil.x > 0.0) d = evilShape(b, d);
   }
 
   // the droplets near this pixel (where they are: they don't squash with the body)
@@ -351,7 +514,6 @@ vec3 environment(vec3 R, vec2 outward) {
 // Everything here is in "face units": 1.0 = one blob radius, origin at the
 // face centre, +y up.
 
-mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 
 // Arc of a circle (radius ra, thickness rb) around +y, half-opening 'ha'
 // radians: a ∩ shape. By Inigo Quilez.
@@ -361,33 +523,176 @@ float sdArc(vec2 p, float ha, float ra, float rb) {
   return ((sc.y * p.x > sc.x * p.y) ? length(p - sc * ra) : abs(length(p) - ra)) - rb;
 }
 
-// Cheap ellipse distance (good enough for small shapes). By Inigo Quilez.
-float sdEllipse(vec2 p, vec2 r) {
-  float k0 = length(p / r);
-  float k1 = length(p / (r * r));
-  return k0 * (k0 - 1.0) / max(k1, 1e-5);
-}
-
 float sdSegment(vec2 p, vec2 a, vec2 b, float r) {
   vec2 pa = p - a, ba = b - a;
   float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
   return length(pa - ba * h) - r;
 }
 
-vec2 toFace(vec2 p) {
-  return rot2(-uFace.w) * (p - uFace.xy) / uFace.z;
+// A teardrop standing up: a circle (radius r1) at the bottom, narrowing to
+// a round tip (radius r2) h above it. By Inigo Quilez.
+float sdUnevenCapsule(vec2 p, float r1, float r2, float h) {
+  p.x = abs(p.x);
+  float b = (r1 - r2) / h;
+  float a = sqrt(1.0 - b * b);
+  float k = dot(p, vec2(-b, a));
+  if (k < 0.0) return length(p) - r1;
+  if (k > a * h) return length(p - vec2(0.0, h)) - r2;
+  return dot(p, vec2(a, b)) - r1;
 }
+
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// (another, with no pattern in it over the screen's pixels: by Dave Hoskins)
+float hash22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+// Smooth value noise (0..1): blotches.
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
 
 // Premultiplied "over" compositing of one layer onto acc.
 void layer(inout vec4 acc, vec3 col, float a) {
   acc = vec4(col * a + acc.rgb * (1.0 - a), a + acc.a * (1.0 - a));
 }
 
+// For shadeJelly, from evilFace: how much of this pixel's face is something
+// solid (its teeth, its eyes), to be lit as the jelly is, and how shiny.
+float gSolid;
+float gShine;
+// ...and how its skin folds here (round its eyes and lips): which way its
+// surface tilts (for its light: shadeJelly's evilBumps)
+vec2 gFold;
+
+// Its evil face (uFaceEvil), in face units around its middle (q): the
+// colours on the shapes evilShape gives the jelly there (map). Its eyes sunk in
+// shadow, glossy and black, with a white pupil that stares at you (and
+// shrinks to a pinprick as you come close); its grin a hollow, lips
+// stretched back, dark inside, over gums and real teeth, uneven and
+// yellowed. Nothing is outlined, and nothing glows: the light on them is
+// the jelly's (shadeJelly). jaw: how far its jaw is open (talking, or
+// lunging): the teeth part, onto a dark throat.
+vec4 evilFace(vec2 q, float aa, vec2 look, float jaw) {
+  vec4 acc = vec4(0.0);
+  float pupil = uFaceEvil.z;
+  float alive = uFaceEvil.w;                             // its eyes coming to life, as it turns
+  vec2 feat = look * vec2(0.06, 0.04);
+
+  // ---- its eyes
+  for (int i = 0; i < 2; i++) {
+    float s = i == 0 ? -1.0 : 1.0;
+    vec2 e = q - vec2(s * 0.3, 0.17 + (i == 0 ? 0.0 : 0.01)) - feat * 0.5;
+    // in shadow in their hollows (darkest in the middle), dark bags under them
+    float dS = sdEllipse(e - vec2(0.0, -0.015), vec2(0.2, 0.17));
+    layer(acc, vec3(0.0), 0.7 * smoothstep(0.1, -0.08, dS));
+    // folds of skin round them, ring after ring, dark in their creases
+    float band = smoothstep(0.16, 0.05, dS) * smoothstep(-0.07, 0.0, dS);
+    float ang = atan(e.y, e.x);
+    float ring = dS * 48.0 + 1.2 * sin(ang * 3.0 + s) + 0.7 * sin(ang * 7.0 - 2.0 * s);
+    float uneven = 0.5 + 0.5 * sin(ang * 5.0 + 3.0 * s);
+    layer(acc, vec3(0.006, 0.0, 0.002), 0.4 * band * uneven * smoothstep(0.3, 0.95, sin(ring)));
+    gFold += rot2(uFace.w) * normalize(e + 1e-4) * cos(ring) * 0.22 * band * uneven;
+    layer(acc, vec3(0.02, 0.006, 0.01), 0.4 * smoothstep(0.06, -0.02, sdEllipse(e - vec2(0.0, -0.12), vec2(0.17, 0.07))));
+    // the eye: wide, staring, black and glossy, a little bigger on one side
+    float big = i == 0 ? 1.07 : 0.95;
+    vec2 ee = (e - feat * 0.5) / big;
+    float dE = big * sdEllipse(ee, vec2(0.115, 0.088));
+    float inEye = smoothstep(aa, -aa, dE);
+    // (sore under it, softly; its lower lid wet)
+    layer(acc, vec3(0.05, 0.003, 0.007), 0.5 * smoothstep(0.05, 0.0, dE));
+    layer(acc, vec3(0.32, 0.22, 0.21), 0.45 * smoothstep(0.009, 0.0, abs(dE - 0.004)) * smoothstep(-0.02, -0.07, ee.y));
+    layer(acc, vec3(0.006, 0.005, 0.006), inEye);
+    // its pupil: white, staring at you (where your cursor is), a faint grey
+    // ring round it, and paler in the middle
+    vec2 pc = ee - look * vec2(0.05, 0.035);
+    float pr = 0.032 * pupil;
+    float dP = length(pc * vec2(1.0, 0.95)) - pr;
+    layer(acc, vec3(0.16, 0.16, 0.17), 0.6 * alive * inEye * smoothstep(0.012, 0.0, abs(dP - 0.012)));
+    layer(acc, mix(vec3(0.62, 0.62, 0.6), vec3(0.9, 0.9, 0.88), smoothstep(0.0, -0.6 * pr, dP)), alive * inEye * smoothstep(aa, -aa, dP));
+    gShine = max(gShine, 0.35 * inEye);
+  }
+
+  // ---- its grin
+  Grin G = grinAt(q - feat * 0.6, uFaceEvil.y, jaw);
+  // slime, dripping off its bottom lip: each drip slowly stretching down, then letting go
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    float at = G.corner * (mix(-0.55, 0.5, fi / 3.0) + 0.08 * (hash1(fi + 70.0) - 0.5));
+    float ro = (G.k2 - G.k1) * cos(at);
+    float lip = ro + sqrt(max(ro * ro - (G.k2 - G.k1) * (G.k2 - G.k1) + G.R1 * G.R1, 0.0));
+    vec2 from = vec2(0.0, G.k2) + feat * 0.6 + lip * vec2(sin(at), -cos(at)) + vec2(0.0, 0.01);
+    float run = uFaceEvil.y * mix(0.1, 0.3, hash1(fi + 11.0)) * (0.25 + 0.75 * fract(uTime * 0.13 + hash1(fi + 5.0)));
+    vec2 o = q - from - vec2(0.004 * sin(q.y * 31.0 + fi), 0.0);
+    float hh = clamp(-o.y / max(run, 1e-3), 0.0, 1.0);
+    float thick = mix(0.04, 0.013, sqrt(hh));
+    float dD = min(length(vec2(o.x, o.y + run * hh)) - thick, length(o + vec2(0.0, run)) - 1.8 * thick);
+    float drip = smoothstep(aa, -aa, dD);
+    layer(acc, mix(vec3(0.07, 0.035, 0.025), vec3(0.26, 0.18, 0.13), smoothstep(0.0, -0.014, dD)), 0.85 * drip);
+    layer(acc, vec3(0.9, 0.85, 0.78), 0.7 * drip * smoothstep(0.005, 0.0, abs(o.x + 0.4 * thick)) * smoothstep(-0.003, -0.008, dD));
+  }
+  // folds round its lips
+  float lipFold = smoothstep(0.11, 0.0, G.mouth) * step(0.0, G.mouth);
+  float lipRing = G.mouth * 85.0 + 1.5 * sin(G.u * 9.0);
+  gFold += rot2(uFace.w) * vec2(G.sa, -G.ca) * cos(lipRing) * 0.2 * lipFold;
+  layer(acc, vec3(0.006, 0.0, 0.002), 0.3 * lipFold * smoothstep(0.3, 0.95, sin(lipRing)));
+  if (G.mouth > 0.06) return acc;
+  // its lips, stretched thin: raw and dark red
+  float lipBand = smoothstep(0.03, 0.0, G.mouth) * step(0.0, G.mouth);
+  layer(acc, vec3(0.03, 0.002, 0.005), 0.7 * lipBand);
+  float inside = smoothstep(aa, -aa, G.mouth);
+  // the dark inside of its mouth
+  vec2 throat = q - feat * 0.6 - vec2(0.0, G.yt - 0.5 * (G.yt - G.yl));
+  layer(acc, vec3(0.008, 0.001, 0.0015) + vec3(0.02, 0.0, 0.002) * exp(-dot(throat, throat) / 0.02), inside);
+  // gums, along both lips
+  float gum = 0.1 * G.gap;
+  float gums = inside * (smoothstep(gum * 1.5, gum * 0.9, G.r - G.R2) + smoothstep(gum * 1.3, gum * 0.8, G.low - G.r));
+  layer(acc, vec3(0.07, 0.004, 0.009) * (0.5 + 0.5 * (1.0 - G.au * G.au)), min(gums, 1.0));
+  // strings of slime between its teeth, stretching as its jaw opens
+  {
+    const float NS = 14.0;
+    float cs = NS * sign(G.u) * (G.au + 0.9 * G.au * G.au * G.au) / 1.9 + 0.25;
+    float ks = floor(cs);
+    if (hash1(ks + 77.0) > 0.5) {
+      float cws = G.r * G.corner * 1.9 / (NS * (1.0 + 2.7 * G.au * G.au));
+      float a0 = G.R2 + 0.35 * G.gap, a1 = G.low - 0.25 * G.gap;
+      float sAlong = clamp((G.r - a0) / max(a1 - a0, 1e-3), 0.0, 1.0);
+      float sag = 0.18 * sin(3.14159 * sAlong) * (hash1(ks + 3.0) - 0.5);
+      float dStr = abs(fract(cs) - 0.5 - sag) * cws - 0.007 * (1.0 - 0.6 * sin(3.14159 * sAlong));
+      dStr = max(dStr, max(a0 - G.r, G.r - a1));
+      float str = inside * smoothstep(aa, -aa, dStr);
+      layer(acc, vec3(0.22, 0.15, 0.1), 0.7 * str);
+      layer(acc, vec3(0.8, 0.75, 0.65), 0.5 * str * smoothstep(0.3, 0.0, abs(fract(cs) - 0.5 - sag + 0.004 / max(cws, 1e-3))));
+    }
+  }
+  // its teeth: yellowed and stained (darker toward the root), a dead grey
+  // one here and there, darker in the gaps and further back in its mouth
+  Tooth T = toothAt(G);
+  float cover = smoothstep(aa, -aa, T.d);
+  if (cover > 0.0) {
+    float dead = step(0.84, hash1(T.k + 31.0)) * step(1.5, T.n);
+    vec3 enamel = mix(mix(vec3(0.7, 0.64, 0.5), vec3(0.45, 0.36, 0.22), 0.45 * hash1(T.k + 13.0) + 0.3 * (1.0 - T.t)), vec3(0.34, 0.31, 0.28), 0.7 * dead);
+    enamel = mix(enamel, vec3(0.2, 0.015, 0.025), 0.7 * pow(1.0 - T.t, 3.0)); // (red at the root, from its gums)
+    float deep = 0.35 + 0.65 * (1.0 - G.au * G.au);
+    float ao = (0.5 + 0.5 * smoothstep(0.0, 0.35, T.t)) * (1.0 - 0.45 * smoothstep(0.6, 1.0, abs(T.x)));
+    layer(acc, enamel * deep * ao, cover);
+    gSolid = max(gSolid, cover);
+    gShine = max(gShine, cover * deep);
+  }
+  return acc;
+}
+
 // The face printed in the jelly: returns premultiplied colour + coverage.
 vec4 faceInk(vec2 p, float px) {
   vec2 q = toFace(p);
   // (nothing of the face reaches out here: most of the jelly skips all of the below)
-  if (abs(q.x) > 1.1 || q.y > 0.6 || q.y < -0.7) return vec4(0.0);
+  if (abs(q.x) > 1.1 || q.y > 0.6 || q.y < (uFaceEvil.x > 0.0 ? -1.3 : -0.7)) return vec4(0.0);
   float aa = CRISP * px / uFace.z;           // an edge's fade (a pixel or so), in face units
   vec2 look = uFaceLook.xy;
   float eyeOpen = uFaceLook.z;
@@ -396,6 +701,9 @@ vec4 faceInk(vec2 p, float px) {
   float sad = uFaceFeel.x;
   float shine = uFaceFeel.y;
   float cross = uFaceFeel.w;
+  float fear = uFaceAlarm.x;
+  float star = uFaceAlarm.z;
+  float ick = uFaceIck.x;
   vec4 acc = vec4(0.0);
 
   // features slide a little further than the face: reads as the head turning
@@ -408,12 +716,25 @@ vec4 faceInk(vec2 p, float px) {
     layer(acc, BLUSH, 0.4 * uFaceMood.z * exp(-dot(b, b) * 1.6));
   }
 
+  // ---- dark lines down over its forehead: terrified (blue), or utterly grossed out (green)
+  float gloom = uFaceAlarm.w;
+  if (gloom > 0.0) {
+    vec3 gc = mix(vec3(0.2, 0.14, 0.6), vec3(0.16, 0.5, 0.05), ick / max(ick + fear, 1e-3));
+    vec2 g = q - feat * 0.5;
+    float fade = smoothstep(0.1, 0.42, g.y) * smoothstep(0.75, 0.45, abs(g.x));
+    layer(acc, gc, 0.35 * gloom * fade);
+    float cell = floor(g.x / 0.09 + 0.5);
+    float dl = max(abs(g.x - cell * 0.09) - 0.011, 0.27 + 0.1 * hash1(cell) - g.y);
+    layer(acc, gc * 0.6, 0.8 * gloom * fade * step(abs(cell), 4.0) * smoothstep(aa, -aa, dl));
+  }
+
   // ---- eyes
   float spread = 0.36 * (1.0 - 0.15 * abs(look.x));
   for (int i = 0; i < 2; i++) {
     float s = i == 0 ? -1.0 : 1.0;
     float grow = 1.0 + 0.12 * s * look.x;    // the eye on the side it looks toward is nearer
     vec2 e = (q - vec2(s * spread, 0.12) - feat) / grow;
+    float screw = ick * (i == 0 ? 0.62 : 0.3); // (grossed out: this eye screwed up more than that one)
 
     // happy closed eye: ∩, or (feeling a slow song) a calm one: ‿
     float dHappy = sdArc(e + vec2(0.0, 0.07), 1.1, 0.13, 0.034);
@@ -424,8 +745,10 @@ vec4 faceInk(vec2 p, float px) {
 
     // open eye: a tall dark oval whose pupil glances where it looks
     vec2 ep = e - look * vec2(0.035, 0.025);
-    // (squinting, the eyes narrow to flat ovals: concentrating; shining, they're a little bigger)
-    float dOpen = sdEllipse(ep, vec2(0.085, mix(0.018, 0.12, open) * (1.0 - 0.5 * uFaceMood.w)) * (1.0 + 0.1 * shine));
+    // (squinting, the eyes narrow to flat ovals: concentrating; shining, they're a little bigger;
+    // scared or excited, bigger still; grossed out, screwed up)
+    float dOpen = sdEllipse(ep, vec2(0.085 * (1.0 + 0.12 * fear), mix(0.018, 0.12, open) * (1.0 - 0.5 * uFaceMood.w) * (1.0 - screw)) *
+                                (1.0 + 0.1 * shine + 0.25 * fear + 0.22 * star));
     // (sad: its top slants down toward the outside, a drooping lid; cross:
     // down toward the inside, under a lowered brow)
     dOpen = max(dOpen, dot(ep - vec2(0.0, mix(0.2, 0.04, sad)), normalize(vec2(s * 0.6 * sad, 1.0))));
@@ -443,12 +766,38 @@ vec4 faceInk(vec2 p, float px) {
     float sp = min(length(ep - vec2(-0.028 + 0.02 * s * cross, 0.045 - 0.04 * sad - 0.05 * cross) * open) - 0.03 * open * glint * (1.0 - 0.35 * cross),
                    length(ep - vec2(0.032, -0.042) * open) - 0.014 * open * (2.0 * glint - 1.0));
     sp = min(sp, length(ep - vec2(-0.034, -0.05) * open) - 0.012 * open * shine);
-    layer(acc, vec3(1.6), aOpen * smoothstep(0.25, 0.6, open) * smoothstep(aa, -aa, sp));
+    layer(acc, vec3(1.6), aOpen * smoothstep(0.25, 0.6, open) * (1.0 - star) * smoothstep(aa, -aa, sp)); // (starry: a star instead)
+
+    // excited: a star in each eye, twinkling
+    if (star > 0.0) {
+      vec2 sq = rot2(0.25 * sin(uTime * 2.6 + s)) * (ep - vec2(0.0, 0.012) * open);
+      float tw = (0.85 + 0.2 * sin(uTime * 10.0 + 2.0 * s)) * star * open + 1e-3;
+      vec2 sa = abs(sq);
+      float w = 0.022 * tw, h = 0.1 * tw;
+      float dStar = (min(sa.x / w + sa.y / h, sa.x / h + sa.y / w) - 1.0) * w * h / length(vec2(w, h));
+      dStar = min(dStar, length(sq) - 0.03 * tw);
+      dStar = min(dStar, length(ep - vec2(0.045, -0.055) * open) - 0.014 * tw); // (and a little glint)
+      layer(acc, STAR, aOpen * smoothstep(aa, -aa, dStar));
+    }
+
+    // scared: the whites of its eyes, and a tiny pupil, quivering
+    if (fear > 0.0) {
+      float aWhite = fear * aOpen * smoothstep(aa, -aa, dOpen + 0.026);
+      layer(acc, SCLERA, aWhite);
+      vec2 pp = ep - look * vec2(0.03, 0.035) - vec2(0.004 * sin(uTime * 43.0 + 3.0 * s), 0.003 * sin(uTime * 37.0)) * uFaceFeel.z;
+      layer(acc, INK, aWhite * smoothstep(aa, -aa, length(pp) - 0.022));
+      layer(acc, vec3(1.6), aWhite * smoothstep(aa, -aa, length(pp - vec2(-0.007, 0.007)) - 0.006));
+    }
 
     // a little brow over it: worried when it's sad (its inner end up), and
-    // when it's cross, down hard on the eye (its inner end down)
-    float dBrow = sdSegment(e, vec2(-s * 0.08, 0.2 + 0.04 * sad - 0.085 * cross), vec2(s * 0.075, 0.2 - 0.02 * sad + 0.005 * cross), 0.021 + 0.007 * cross);
-    layer(acc, INK, 0.92 * smoothstep(0.05, 0.35, max(sad, cross)) * smoothstep(aa, -aa, dBrow));
+    // when it's cross, down hard on the eye (its inner end down); scared,
+    // raised and worried; grossed out, down over the screwed-up eye and up
+    // over the other
+    float lift = 0.05 * fear;
+    float inner = 0.04 * sad - 0.085 * cross + 0.07 * fear + ick * (i == 0 ? -0.075 : 0.02);
+    float outer = -0.02 * sad + 0.005 * cross + ick * (i == 0 ? 0.0 : 0.06);
+    float dBrow = sdSegment(e, vec2(-s * 0.08, 0.2 + lift + inner), vec2(s * 0.075, 0.2 + lift + outer), 0.021 + 0.007 * cross);
+    layer(acc, INK, 0.92 * smoothstep(0.05, 0.35, max(max(sad, cross), max(fear, ick))) * smoothstep(aa, -aa, dBrow));
   }
 
   // ---- mouth
@@ -458,13 +807,37 @@ vec4 faceInk(vec2 p, float px) {
   vec2 mw = vec2(abs(m.x) - 0.072, -(m.y - 0.035));
   float dW = sdArc(mw, 1.45, 0.072, 0.03);
   float frown = smoothstep(0.2, 0.3, max(sad, cross));
+  float wavy = smoothstep(0.15, 0.3, max(fear, ick));
   float lips = 0.95 * (1.0 - smoothstep(0.08, 0.4, mouthOpen));
-  layer(acc, INK, lips * (1.0 - frown) * smoothstep(aa, -aa, dW));
+  layer(acc, INK, lips * (1.0 - frown) * (1.0 - wavy) * smoothstep(aa, -aa, dW));
 
   // sad: a little frown instead, trembling when it's close to tears; cross:
   // a tight pout
   vec2 mf = m - vec2(0.006 * uFaceFeel.z * sin(uTime * 31.0), -0.075 + 0.004 * uFaceFeel.z * sin(uTime * 23.0) + 0.02 * cross);
-  layer(acc, INK, lips * frown * smoothstep(aa, -aa, sdArc(mf, 0.95 + 0.25 * cross, mix(0.09, 0.062, cross), 0.027 + 0.005 * cross)));
+  layer(acc, INK, lips * frown * (1.0 - wavy) * smoothstep(aa, -aa, sdArc(mf, 0.95 + 0.25 * cross, mix(0.09, 0.062, cross), 0.027 + 0.005 * cross)));
+
+  // grossed out: its tongue out ("bleh!"), under its grimace
+  float tongue = uFaceIck.y;
+  if (tongue > 0.0) {
+    vec2 tq = m - vec2(0.03, -0.085 - 0.055 * tongue);
+    float dTo = max(sdEllipse(tq, vec2(0.052, 0.012 + 0.06 * tongue)), m.y + 0.08);
+    layer(acc, INK, 0.95 * smoothstep(aa, -aa, dTo - 0.014));
+    layer(acc, TONGUE, smoothstep(aa, -aa, dTo));
+    layer(acc, INK, 0.45 * smoothstep(aa, -aa, sdSegment(m, vec2(0.03, -0.09), vec2(0.03, -0.09 - 0.07 * tongue), 0.005)));
+  }
+
+  // scared: a wobbly line, its lip trembling (terrified: its teeth
+  // chattering); grossed out: a crooked grimace, one corner pulled up
+  if (wavy > 0.0) {
+    float k = ick / max(ick + fear, 1e-3);   // (how much of it is disgust)
+    float amp = mix(0.016, 0.011, k);
+    float freq = mix(52.0, 36.0, k);
+    float chatter = 0.006 * uFaceFeel.z * sin(uTime * 41.0) * (1.0 - k);
+    float wy = -0.075 + chatter + k * (0.18 * m.x + 0.01) + amp * sin(m.x * freq + uTime * 9.0 * (1.0 - k));
+    float slope = amp * freq + 0.18 * k;
+    float dWave = max((abs(m.y - wy) - 0.021) / sqrt(1.0 + 0.5 * slope * slope), abs(m.x - 0.01 * k) - mix(0.11, 0.13, k));
+    layer(acc, INK, lips * wavy * smoothstep(aa, -aa, dWave));
+  }
 
   // open mouth: a happy bowl that grows with mouthOpen, with a tongue.
   // Singing, it's wider or narrower for the vowel, and round for an "o".
@@ -498,6 +871,33 @@ vec4 faceInk(vec2 p, float px) {
     layer(acc, vec3(1.8), aT * smoothstep(aa, -aa, length(t - vec2(-0.3, 0.25) * r) - 0.3 * r));
   }
 
+  // ---- evil: all of that gives way to its other face
+  float evil = uFaceEvil.x;
+  if (evil > 0.0) {
+    acc = acc * (1.0 - evil) + evilFace(q, aa, look, mouthOpen) * evil;
+    gSolid *= evil;
+    gShine *= evil;
+  }
+
+  return acc;
+}
+
+// A sweat drop by its head (upper right) when it's scared: it slides down a
+// little, fades, and there it is again.
+vec4 sweatDrop(vec2 p, float px) {
+  float sw = uFaceAlarm.y;
+  if (sw < 0.01) return vec4(0.0);
+  float aa = CRISP * px / uFace.z;
+  float slide = fract(uTime * 0.45);
+  vec2 q = toFace(p) - vec2(0.8, 0.5 - 0.1 * slide);
+  float k = 1.5 * min(sw, 1.0);
+  float d = sdUnevenCapsule(q / k, 0.075, 0.012, 0.13) * k;
+  float a = k * smoothstep(0.0, 0.12, slide) * (1.0 - smoothstep(0.82, 1.0, slide));
+  vec4 acc = vec4(0.0);
+  layer(acc, INK, 0.9 * a * smoothstep(aa, -aa, d));
+  float aIn = a * smoothstep(aa, -aa, d + 0.016);
+  layer(acc, SWEAT, aIn);
+  layer(acc, vec3(1.8), aIn * smoothstep(aa, -aa, length(q - vec2(-0.025, 0.012) * k) - 0.016 * k));
   return acc;
 }
 
@@ -537,7 +937,19 @@ vec4 angerMark(vec2 p, float px) {
 
 vec2 bgUv(vec2 p) { return p * uBgMap.xy + uBgMap.zw; }
 
+// Evil: its surface is slimy (the light breaks up into many little wet
+// glints), but for its teeth and eyes, and it folds round its eyes and lips
+// (gFold, from evilFace). The normal n, tilted.
+vec3 evilBumps(vec2 p, vec3 n) {
+  vec2 fq = (p - uFace.xy) / uFace.z * 26.0;
+  float b0 = vnoise(fq);
+  vec2 g = vec2(vnoise(fq + vec2(0.5, 0.0)) - b0, vnoise(fq + vec2(0.0, 0.5)) - b0) * 2.0;
+  vec2 tilt = (g * 0.1 * (1.0 - gSolid) + gFold) * uEvil.x;
+  return normalize(vec3(n.xy - tilt * max(n.z, 0.2), n.z));
+}
+
 vec3 shadeJelly(vec2 p, vec3 n, float h, float d0, vec4 ink) {
+  if (uEvil.x > 0.0) n = evilBumps(p, n);
   float ndv   = clamp(n.z, 0.0, 1.0);
   float edge  = 1.0 - ndv;
   float thick = 2.0 * h;                    // distance light travels through
@@ -605,9 +1017,38 @@ vec3 shadeJelly(vec2 p, vec3 n, float h, float d0, vec4 ink) {
   // dancing: its colour of the moment, or a droplet's own (the face keeps its own)
   col = gTint * col;
 
+  // evil: dark, wet flesh, nearly black, red where the light gets into it
+  // (its thin edges, and membranes and strands of something inside it);
+  // its face caught in a dim light, the rest falling away into darkness;
+  // slimy and glistening all over
+  float ev = uEvil.x;
+  if (ev > 0.0) {
+    vec2 fq = (p - uFace.xy) / uFace.z; // (in blob radii)
+    float blotch = 0.6 * vnoise(fq * 2.6 + 1.3) + 0.4 * vnoise(fq * 6.5 - 4.1);
+    float strands = pow(1.0 - abs(2.0 * vnoise(fq * 4.5 + 2.0) - 1.0), 8.0) + 0.6 * pow(1.0 - abs(2.0 * vnoise(rot2(0.7) * fq * 8.0 - 5.0) - 1.0), 10.0);
+    vec3 dark = mix(vec3(0.006, 0.0015, 0.002), vec3(0.028, 0.006, 0.008), blotch);
+    dark += vec3(0.045, 0.002, 0.006) * strands * smoothstep(0.0, 0.05, inside);
+    vec2 pool = fq - vec2(0.0, -0.08);
+    dark *= (0.4 + 1.3 * exp(-dot(pool, pool) / 0.45)) * (0.55 + 0.6 * lit) * (0.7 + 0.3 * ndv);
+    dark += vec3(0.09, 0.005, 0.01) * pow(edge, 2.0) * (0.25 + away);
+    dark += dot(env, vec3(0.3, 0.5, 0.2)) * F * vec3(0.42, 0.38, 0.38);
+    dark += vec3(1.6) * gLamps * pow(max(dot(n, H), 0.0), 500.0);
+    col = mix(col, dark, ev);
+  }
+
+  // evil: its teeth (and eyes) are solid, lit by the same light as the jelly
+  // (darker where they turn away from it), with a wet shine
+  if (ev > 0.0 && gSolid > 0.0) {
+    vec3 L = normalize(vec3(KEY_DIR * 0.9, 1.0));
+    ink.rgb *= mix(1.0, (0.2 + 0.95 * max(dot(n, L), 0.0)) / (0.2 + 0.95 * L.z), gSolid);
+  }
+
   // ---- the face sits on top of the gloss, with just a faint sheen over it,
   // so a highlight can never wash out an eye
   col = min(col, mix(vec3(1e4), vec3(0.5), ink.a)) * (1.0 - ink.a) + ink.rgb + min(env * F, vec3(0.2)) * ink.a * 0.12;
+  if (ev > 0.0) col += gShine * ev * (vec3(0.85) * 0.5 * pow(max(dot(n, H), 0.0), 90.0) + dot(env, vec3(0.3, 0.5, 0.2)) * F * 0.4);
+  // (evil: like old film, grainy, and it flickers)
+  if (ev > 0.0) col = col * (1.0 - 0.08 * ev * hash1(floor(uTime * 18.0))) + ev * 0.03 * (hash22(gl_FragCoord.xy + floor(uTime * 24.0) * 61.7) - 0.5);
   return col;
 }
 
@@ -674,6 +1115,11 @@ void shade() {
   // q: where this pixel is. p: where that is on its body (dancing, the body
   // is drawn squashed, stretched and leant; its face goes with it).
   vec2 q = (gl_FragCoord.xy - 0.5 * uResolution) * uView.z + uView.xy;
+  // (evil, glitching: bands of it slip sideways)
+  if (uEvil.y > 0.0) {
+    float h = hash1(floor(gl_FragCoord.y / 7.0) + floor(uEvil.z * 97.0) * 13.0);
+    q.x += uEvil.y * step(0.62, h) * (h - 0.81) * 0.14;
+  }
   q = uCloseUp.xy + (q - uCloseUp.xy) / uCloseUp.z; // (zoomed in: drawn bigger)
   vec2 p = warped(q);
   float px = uView.z / uCloseUp.z; // (a pixel's size, in world units where it is: edges stay crisp up close)
@@ -725,6 +1171,11 @@ void shade() {
     vec4 anger = angerMark(p, px);
     joy = anger + joy * (1.0 - anger.a);
   }
+  if (gBody && uFaceAlarm.y > 0.0) {
+    // (a sweat drop, scared)
+    vec4 sweat = sweatDrop(p, px);
+    joy = sweat + joy * (1.0 - sweat.a);
+  }
 
   // Its colour here: a droplet's own where its surface is the nearest thing,
   // blending into Jell-E's where they join.
@@ -746,8 +1197,11 @@ void shade() {
   if (d0 > -px) {
     float shadow = d0 < SHADOW_FAR ? smoothstep(0.045, -0.03, map(vec3(q - SHADOW_OFFSET, 0.0))) : 0.0;
     vec3 glow = gTint * vec3(0.04, 0.22, 1.0) * (0.22 * gGlow) * exp(-max(d0, 0.0) * 46.0);
+    // (evil: no glow, a darker shadow, and a dark haze about it, like smoke)
+    glow *= 1.0 - uEvil.x;
+    float smoke = uEvil.x * 0.22 * exp(-max(d0, 0.0) * 22.0);
     outside = pet
-      ? vec4(glow, uPet.z * shadow * (1.0 - 0.7 * uClear)) // see-through shadow (fainter under clear jelly), glow is light on top
+      ? vec4(glow, min(min(uPet.z * (1.0 + 0.8 * uEvil.x), 1.0) * shadow * (1.0 - 0.7 * uClear) + smoke, 1.0)) // see-through shadow (fainter under clear jelly), glow is light on top
       : vec4(bg.rgb * (1.0 - 0.5 * shadow) + glow, 1.0);
   }
 
@@ -763,7 +1217,11 @@ void shade() {
   // with the jelly like a lens.
   gFoot = 0.6 * px / max(h, px);
   gLamps = 1.0 - 0.9 * (1.0 - smoothstep(0.75, 1.2, length((toFace(p) - vec2(0.0, 0.03)) / vec2(0.78, 0.42))));
-  vec4 ink = faceInk(p - n.xy * h * 0.3, px);
+  gLamps = mix(gLamps, 1.0, 0.7 * uEvil.x); // (evil: wet all over)
+  gSolid = 0.0;
+  gShine = 0.0;
+  gFold = vec2(0.0);
+  vec4 ink = faceInk(p - n.xy * h * 0.3 * (1.0 - uEvil.x), px); // (evil: its face is carved where it is)
   vec3 col = shadeJelly(p, n, h, d0, ink);
   float opacity = pet ? uPet.y : 1.0;
   vec4 inside = vec4(col, 1.0) * opacity;

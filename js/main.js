@@ -70,6 +70,23 @@
       feel.prodded();
       return;
     }
+    if (feel && feel.sinister) {
+      // Evil: it lunges at you, jaw wide.
+      creature.poke(0.4);
+      feel.lunged();
+      return;
+    }
+    if (feel && feel.jumpy) {
+      // Scared: it jumps out of its skin.
+      feel.startled();
+      return;
+    }
+    if (feel && feel.squeamish) {
+      // Grossed out: "ew, don't touch me!", with a shudder.
+      creature.poke(0.5);
+      feel.shuddered();
+      return;
+    }
     droplets.splash(creature, cfg.droplets.splashCount);
     creature.poke(1);
     face.cheer();
@@ -85,6 +102,21 @@
   // Desktop pet: its feelings (js/sim/feel.js): celebrating with you, with
   // jelly fireworks, feeling for you, and getting upset with you.
   const feel = pet ? new J.Feel(cfg.feel, cfg.dance) : null;
+  // ...and its sound effects (js/ui/sfx.js): talking without its voice, and its evil laugh.
+  const sfx = pet ? new J.Sfx(cfg.sfx) : null;
+  // Is it talking? (A reply coming in, its voice still to say it or saying it, its blips.)
+  let replying = false;
+  let voiceOwedAt = -1e9;  // (when its voice was given something to say, seconds)
+  let voicedAt = -1e9;     // (when its voice was last heard)
+  const VOICE_DUE = 10;    // seconds: its voice should have started by then (or it isn't coming)
+  const VOICE_GAP = 0.8;   // seconds: between two bits of what it says, it's still talking
+  function talking() {
+    if (voice.speaking) {
+      voicedAt = time;
+      voiceOwedAt = -1e9;
+    }
+    return replying || sfx.talking || voice.speaking || time - voicedAt < VOICE_GAP || time - voiceOwedAt < VOICE_DUE;
+  }
   // Jell-E is drawn with its droplets, its musical droplets, its fireworks
   // and the buds that are near it; the musical ones, the fireworks and the
   // buds get first pick of the slots (droplets are just for show). The
@@ -300,7 +332,7 @@
     if (Math.abs(pointer.x - lastPX) + Math.abs(pointer.y - lastPY) > 1e-4) pointerMovedAt = time;
     lastPX = pointer.x;
     lastPY = pointer.y;
-    if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking || dance.active || deck.active || caption.hearing || closeUp.busy) return true;
+    if (time - pointerMovedAt < 0.5 || face.cheerT > 0 || voice.speaking || sfx.talking || dance.active || deck.active || caption.hearing || closeUp.busy) return true;
     if (feel.lively || face.nuzzleT > 0) return true;
     if (Math.hypot(creature.headVx, creature.headVy) > 0.03) return true;
     if (Math.abs(creature.stretch) > 0.05 || creature.jiggle > 0.05) return true;
@@ -419,6 +451,13 @@
 
     desktop.onSpeech((event) => {
       speech.handle(event);
+      // (its voice off: it "talks" its words in little sounds as they come up, js/ui/sfx.js)
+      if (event.type === 'thinking') sfx.hush();
+      // (is it talking? From when a reply starts coming, while its voice is still to say it, and while it does)
+      if (event.type === 'thinking') replying = true;
+      if (event.type === 'done' || event.type === 'error') replying = false;
+      if ((event.type === 'text' || event.type === 'error') && event.voiced) voiceOwedAt = time;
+      if ((event.type === 'text' || event.type === 'error') && !event.voiced) sfx.talk(event.text);
       // A little wobble when it hears you, and as the words come out.
       if (event.type === 'thinking') creature.poke(0.25);
       if (event.type === 'text' && time - lastTalkWobble > 0.3) {
@@ -560,7 +599,7 @@
   // -- dancing and singing along (js/sim/dance.js, js/sim/sing.js)
 
   const CALM = new Set(['chill', 'tender', 'sad', 'dreamy']);
-  const danceLook = { warp: { sx: 1, sy: 1, lean: 0, px: 0, py: 0 }, tint: { hue: 0, sat: 1, gain: 1, glow: 1 } }; // (for the renderer)
+  const danceLook = { warp: { sx: 1, sy: 1, lean: 0, px: 0, py: 0 }, tint: { hue: 0, sat: 1, gain: 1, glow: 1 }, evil: null }; // (for the renderer)
   const DANCE_MARGIN = 0.04; // dancing, it keeps this much (world units) further from the screen's edges than otherwise: it lands wide, and overshoots
   const danceRoom = { left: 0, right: 0, down: 0, up: 0 };
 
@@ -639,7 +678,7 @@
    * how it looks.
    */
   function jam(now, dt) {
-    const heard = music.update(now, voice.speaking || caption.hearing); // (its own music goes quieter while it talks or listens)
+    const heard = music.update(now, voice.speaking || sfx.talking || caption.hearing); // (its own music goes quieter while it talks or listens)
     dance.setDancing(heard.dancing && !feel.hush); // (sad for you, or upset with you, it doesn't dance)
     // (it stays put under the chat box, and doesn't dance off while it's busy)
     // (DJing: asked to, for as long as there's music)
@@ -653,7 +692,7 @@
     // its fireworks.)
     feel.update(dt, {
       free, dancing: dance.active, room, reach: danceReach(), scale: closeUp.scale,
-      at: travel.lead, cr: creature, cursor: pointer,
+      at: travel.lead, cr: creature, cursor: pointer, talking: talking(), level: voice.level, voicedLaugh: !!desktop.laugh,
     });
     face.feel = feel.face;
     creature.steady = Math.max(dance.on, feel.on);
@@ -684,7 +723,13 @@
     if (feel.splash) droplets.splash(creature, feel.splash);
     if (feel.cheer) face.cheer();
     if (feel.giggle) face.giggle();
+    if (feel.laughNow) {
+      // turning evil: its laugh, in its own evil voice (desktop/voice.js; the page corrupts it like the rest)
+      if (desktop.laugh) desktop.laugh();
+      else sfx.laugh(J.Feel.LAUGH);
+    }
     speech.sing(dance.active && singer.on ? singer.line : '');
+    speech.el.classList.toggle('is-evil', feel.evil > 0.5); // (evil: its bubble too)
     if (!dance.active && !feel.shows) {
       renderer.dance = null;
       return;
@@ -704,6 +749,7 @@
     t.sat = dance.tint.sat * feel.tint.sat;
     t.gain = dance.tint.gain * feel.tint.gain;
     t.glow = dance.tint.glow * feel.tint.glow;
+    danceLook.evil = feel.dark; // (evil: how dark it has gone, glitching, its heartbeat)
     renderer.dance = danceLook;
   }
 
@@ -783,8 +829,10 @@
       if (focus) focus = closeUp.unmagnify(focus.x, focus.y, focusAt);
     }
     if (voice) {
+      voice.corrupt = feel.evilT >= 0 || feel.evil > 0.5 ? cfg.voice.evil : null; // (evil: its voice corrupted)
       voice.update();
-      face.talk = voice.level;
+      sfx.update(feel.evilT >= 0 || feel.evil > 0.5); // (talking without a voice: its blips, in its evil voice if it's evil)
+      face.talk = Math.max(voice.level, 0.45 * sfx.mouth);
       // Listening to you: its own sound (talking, music) may be what the microphone hears.
       const own = voice.speaking || music.sounding;
       ears.update(now, own);

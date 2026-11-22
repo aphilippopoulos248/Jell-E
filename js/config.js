@@ -140,6 +140,13 @@
     voice: {
       volume: 0.8,            // how loud it speaks (0 silent .. 1 as loud as the voice comes)
       mouth: 6,               // how wide the mouth opens for how loud it's speaking
+      evil: 'X5',             // evil, its voice is corrupted like this (js/ui/corrupt.js: PRESETS; try them: target/voices/evil/glitch.html), or null for not at all
+    },
+
+    // Desktop pet: its sound effects (js/ui/sfx.js).
+    sfx: {
+      volume: 0.8,            // how loud they are (0 silent .. 1): its little "bloops" as it talks with its voice off (a glitch when it's evil), and its laugh
+      laugh: 'L1',            // a made-up evil laugh, only if its recorded one (sounds/evil-laugh.mp3) can't be had: L1 deep, L2 glitched, L3 a giggle, L4 a demonic chorus
     },
 
     // Desktop pet: hearing you, once you've said "Hey Jell-E" (js/ui/ears.js,
@@ -183,9 +190,10 @@
     },
 
     // Desktop pet: its feelings (js/sim/feel.js): celebrating your good news
-    // with you, feeling for you over your bad news, and getting upset with
-    // you when you're mean to it. Each list is for a little, a real and a
-    // huge piece of news, or meanness (the levels Claude picks from:
+    // with you, feeling for you over your bad news, getting upset with you
+    // when you're mean to it, being excited, scared or grossed out, and
+    // (only when asked) evil. Each list is for a little, a real and a huge
+    // piece of news, or meanness, or fright (the levels Claude picks from:
     // desktop/feel.js).
     feel: {
       beat: 0.42,             // seconds a beat of its celebrating takes (its moves are its dance moves: `dance` above)
@@ -205,6 +213,17 @@
       puff: 0.15,             // how much bigger it puffs itself up at its most upset
       blush: [0.6, 0.85, 1],  // how pink its cheeks go when you compliment it (a little, a real, a huge compliment)...
       blushHold: [4, 8, 14],  // ...for this many seconds, then it fades
+      eager: [5, 12, 22],     // excited, it stays that excited for this many seconds...
+      unwind: [4, 7, 10],     // ...and then takes this many to calm down
+      fright: [3, 8, 16],     // scared, it stays that scared for this many seconds...
+      calm: [3, 6, 10],       // ...and then takes this many to calm down
+      eek: 0.06,              // how high it jumps when it's startled, at most (world units)
+      shiver: 0.004,          // how much it trembles when it's scared (world units)
+      cower: 0.12,            // how much smaller it shrinks at its most scared
+      queasy: [2.5, 6, 10],   // grossed out, it stays that way for this many seconds...
+      settle: [2.5, 4, 7],    // ...and then takes this many to get over it
+      evil: 150,              // playing evil, it stays evil this many seconds after it was last told to (unless it's told to stop)
+      creep: 0.12,            // how far it creeps up on your cursor while it's evil (world units)
     },
 
     // Desktop pet: the buds Jell-E splits off to do tasks, like opening an app

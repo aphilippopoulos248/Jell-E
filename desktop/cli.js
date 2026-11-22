@@ -7,7 +7,8 @@
  * The settings it switches (sub/api, voice on/off, listen on/off) are saved
  * in .env and switch a running Jell-E straight away; they don't start one.
  * The music commands (play, sing, dj, jam, stop), zooming in and out and the
- * feelings (celebrate, comfort, upset, blush, forgive) go to the running Jell-E,
+ * feelings (celebrate, comfort, upset, blush, excited, scared, disgusted,
+ * forgive, and a secret one) go to the running Jell-E,
  * which starts first if it's off (except to stop or to zoom out).
  *
  * Set it up once with `npm link` in the project folder (see README.md).
@@ -45,6 +46,9 @@ const HELP = `usage: jelle [command]
   jelle comfort      ...feel for you over bad news (1, 2 or 3 likewise)
   jelle upset        ...get upset with you, as when you're mean to it (1, 2 or 3)
   jelle blush        ...blush, as when you compliment it (1, 2 or 3)
+  jelle excited      ...get excited about something fun coming up (1, 2 or 3)
+  jelle scared       ...get scared (1, 2 or 3)
+  jelle disgusted    ...get grossed out (1, 2 or 3)
   jelle forgive      ...and forgive you, as when you say sorry
 
   jelle sub          think with your Claude subscription (through Claude Code)
@@ -77,7 +81,9 @@ if (['help', '-h', '--help'].includes(typed)) {
 const djOff = /^dj (off|stop)$/.test(typed);
 const tune = djOff ? null : /^(play|sing|dj)(?:\s+(.*))?$/i.exec(words);
 const song = tune ? (tune[2] || '').trim() : '';
-// The feelings: `celebrate`, `comfort`, `upset` and `blush` (each with 1, 2 or 3, if you like) and `forgive`.
+// The feelings: `celebrate`, `comfort`, `upset`, `blush`, `excited`, `scared` and
+// `disgusted` (each with 1, 2 or 3, if you like), `forgive`, and `evil` (`evil off`),
+// which isn't in HELP: it's a secret. (`happy`, `sad`, `angry`...: desktop/feel.js, ALIASES.)
 const feeling = parseFeeling(typed);
 const command = feeling ? 'feel' : djOff ? 'dj-off' : tune ? tune[1].toLowerCase() : typed === 'jam' || typed === 'stop' ? typed : COMMANDS[typed];
 if (!command) {

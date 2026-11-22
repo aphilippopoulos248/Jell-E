@@ -59,6 +59,9 @@ jelle celebrate    # see Jell-E celebrate good news of yours (jelle celebrate 1,
 jelle comfort      # ...feel for you over bad news (1, 2 or 3 likewise)
 jelle upset        # ...get upset with you, as when you're mean to it (1, 2 or 3)
 jelle blush        # ...blush, as when you compliment it (1, 2 or 3)
+jelle excited      # ...get excited about something fun coming up (1, 2 or 3)
+jelle scared       # ...get scared (1, 2 or 3)
+jelle disgusted    # ...get grossed out (1, 2 or 3)
 jelle forgive      # ...and forgive you, as when you say sorry
 
 jelle sub          # think with your Claude subscription (through Claude Code)
@@ -100,8 +103,9 @@ terminal, which is handy for seeing its logs while working on it.)
   the screen and grows big, until you ask it to zoom out (see
   [Zooming in](#zooming-in)).
 - It has **feelings** about what you tell it: it celebrates your good news,
-  feels for you over your bad news, and gets upset with you if you're mean
-  to it, until you say sorry (see [Feelings](#feelings)).
+  feels for you over your bad news, gets upset with you if you're mean to
+  it, until you say sorry, and gets excited, scared or grossed out. And it
+  has a secret one (see [Feelings](#feelings)).
 - **More than one monitor**: Jell-E travels between them. It glides to the
   edge your monitors share, slips off it and comes in from the matching edge
   on the other one, at the same height. It does that when it follows your
@@ -321,24 +325,77 @@ way a friend would, with its whole body, as it starts to answer.
   its colour comes back, it looks at you with soft eyes, and it's glad
   again. If you don't, it simmers down by itself after a while (a few
   minutes, when it was really upset).
-- Sad for you or upset with you, it doesn't dance to music until that has
-  passed. If it's already dancing when good news comes, it carries on, and
+- **Something fun coming up, and it's excited.** "Want to play a game?" and
+  it perks up and bounces. "We're going to Disneyland tomorrow!" and it goes
+  "squee!", scrunched up and quivering, then bounces on the spot with big
+  starry eyes and its mouth wide open, glowing, twirling and throwing off
+  gold twinkles for the big ones. It can't keep still for a while after: it
+  quivers, and every so often bounces again.
+- **Something scary, and it's scared.** "BOO!" and it jumps ("eek!"), eyes
+  wide and white with tiny pupils. More scared, it goes pale, cowers
+  (squashed down and smaller), trembles, its mouth wobbles, a sweat drop
+  appears by its head, it glances about nervously and shies away from your
+  cursor. Terrified, its teeth chatter and dark lines come down over its
+  forehead. Click it, or rush your cursor at it, and it jumps again.
+- **Something gross, and it's grossed out.** "There's a hair in my soup" and
+  it recoils with a shudder, one eye screwed up, a crooked grimace, and goes
+  a sickly green. More grossed out, it sticks its tongue out ("bleh!");
+  utterly, it gags too. Click it and it shudders.
+- **The secret one: evil.** Only when you ask it to play evil ("play evil",
+  "be evil"): it never does it by itself, and calling it evil doesn't count.
+  It freezes and stares at you, glitches, and turns into something out of a
+  horror film, shaded to look real rather than drawn: dark, wet, translucent
+  flesh, red only where light gets into it, with membranes and strands
+  inside it, slimy and glistening all over, folded round its eyes and lips,
+  grainy and flickering like old film. Its face is carved into the jelly itself: its eyes sink into real
+  hollows, black glossy eyeballs bulging in them, each with a white pupil
+  that never leaves your cursor (it never blinks) and shrinks to a pinprick
+  as you come close; and a grin spreads far too wide, a real hollow with
+  its lips stretched back and its corners up by its eyes, with real teeth
+  standing in it (incisors, canines and all: long, crowded, pointed, uneven,
+  red at the roots, one missing, strings of slime between them), lit by the
+  same lights as the jelly, and slime dripping off its lip. As the grin spreads
+  it laughs in its own voice (`sounds/evil-laugh.mp3`, corrupted like its
+  evil voice; once it has finished talking), its jaw dropping and its body
+  bobbing on every "ha", its head thrown back. It breathes, its head
+  tilts slowly over and snaps back, it twitches and glitches (now and then
+  its cute face flickers through), dark drips ooze off it, and it creeps up
+  on your cursor. Its speech bubble goes black with
+  blood-red words, its voice slow, deep and corrupted (demonic, stuttering,
+  glitching: `voice.evil` in `js/config.js`, `js/ui/corrupt.js`), and it talks like a horror
+  villain (only make-believe: it still does what you ask). Click it and it
+  lunges at you, jaw wide. Ask it to stop, or to be itself again, and it
+  glitches back, shakes it off and giggles: just kidding. (It stops by
+  itself after a couple of minutes otherwise.)
+- Sad, upset, scared, grossed out or evil, it doesn't dance to music until
+  that has passed. If it's already dancing when good news comes, it carries on, and
   celebrates with a cheer, a flash and the fireworks.
+- With its voice off (or not working), it still talks: a soft little jelly
+  "bloop" for every other letter as its words come up in the bubble, at
+  about the pace you'd read them, its mouth moving with each one; when it's
+  evil, a broken, stuttering digital glitch instead (`js/ui/sfx.js`).
 - With its voice on, how it feels is in its voice too: a little faster and
   higher when it's happy for you, slower and lower when it's sad, brisker
-  when it's cross.
+  when it's cross, faster and higher still when it's excited or scared, and
+  slow and deep when it's evil.
 - Friendly teasing isn't being mean, and neither is grumbling about your
   computer or telling Jell-E it got something wrong. Claude decides what
   calls for a feeling, and how big.
-- `jelle celebrate`, `jelle comfort`, `jelle upset`, `jelle blush` and `jelle forgive` show
-  each one without Claude (no API use). Add 1, 2 or 3 for how big:
-  `jelle celebrate 1` is the little hop, `jelle celebrate` (or 3) the whole
-  celebration. They start Jell-E if it's off.
+- `jelle celebrate`, `jelle comfort`, `jelle upset`, `jelle blush`, `jelle excited`,
+  `jelle scared`, `jelle disgusted` and `jelle forgive` show each one without
+  Claude (no API use). Add 1, 2 or 3 for how big: `jelle celebrate 1` is the
+  little hop, `jelle celebrate` (or 3) the whole celebration. `jelle happy`,
+  `jelle sad` and `jelle angry` are the same as celebrate, comfort and upset.
+  The secret one isn't in `jelle help`: `jelle evil`, and `jelle evil off`.
+  They start Jell-E if it's off.
 - How big it celebrates, how long each feeling lasts and how far it sags or
-  puffs up are `feel` in `js/config.js`.
+  puffs up are `feel` in `js/config.js`; which evil laugh it does (four,
+  made on the spot by `js/ui/sfx.js`) and how loud is `sfx`.
+  `target/blips/blips.html` plays them all to choose from.
 
 How it works: Claude starts its reply with a tag saying how Jell-E feels,
-like `[celebrate 3]`, `[comfort 2]`, `[upset 1]` or `[forgive]`
+like `[celebrate 3]`, `[comfort 2]`, `[upset 1]`, `[scared 2]`, `[forgive]`
+or `[evil]` / `[evil off]`
 (`desktop/feel.js` has what it's told about them). It costs nothing extra:
 the tag is part of the reply Claude was writing anyway, so there's no second
 request, and Jell-E reacts the moment the reply starts. The app takes the tag
@@ -346,9 +403,9 @@ out of the reply as it streams in, so it never shows in the bubble and is
 never read out, and sends it to the page, where `js/sim/feel.js` acts it out.
 Celebrating is made of its dance moves (`js/sim/dance.js`), without the
 music, at a beat of its own; the fireworks are droplets with colours of their
-own, drawn with it like its musical droplets. The sad and cross faces (the
-brows, the drooping or lowered eyelids, the frown, the tears, the anger mark)
-are drawn in the shader with the rest of its face (`js/shaders/jelly.js`,
+own, drawn with it like its musical droplets. The faces (the brows, the drooping, lowered, wide or screwed-up eyelids, the
+frown, the tears, the anger mark, the sweat drop, the stars, the tongue, and
+the evil face) are drawn in the shader with the rest of its face (`js/shaders/jelly.js`,
 from `js/sim/face.js`), and its colour is the same turn of hue the dancing
 uses. A feeling isn't switched off when the reply ends: it wears off over
 time, and the next tag (a sorry, say) changes it.

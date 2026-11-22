@@ -40,7 +40,7 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
   chatAnchor: (x, y) => ipcRenderer.send('jelle:chat-anchor', { x, y }),
 
   /** What Jell-E says, bit by bit: { type: 'thinking' | 'text' | 'pause' | 'done' | 'error', text }. */
-  onSpeech: (listener) => ipcRenderer.on('jelle:speech', (_event, event) => listener(event)),
+  onSpeech: (listener) => ipcRenderer.on('jelle:speech', (_event, event) => listener(event)), // (`voiced`: its voice is saying it out loud)
 
   /**
    * Jell-E saying it out loud (desktop/voice.js): { type: 'audio', audio, rate }
@@ -50,11 +50,14 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
    */
   onVoice: (listener) => ipcRenderer.on('jelle:voice', (_event, event) => listener(event)),
 
+  /** Turning evil: its laugh, in its own voice (desktop/voice.js), comes back on onVoice like the rest of what it says. */
+  laugh: () => ipcRenderer.send('jelle:laugh'),
+
   /**
    * How Jell-E feels about what you told it (desktop/feel.js; js/sim/feel.js
-   * acts it out): { feeling: 'celebrate' | 'comfort', level: 1 | 2 | 3 }.
-   * Good news, and it celebrates with you; bad news, and it feels for you.
-   * The level is how big the news is.
+   * acts it out): { feeling, level }, feeling being 'celebrate', 'comfort',
+   * 'upset', 'blush', 'forgive', 'excited', 'scared', 'disgusted' or 'evil',
+   * and level 1 | 2 | 3: how big (evil: 1 on, 0 off).
    */
   onFeel: (listener) => ipcRenderer.on('jelle:feel', (_event, event) => listener(event)),
 

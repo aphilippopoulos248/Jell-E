@@ -49,9 +49,10 @@
  * asked (desktop/music.js; js/ui/music.js and js/sim/dance.js on the page).
  *
  * Feelings: Jell-E celebrates your good news with you, feels for you over
- * your bad news, and gets upset with you when you're mean to it, until you
- * say sorry. Claude says which with a tag in its reply (desktop/feel.js),
- * and Jell-E acts it out (js/sim/feel.js on the page).
+ * your bad news, gets upset with you when you're mean to it, until you say
+ * sorry, gets excited, scared or grossed out, and (only when asked to play
+ * evil) turns evil. Claude says which with a tag in its reply
+ * (desktop/feel.js), and Jell-E acts it out (js/sim/feel.js on the page).
  *
  * This file is where the parts are put together (start()). Each part talks
  * to the page over channels of its own ('jelle:...'); desktop/preload.js
@@ -188,15 +189,20 @@ const FEEL = {
   upset: 'Jell-E is upset with you.',
   blush: 'Jell-E is blushing.',
   forgive: 'Jell-E forgives you.',
+  excited: 'Jell-E is excited.',
+  scared: 'Jell-E is scared.',
+  disgusted: 'Jell-E is grossed out.',
+  evil: 'Jell-E is evil now...',
 };
 const feeling = command === 'feel' ? parseFeeling(song) : null;
+const feels = (f) => (f.feeling === 'evil' && f.level === 0 ? 'Jell-E is itself again.' : FEEL[f.feeling]);
 
 if (!app.requestSingleInstanceLock({ command, song })) {
   // Already running: that one does what was asked (see 'second-instance').
   if (change) report(`Jell-E now ${change.does}.`);
   else if (tune) report(tune.says(song));
   else if (zooming) report(zooming.says);
-  else if (feeling) report(FEEL[feeling.feeling]);
+  else if (feeling) report(feels(feeling));
   else report(command === 'on' ? 'Jell-E is on.' : 'Jell-E is off.');
   app.quit();
 } else if (change) {
@@ -229,7 +235,7 @@ if (!app.requestSingleInstanceLock({ command, song })) {
       app.quit(); // off, or toggle while it's on
     }
   });
-  report(tune ? `Jell-E is on. ${tune.says(song)}` : zooming ? `Jell-E is on. ${zooming.says}` : feeling ? `Jell-E is on. ${FEEL[feeling.feeling]}` : 'Jell-E is on.');
+  report(tune ? `Jell-E is on. ${tune.says(song)}` : zooming ? `Jell-E is on. ${zooming.says}` : feeling ? `Jell-E is on. ${feels(feeling)}` : 'Jell-E is on.');
   app.whenReady().then(start);
 }
 
@@ -312,7 +318,8 @@ function start() {
   const onSpeech = (event) => {
     // (how it feels about what it was told goes to its body, and into its voice)
     if (event.type === 'feel') sendTo(win, 'jelle:feel', { feeling: event.feeling, level: event.level });
-    else sendTo(win, 'jelle:speech', event);
+    // (and whether its voice is saying it out loud: if not, the page "talks" it in little sounds)
+    else sendTo(win, 'jelle:speech', event.type === 'text' || event.type === 'error' ? { ...event, voiced: voice.speaking } : event);
     voice.hear(event);
   };
   chat = new Chat(onSpeech, {
@@ -514,6 +521,7 @@ ipcMain.on('jelle:chat-anchor', (_event, at) => {
 ipcMain.on('jelle:open-chat', openChat);   // right-click on Jell-E
 ipcMain.on('jelle:close-chat', closeChat); // Esc in the chat box
 ipcMain.on('jelle:say', (_event, text) => say(text));
+ipcMain.on('jelle:laugh', () => voice && voice.laugh()); // (turning evil: its laugh, in its own voice)
 
 /** Something for Jell-E, typed in the chat box or said out loud (`spoken`: desktop/ears.js). */
 function say(text, options) {

@@ -728,12 +728,18 @@
         const tears = face.tears;
         gl.uniform4f(U.uFaceFeel, face.sad || 0, face.shine || 0, face.tremble || 0, face.cross || 0);
         gl.uniform4f(U.uFaceTears, tears ? tears[0] : 0, tears ? tears[1] : 0, tears ? tears[2] : 0, tears ? tears[3] : 0);
+        gl.uniform4f(U.uFaceAlarm, face.fear || 0, face.sweat || 0, face.star || 0, face.gloom || 0);
+        gl.uniform2f(U.uFaceIck, face.ick || 0, face.tongue || 0);
+        gl.uniform4f(U.uFaceEvil, face.evil || 0, face.grin || 0, face.pupil || 0, face.glare || 0);
       } else {
         gl.uniform4f(U.uFace, 1e3, 1e3, 1, 0); // no face: park it far away
         gl.uniform4f(U.uFaceMood, 0, 0, 0, 0);
         gl.uniform4f(U.uFaceShape, 0, 0, 0, 0);
         gl.uniform4f(U.uFaceFeel, 0, 0, 0, 0);
         gl.uniform4f(U.uFaceTears, 0, 0, 0, 0);
+        gl.uniform4f(U.uFaceAlarm, 0, 0, 0, 0);
+        gl.uniform2f(U.uFaceIck, 0, 0);
+        gl.uniform4f(U.uFaceEvil, 0, 0, 0, 0);
       }
       // Zoomed in: drawn bigger around its middle.
       gl.uniform3f(U.uCloseUp, closeUp ? closeUp.x : 0, closeUp ? closeUp.y : 0, closeUp ? closeUp.scale : 1);
@@ -748,6 +754,9 @@
       }
       gl.uniformMatrix3fv(U.uTint, false, this._tintMatrix(dance && dance.tint));
       gl.uniform1f(U.uGlow, dance && dance.tint ? dance.tint.glow : 1);
+      // ...and evil (js/sim/feel.js): how dark, glitching, which way, its heartbeat
+      const evil = dance && dance.evil;
+      gl.uniform4f(U.uEvil, evil ? evil[0] : 0, evil ? evil[1] : 0, evil ? evil[2] : 0, evil ? evil[3] : 0);
       if (hideCount) gl.uniform4fv(U.uHide, extra.hide);
       gl.uniform1i(U.uHideCount, hideCount);
       const backdrop = extra && extra.see > 0 ? this._backdrop(extra.backdrop) : null;

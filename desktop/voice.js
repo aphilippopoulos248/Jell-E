@@ -22,7 +22,8 @@
  *
  * How Jell-E feels about what it was told (desktop/feel.js) is in its voice
  * too, for that reply: happy for you, it talks a little faster and higher;
- * sad for you, slower and lower; upset with you, brisker and lower (TONES).
+ * sad for you, slower and lower; upset with you, brisker and lower; excited
+ * or scared, faster and higher still; evil, slow and deep (TONES).
  * That's done the same way: the pace asked of ElevenLabs, and how fast the
  * page plays it.
  *
@@ -33,9 +34,12 @@
  */
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const { clamp, sendTo } = require('./util');
 
 const API = 'https://api.elevenlabs.io/v1/text-to-speech';
+const LAUGH = path.join(__dirname, '..', 'sounds', 'evil-laugh.mp3'); // its evil laugh: its own voice, recorded once (ElevenLabs v3)
 const FORMAT = 'mp3_44100_128';           // (every plan may have this one)
 const STAND_IN = 'cgSgspJ2msm6clMCkdW9';  // "Jessica", one of ElevenLabs' own voices: every plan may use it
 const CONTEXT = 300;                      // this much of what it just said goes along, so the next bit follows on naturally
@@ -51,6 +55,10 @@ const TONES = {
   upset: { pace: [1.02, 1.05, 1.08], pitch: [-0.2, -0.4, -0.6] },
   blush: { pace: [0.99, 0.98, 0.97], pitch: [0.2, 0.4, 0.6] },
   forgive: { pace: [0.97, 0.97, 0.97], pitch: [0, 0, 0] },
+  excited: { pace: [1.05, 1.08, 1.12], pitch: [0.5, 0.9, 1.3] },
+  scared: { pace: [1.04, 1.07, 1.1], pitch: [0.4, 0.8, 1.2] },
+  disgusted: { pace: [0.98, 0.97, 0.96], pitch: [-0.1, -0.2, -0.3] },
+  evil: { pace: [0.8, 0.8, 0.8], pitch: [-5, -5, -5] }, // (slow, and a lot deeper: the page plays it back slower)
 };
 
 // Everything written so far that's whole sentences (the rest waits for its end).
@@ -115,7 +123,7 @@ class Voice {
         this.hush();
         break;
       case 'feel': { // how it feels about what it was told: its tone for this reply
-        const tone = TONES[event.feeling];
+        const tone = event.level === 0 ? null : TONES[event.feeling]; // ("evil off": its own voice again)
         const i = clamp(Math.round(event.level) || 1, 1, 3) - 1;
         this.tone = tone ? { pace: tone.pace[i], pitch: tone.pitch[i] } : null;
         break;
@@ -139,6 +147,26 @@ class Voice {
         this._say(event.text);
         break;
     }
+  }
+
+  /**
+   * Its evil laugh, as it turns evil (js/sim/feel.js says when): a
+   * recording of its own voice laughing (LAUGH), lowered like its evil voice
+   * (TONES.evil), for the page to play like the rest of what it says (and
+   * corrupt, like its evil voice: js/ui/voice.js). It's a file: it plays
+   * with its voice off too, and costs nothing.
+   */
+  laugh() {
+    if (this.laughBytes === undefined) {
+      try {
+        this.laughBytes = fs.readFileSync(LAUGH);
+      } catch (err) {
+        this.laughBytes = null;
+        console.warn("Jell-E: couldn't read its laugh:", err.message);
+      }
+    }
+    if (!this.laughBytes) return;
+    sendTo(this.win, 'jelle:voice', { type: 'audio', audio: this.laughBytes, rate: this.rate * 2 ** (TONES.evil.pitch[0] / 12) });
   }
 
   /** Stops talking, now: what it's saying and what it was about to say. */

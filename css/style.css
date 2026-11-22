@@ -161,6 +161,31 @@ html.pet .bud {
   color: #4a1f13;
 }
 
+/* evil (js/sim/feel.js): black, the words blood red, and they won't quite keep still */
+.speech.is-evil {
+  --bubble: #050002;
+  --bubble-edge: #3a0008;
+  box-shadow: 0 6px 24px rgba(40, 0, 0, 0.6);
+  color: #a8121e;
+  letter-spacing: 0.04em;
+}
+
+.speech.is-evil .speech__text {
+  animation: speech-evil 0.2s steps(2) infinite;
+}
+
+@keyframes speech-evil {
+  0% { transform: translate(0, 0); }
+  50% { transform: translate(0.6px, -0.4px); }
+  100% { transform: translate(-0.5px, 0.3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speech.is-evil .speech__text {
+    animation: none;
+  }
+}
+
 /* singing along: the line it's singing, between notes (js/sim/sing.js) */
 .speech[data-mode="singing"] {
   --bubble: #fbf7ff;
