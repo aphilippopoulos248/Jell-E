@@ -1,0 +1,515 @@
+/*
+ * The sound of a game's board (desktop/game/board.js), all made on the spot
+ * with Web Audio: no sound files.
+ *
+ * Playing for fun: little pops as the marks go down, and a jingle at the end.
+ *
+ * Jell-E's revenge: a horror score that never quite repeats.
+ *   - a low drone, two detuned saws growling under a slowly breathing filter,
+ *     and a sub that swells and sinks;
+ *   - wind, like breath in a big empty room;
+ *   - three high notes a semitone apart, barely there, louder as it gets tense;
+ *   - a music box playing a lullaby, slow, out of tune, stuttering, far away
+ *     in a big reverb, with long silences between phrases;
+ *   - a heartbeat, faster and louder as your time runs out (setTension);
+ *   - and sounds: claws scraping in your X's (scratch), its eyes opening
+ *     with a wet squelch (squelch), thuds, a boom, static, distant knocks,
+ *     whispers, glitches, and its scream, for the jumpscares (scream).
+ * hush() fades the music to silence (the moment before a jumpscare);
+ * unhush() brings it back.
+ */
+(function () {
+  'use strict';
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
+
+  // The music box's lullaby: phrases of [note (MIDI), beats] (null: a rest).
+  const LULLABY = [
+    [[76, 1], [74, 1], [72, 1], [71, 1], [72, 1], [69, 2], [null, 1], [68, 1], [69, 1], [71, 1], [72, 1], [71, 1], [68, 1], [64, 3]],
+    [[69, 1], [72, 1], [76, 1], [77, 2], [76, 1], [75, 1], [76, 2], [null, 1], [74, 1], [72, 1], [71, 1], [69, 1], [68, 1], [69, 3]],
+    [[64, 1], [69, 1], [72, 1], [71, 1], [69, 1], [68, 2], [64, 1], [65, 1], [64, 1], [63, 1], [64, 3]],
+  ];
+  const BEAT = 0.72; // seconds a beat of the lullaby takes
+
+  class Horror {
+    constructor() {
+      this.ctx = null;
+      this.started = false;
+      this.tension = 0;    // 0..1 (setTension)
+      this.heart = 0;      // how loud the heartbeat is (0..1)
+      this.nextBeat = 0;   // (AudioContext time of the next heartbeat)
+      this.nextPhrase = 0; // ...and of the lullaby's next phrase
+      this.timer = 0;
+      this.hushed = false;
+    }
+
+    /** The audio graph, made the first time it's needed. */
+    _ensure() {
+      if (this.ctx) return this.ctx;
+      const ctx = (this.ctx = new AudioContext());
+      this.master = ctx.createGain();
+      this.master.gain.value = 0.9;
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 10;
+      comp.ratio.value = 8;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.25;
+      this.master.connect(comp).connect(ctx.destination);
+      // The music goes quiet for a jumpscare; the sound effects don't.
+      this.music = ctx.createGain();
+      this.music.connect(this.master);
+      this.sfx = ctx.createGain();
+      this.sfx.connect(this.master);
+      this.reverb = ctx.createConvolver();
+      this.reverb.buffer = this._impulse(3.8, 2.6);
+      this.wet = ctx.createGain();
+      this.wet.gain.value = 0.55;
+      this.reverb.connect(this.wet).connect(this.master);
+      this.noise = this._noiseBuffer(2.5);
+      return ctx;
+    }
+
+    _impulse(seconds, decay) {
+      const ctx = this.ctx;
+      const n = Math.floor(ctx.sampleRate * seconds);
+      const buf = ctx.createBuffer(2, n, ctx.sampleRate);
+      for (let c = 0; c < 2; c++) {
+        const d = buf.getChannelData(c);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, decay);
+      }
+      return buf;
+    }
+
+    _noiseBuffer(seconds) {
+      const ctx = this.ctx;
+      const n = Math.floor(ctx.sampleRate * seconds);
+      const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      return buf;
+    }
+
+    _osc(type, freq) {
+      const o = this.ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = freq;
+      return o;
+    }
+
+    _gain(v = 0) {
+      const g = this.ctx.createGain();
+      g.gain.value = v;
+      return g;
+    }
+
+    _filter(type, freq, q = 1) {
+      const f = this.ctx.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = freq;
+      f.Q.value = q;
+      return f;
+    }
+
+    _noise() {
+      const s = this.ctx.createBufferSource();
+      s.buffer = this.noise;
+      s.loop = true; // (stopped when it's done)
+      return s;
+    }
+
+    /** A short burst: `node` (a source) through `chain` into `out`, enveloped by a gain from `peak` down over `len` s, at `t`. */
+    _burst(src, chain, out, t, peak, attack, len) {
+      const g = this._gain(0);
+      let last = src;
+      for (const node of chain) last = last.connect(node);
+      last.connect(g).connect(out);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(peak, t + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + attack + len);
+      if (src.buffer) src.start(t, rand(0, 2));
+      else src.start(t);
+      src.stop(t + attack + len + 0.05);
+      return g;
+    }
+
+    get now() {
+      return this.ctx.currentTime;
+    }
+
+    // ---- playing for fun ---------------------------------------------------------
+
+    /** A mark going down: X a little blip, O a jelly bloop. */
+    pop(mark) {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.01;
+      const o = this._osc(mark === 'O' ? 'sine' : 'triangle', mark === 'O' ? 300 : 620);
+      o.frequency.setValueAtTime(mark === 'O' ? 300 : 620, t);
+      o.frequency.exponentialRampToValueAtTime(mark === 'O' ? 720 : 920, t + 0.09);
+      this._burst(o, [], this.sfx, t, 0.22, 0.008, 0.18);
+    }
+
+    /** The end of a game: 'win' (you), 'lose' (Jell-E won), 'draw'. */
+    jingle(how) {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.02;
+      const notes = how === 'win' ? [72, 76, 79, 84] : how === 'lose' ? [79, 76, 72, 67] : [72, 72];
+      notes.forEach((n, i) => {
+        const o = this._osc('sine', midi(n));
+        this._burst(o, [], this.sfx, t + i * 0.11, 0.16, 0.005, 0.5);
+        const h = this._osc('triangle', midi(n + 12));
+        this._burst(h, [], this.sfx, t + i * 0.11, 0.04, 0.005, 0.3);
+      });
+    }
+
+    // ---- its revenge: the music -----------------------------------------------------
+
+    /** The horror score starts (fading in over `fade` s). */
+    start(fade = 6) {
+      const ctx = this._ensure();
+      if (this.started) return;
+      this.started = true;
+      const t = ctx.currentTime;
+      this.music.gain.setValueAtTime(0.0001, t);
+      this.music.gain.exponentialRampToValueAtTime(1, t + fade);
+
+      // the drone
+      const drone = this._gain(0.2);
+      const lp = this._filter('lowpass', 130, 6);
+      drone.connect(lp).connect(this.music);
+      lp.connect(this._gain(0.25)).connect(this.reverb);
+      for (const [type, f] of [['sawtooth', 36.71], ['sawtooth', 36.71 * 1.007], ['sawtooth', 55 * 0.996], ['triangle', 73.4 * 1.003]]) {
+        const o = this._osc(type, f);
+        o.connect(drone);
+        o.start(t);
+      }
+      const lfo = this._osc('sine', 0.07);
+      const depth = this._gain(70);
+      lfo.connect(depth).connect(lp.frequency);
+      lfo.start(t);
+      // a sub that swells and sinks
+      const sub = this._osc('sine', 30);
+      const subG = this._gain(0.15);
+      const subL = this._osc('sine', 0.05);
+      const subD = this._gain(0.13);
+      subL.connect(subD).connect(subG.gain);
+      sub.connect(subG).connect(this.music);
+      sub.start(t);
+      subL.start(t);
+
+      // wind, breathing
+      const wind = this._noise();
+      const bp = this._filter('bandpass', 480, 0.8);
+      const windG = this._gain(0.05);
+      const wl = this._osc('sine', 0.11);
+      const wd = this._gain(0.045);
+      wl.connect(wd).connect(windG.gain);
+      wind.connect(bp).connect(windG);
+      windG.connect(this.music);
+      windG.connect(this.reverb);
+      wind.start(t);
+      wl.start(t);
+
+      // the high notes, a semitone apart
+      this.cluster = this._gain(0.012);
+      this.cluster.connect(this.music);
+      this.cluster.connect(this.reverb);
+      [1244.5, 1318.5, 1396.9].forEach((f, i) => {
+        const o = this._osc('sine', f);
+        const g = this._gain(0.5);
+        const l = this._osc('sine', 0.03 + 0.025 * i);
+        const ld = this._gain(0.45);
+        l.connect(ld).connect(g.gain);
+        o.connect(g).connect(this.cluster);
+        o.start(t);
+        l.start(t);
+      });
+
+      this.nextBeat = t + 1.5;
+      this.nextPhrase = t + rand(3, 6);
+      this.timer = setInterval(() => this._schedule(), 60);
+    }
+
+    /** How tense it is (0..1): the heartbeat (faster, louder) and the high notes. */
+    setTension(x) {
+      this.tension = Math.max(0, Math.min(1, x));
+      if (this.cluster) this.cluster.gain.setTargetAtTime(0.012 + 0.05 * this.tension * this.tension, this.now, 0.4);
+    }
+
+    /** Fades the music out over `ms` (the dread before a jumpscare). */
+    hush(ms = 1200) {
+      if (!this.ctx) return;
+      this.hushed = true;
+      const t = this.now;
+      this.music.gain.cancelScheduledValues(t);
+      this.music.gain.setValueAtTime(Math.max(this.music.gain.value, 0.0001), t);
+      this.music.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+    }
+
+    /** ...and back in over `ms`. */
+    unhush(ms = 2500) {
+      if (!this.ctx) return;
+      this.hushed = false;
+      const t = this.now;
+      this.music.gain.cancelScheduledValues(t);
+      this.music.gain.setValueAtTime(Math.max(this.music.gain.value, 0.0001), t);
+      this.music.gain.exponentialRampToValueAtTime(1, t + ms / 1000);
+      this.nextBeat = Math.max(this.nextBeat, t + 0.3);
+    }
+
+    /** Everything fades away over `ms`, for good. */
+    stop(ms = 800) {
+      if (!this.ctx) return;
+      clearInterval(this.timer);
+      const t = this.now;
+      this.master.gain.cancelScheduledValues(t);
+      this.master.gain.setValueAtTime(this.master.gain.value, t);
+      this.master.gain.linearRampToValueAtTime(0, t + ms / 1000);
+    }
+
+    /** Schedules what's coming in the next moment: heartbeats and the lullaby. */
+    _schedule() {
+      const t = this.now;
+      const ahead = t + 0.25;
+      // the heartbeat: 56 bpm calm, up to 150 as your time runs out
+      while (this.nextBeat < ahead) {
+        const k = this.tension;
+        const level = 0.18 + 0.7 * k;
+        if (!this.hushed) {
+          this._thump(this.nextBeat, level);
+          this._thump(this.nextBeat + 0.17 - 0.05 * k, level * 0.7);
+        }
+        this.nextBeat += 60 / (56 + 94 * k * k);
+      }
+      // the lullaby, a phrase now and then
+      if (this.nextPhrase < ahead) {
+        const phrase = LULLABY[Math.floor(Math.random() * LULLABY.length)];
+        let at = this.nextPhrase;
+        const slow = 1 + 0.25 * Math.random();
+        for (const [note, beats] of phrase) {
+          if (note !== null && !this.hushed) {
+            let n = note;
+            if (Math.random() < 0.08) n += Math.random() < 0.5 ? -1 : 1; // (a wrong note)
+            this._bell(midi(n) * Math.pow(2, rand(-18, 18) / 1200), at);
+            if (Math.random() < 0.05) this._bell(midi(n), at + 0.12); // (it stutters)
+          }
+          at += beats * BEAT * slow * rand(0.92, 1.12);
+        }
+        this.nextPhrase = at + rand(4, 10);
+      }
+    }
+
+    _thump(t, level) {
+      const o = this._osc('sine', 70);
+      o.frequency.setValueAtTime(70, t);
+      o.frequency.exponentialRampToValueAtTime(36, t + 0.14);
+      this._burst(o, [], this.music, t, 0.55 * level, 0.006, 0.22);
+    }
+
+    _bell(f, t) {
+      const lp = this._filter('lowpass', 3400, 0.5);
+      lp.connect(this.music);
+      const send = this._gain(0.9);
+      lp.connect(send).connect(this.reverb);
+      const parts = [['sine', 1, 0.07, 1.8], ['triangle', 2, 0.018, 0.9], ['sine', 2.76, 0.012, 0.5], ['sine', 5.4, 0.004, 0.25]];
+      for (const [type, k, peak, len] of parts) this._burst(this._osc(type, f * k), [], lp, t, peak, 0.004, len);
+    }
+
+    // ---- its revenge: sounds ------------------------------------------------------------
+
+    /** Claws scraping (your X going in, a board line). */
+    scratch(len = 0.4, loud = 0.35) {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.01;
+      const grains = Math.round(8 + len * 18);
+      for (let i = 0; i < grains; i++) {
+        const at = t + (i / grains) * len + rand(0, 0.015);
+        const bp = this._filter('bandpass', rand(1600, 3600), rand(4, 9));
+        this._burst(this._noise(), [bp], this.sfx, at, loud * rand(0.5, 1), 0.002, rand(0.015, 0.04));
+      }
+      const hum = this._osc('sawtooth', rand(90, 140));
+      hum.frequency.setValueAtTime(hum.frequency.value, t);
+      hum.frequency.linearRampToValueAtTime(rand(60, 90), t + len);
+      this._burst(hum, [this._filter('lowpass', 500, 2)], this.sfx, t, loud * 0.25, 0.02, len);
+    }
+
+    /** Wet: one of its eyes opening (its O). */
+    squelch() {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.01;
+      this._burst(this._noise(), [this._filter('lowpass', 900, 3)], this.sfx, t, 0.3, 0.01, 0.25);
+      const o = this._osc('sine', 260);
+      o.frequency.setValueAtTime(260, t);
+      o.frequency.exponentialRampToValueAtTime(55, t + 0.3);
+      this._burst(o, [], this.sfx, t, 0.35, 0.01, 0.3);
+      const send = this._gain(0.3);
+      send.connect(this.reverb);
+      this._burst(this._noise(), [this._filter('bandpass', 1500, 6)], send, t + 0.05, 0.2, 0.01, 0.15);
+    }
+
+    /** A heavy thud. */
+    thud(loud = 0.7) {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.01;
+      const o = this._osc('sine', 95);
+      o.frequency.setValueAtTime(95, t);
+      o.frequency.exponentialRampToValueAtTime(32, t + 0.4);
+      this._burst(o, [], this.sfx, t, loud, 0.004, 0.45);
+      this._burst(this._noise(), [this._filter('lowpass', 260, 1)], this.sfx, t, loud * 0.5, 0.003, 0.18);
+    }
+
+    /** A deep boom that rolls away. */
+    boom() {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.01;
+      const o = this._osc('sine', 58);
+      o.frequency.setValueAtTime(58, t);
+      o.frequency.exponentialRampToValueAtTime(20, t + 2.2);
+      this._burst(o, [], this.sfx, t, 0.95, 0.005, 2.4);
+      const send = this._gain(0.6);
+      send.connect(this.reverb);
+      this._burst(this._noise(), [this._filter('lowpass', 140, 1)], this.sfx, t, 0.5, 0.01, 2.0);
+      this._burst(this._noise(), [this._filter('lowpass', 400, 1)], send, t, 0.4, 0.01, 1.2);
+    }
+
+    /** Static, choppy (the screens being taken over). */
+    staticBurst(ms = 900) {
+      const ctx = this._ensure();
+      let t = ctx.currentTime + 0.01;
+      const end = t + ms / 1000;
+      while (t < end) {
+        const len = rand(0.02, 0.08);
+        this._burst(this._noise(), [this._filter('highpass', rand(500, 2500), 0.7)], this.sfx, t, rand(0.08, 0.3), 0.002, len);
+        t += len + rand(0, 0.05);
+      }
+    }
+
+    /** A digital glitch: stuttering bits. */
+    glitch() {
+      const ctx = this._ensure();
+      let t = ctx.currentTime + 0.01;
+      const n = Math.round(rand(5, 11));
+      for (let i = 0; i < n; i++) {
+        const len = rand(0.015, 0.05);
+        const o = this._osc('square', rand(120, 1800));
+        this._burst(o, [this._filter('bandpass', rand(400, 3000), 2)], this.sfx, t, rand(0.05, 0.16), 0.001, len);
+        t += len + rand(0, 0.03);
+      }
+    }
+
+    /** Three knocks, somewhere off to one side, far away. */
+    knock() {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.05;
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = Math.random() < 0.5 ? -0.85 : 0.85;
+      const g = this._gain(1);
+      g.connect(pan).connect(this.sfx);
+      const send = this._gain(0.9);
+      g.connect(send).connect(this.reverb);
+      [0, 0.34, 0.66].forEach((d) => {
+        this._burst(this._noise(), [this._filter('lowpass', 420, 2)], g, t + d, 0.4, 0.002, 0.08);
+        const o = this._osc('sine', 150);
+        o.frequency.setValueAtTime(150, t + d);
+        o.frequency.exponentialRampToValueAtTime(85, t + d + 0.12);
+        this._burst(o, [], g, t + d, 0.35, 0.002, 0.14);
+      });
+    }
+
+    /** A whisper, moving across, too quiet to make out. */
+    whisper() {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.02;
+      const pan = ctx.createStereoPanner();
+      const from = Math.random() < 0.5 ? -1 : 1;
+      pan.pan.setValueAtTime(from * 0.9, t);
+      pan.pan.linearRampToValueAtTime(-from * 0.4, t + 1.8);
+      const g = this._gain(1);
+      g.connect(pan).connect(this.sfx);
+      const send = this._gain(0.5);
+      g.connect(send).connect(this.reverb);
+      let at = t;
+      const syllables = Math.round(rand(5, 9));
+      for (let i = 0; i < syllables; i++) {
+        const len = rand(0.08, 0.22);
+        const bp = this._filter('bandpass', rand(1500, 3800), rand(1.5, 3));
+        this._burst(this._noise(), [bp], g, at, rand(0.05, 0.11), 0.03, len);
+        at += len + rand(0.02, 0.1);
+      }
+    }
+
+    /**
+     * Its scream, in your face (a jumpscare): a shriek of detuned voices
+     * sliding down, torn up by distortion, with a hit of sub under it.
+     * `ms` long; `final`: the last one, longer and lower.
+     */
+    scream(ms = 1100, final = false) {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.005;
+      const dur = ms / 1000 + 0.35;
+      const shaper = ctx.createWaveShaper();
+      const curve = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) {
+        const x = (i / 1023) * 2 - 1;
+        curve[i] = ((1 + 30) * x) / (1 + 30 * Math.abs(x));
+      }
+      shaper.curve = curve;
+      const out = this._gain(0);
+      out.gain.setValueAtTime(0, t);
+      out.gain.linearRampToValueAtTime(0.9, t + 0.012);
+      out.gain.setValueAtTime(0.9, t + dur * 0.55);
+      out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      shaper.connect(out).connect(this.sfx);
+      const send = this._gain(0.35);
+      out.connect(send).connect(this.reverb);
+      // the voices, through two formants (an "aaah")
+      const f1 = this._filter('bandpass', 950, 2.5);
+      const f2 = this._filter('bandpass', 2700, 4);
+      const voices = this._gain(0.55);
+      voices.connect(f1).connect(shaper);
+      voices.connect(f2).connect(this._gain(0.7)).connect(shaper);
+      const base = final ? 520 : 640;
+      const vib = this._osc('sine', 9);
+      const vibD = this._gain(28);
+      vib.connect(vibD);
+      vib.start(t);
+      vib.stop(t + dur);
+      for (let i = 0; i < 6; i++) {
+        const f = base * (1 + (i - 2.5) * 0.02);
+        const o = this._osc('sawtooth', f * 1.7);
+        o.frequency.setValueAtTime(f * 1.7, t);
+        o.frequency.exponentialRampToValueAtTime(f, t + 0.09);
+        o.frequency.linearRampToValueAtTime(f * 0.78, t + dur * 0.7);
+        o.frequency.exponentialRampToValueAtTime(f * 0.45, t + dur);
+        vibD.connect(o.frequency);
+        o.connect(voices);
+        o.start(t);
+        o.stop(t + dur);
+      }
+      // breath, torn
+      this._burst(this._noise(), [this._filter('highpass', 1400, 0.7)], shaper, t, 0.6, 0.006, dur * 0.8);
+      // a metallic shriek on top (ring-modulated)
+      const shriek = this._osc('square', 2350);
+      const ring = this._gain(0);
+      const mod = this._osc('sine', 1730);
+      mod.connect(ring.gain);
+      const sg = this._gain(0);
+      sg.gain.setValueAtTime(0.12, t);
+      sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+      shriek.connect(ring).connect(sg).connect(shaper);
+      shriek.start(t);
+      shriek.stop(t + 0.65);
+      mod.start(t);
+      mod.stop(t + 0.65);
+      // the hit
+      const sub = this._osc('sine', 95);
+      sub.frequency.setValueAtTime(95, t);
+      sub.frequency.exponentialRampToValueAtTime(24, t + 0.9);
+      this._burst(sub, [], this.sfx, t, 1, 0.004, 1.0);
+      this._burst(this._noise(), [this._filter('lowpass', 300, 1)], this.sfx, t, 0.7, 0.003, 0.35);
+    }
+  }
+
+  window.Horror = Horror;
+})();

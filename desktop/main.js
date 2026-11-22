@@ -54,6 +54,12 @@
  * evil) turns evil. Claude says which with a tag in its reply
  * (desktop/feel.js), and Jell-E acts it out (js/sim/feel.js on the page).
  *
+ * Games: asked to play, Jell-E sets up a tic-tac-toe board in a window of
+ * its own and plays you, sitting beside it. Beat it and then laugh at it,
+ * and it turns evil and takes its revenge: every screen goes black, and
+ * you're stuck in front of a demonic board until you beat it again
+ * (desktop/games.js, desktop/revenge.js; desktop/game/ is the board's page).
+ *
  * This file is where the parts are put together (start()). Each part talks
  * to the page over channels of its own ('jelle:...'); desktop/preload.js
  * lists them all, as the page sees them.
@@ -74,7 +80,9 @@
  * starting first if it's off (apart from stop). So are `--jelle=zoom-in` and
  * `--jelle=zoom-out` (ZOOM below; zooming out doesn't start it), and
  * `--jelle=feel` with `--jelle-song=celebrate 3` and the like (FEEL below:
- * how it reacts to your news, shown without Claude).
+ * how it reacts to your news, shown without Claude). `--jelle=game` sets up a
+ * game of tic-tac-toe (GAMES below), and `--jelle=revenge` (a secret) goes
+ * straight to its revenge.
  */
 'use strict';
 
@@ -106,6 +114,7 @@ let screens = null; // which screen it's on, and getting to the others (desktop/
 let music = null;  // playing music and dancing to it (desktop/music.js)
 let ears = null;   // hearing you: "Hey Jell-E" (desktop/ears.js)
 let zoom = null;   // zooming in, up close in the middle of the screen (desktop/zoom.js)
+let games = null;  // playing games with you, and its revenge (desktop/games.js)
 
 const arg = process.argv.find((a) => a.startsWith('--jelle='));
 const command = arg ? arg.slice('--jelle='.length) : 'on';
@@ -196,6 +205,14 @@ const FEEL = {
   mock: 'Jell-E is mocking you (if it is evil).',
 };
 const feeling = command === 'feel' ? parseFeeling(song) : null;
+
+// Games (`jelle tictactoe`): a game of tic-tac-toe, set up without Claude.
+// (`jelle revenge`, a secret: its revenge, straight away, as if you'd beaten it and laughed.)
+const GAMES = {
+  game: 'Jell-E has set up a game of tic-tac-toe. You go first!',
+  revenge: 'Jell-E wants a rematch...',
+};
+const gaming = GAMES[command] ? command : null;
 const feels = (f) => (f.feeling === 'evil' && f.level === 0 ? 'Jell-E is itself again.' : FEEL[f.feeling]);
 
 if (!app.requestSingleInstanceLock({ command, song })) {
@@ -204,6 +221,7 @@ if (!app.requestSingleInstanceLock({ command, song })) {
   else if (tune) report(tune.says(song));
   else if (zooming) report(zooming.says);
   else if (feeling) report(feels(feeling));
+  else if (gaming) report(GAMES[gaming]);
   else report(command === 'on' ? 'Jell-E is on.' : 'Jell-E is off.');
   app.quit();
 } else if (change) {
@@ -230,13 +248,16 @@ if (!app.requestSingleInstanceLock({ command, song })) {
         show();
         sendTo(win, 'jelle:feel', felt);
       }
+    } else if (GAMES[asked]) {
+      show();
+      playGame(asked);
     } else if (asked === 'on') {
       show();
     } else {
       app.quit(); // off, or toggle while it's on
     }
   });
-  report(tune ? `Jell-E is on. ${tune.says(song)}` : zooming ? `Jell-E is on. ${zooming.says}` : feeling ? `Jell-E is on. ${feels(feeling)}` : 'Jell-E is on.');
+  report(tune ? `Jell-E is on. ${tune.says(song)}` : zooming ? `Jell-E is on. ${zooming.says}` : feeling ? `Jell-E is on. ${feels(feeling)}` : gaming ? `Jell-E is on. ${GAMES[gaming]}` : 'Jell-E is on.');
   app.whenReady().then(start);
 }
 
@@ -249,6 +270,7 @@ function start() {
   const { Chat } = require('./chat');
   const { DesktopHelper } = require('./desktop-helper');
   const { Ears } = require('./ears');
+  const { Games } = require('./games');
   const { Go } = require('./go');
   const { Hands } = require('./hands');
   const { Keys } = require('./keys');
@@ -294,7 +316,19 @@ function start() {
   });
   // Music: playing songs and listening to what's playing, dancing along.
   music = new Music(win, helper, { changed: () => updateTrayMenu() });
-  const ownTools = [new Morpher(win), go, zoom, mouse, music];
+  // Games: tic-tac-toe in a window of its own, and its revenge. It says
+  // things by itself as it plays (blurt, below).
+  games = new Games({
+    pet: win,
+    prompt: promptWin,
+    tasks,
+    screens,
+    say: (text, feeling) => blurt(text, feeling),
+    feel: (feeling, level) => blurt('', { feeling, level }),
+    laugh: () => voice.laugh(),
+    note: (text, key) => chat.note(text, key),
+  });
+  const ownTools = [new Morpher(win), go, zoom, mouse, music, games];
   const own = Object.fromEntries(ownTools.map((t) => [t.tool.name, (input) => t.run(input)]));
 
   // Things Jell-E has to tell you about itself (its voice won't work, its
@@ -323,7 +357,31 @@ function start() {
     else sendTo(win, 'jelle:speech', event.type === 'text' || event.type === 'error' ? { ...event, voiced: voice.speaking } : event);
     voice.hear(event);
   };
-  chat = new Chat(onSpeech, {
+  // Jell-E saying something by itself (playing a game), in its bubble and out
+  // loud, and how it feels about it ({ feeling, level }), unless Claude has
+  // the floor (then only how it feels).
+  const blurt = (text, feeling) => {
+    if (chat.turn) {
+      if (feeling) sendTo(win, 'jelle:feel', { ...feeling, voiced: false });
+      return;
+    }
+    if (feeling) onSpeech({ type: 'feel', feeling: feeling.feeling, level: feeling.level });
+    if (!text) return;
+    onSpeech({ type: 'text', text, fresh: true });
+    onSpeech({ type: 'done' });
+  };
+  // What Claude says. During its revenge (desktop/revenge.js) it stays evil:
+  // [evil off] ends the revenge (Claude does that if they're really
+  // frightened), and any other feeling is left out.
+  const fromClaude = (event) => {
+    if (event.type === 'feel' && games.locked) {
+      if (event.feeling === 'evil' && event.level === 0) games.mercy();
+      else if (event.feeling !== 'evil' && event.feeling !== 'mock') return;
+    }
+    onSpeech(event);
+  };
+  chat = new Chat(fromClaude, {
+    context: () => games.context(),
     tools: async ({ spoken } = {}) => [...ownTools.map((t) => t.tool), ...(await hands.tools(spoken ? HANDS_WAIT_SPOKEN : undefined))],
     runTools: (calls, signal) => hands.runAll(calls, signal, own),
     problem: () => hands.problem,
@@ -377,6 +435,7 @@ function start() {
   // Started by a music or zoom command (`jelle play ...`, `jelle zoom`): once the page is ready.
   if (tune) win.webContents.once('did-finish-load', () => playMusic(command, song));
   if (zooming) win.webContents.once('did-finish-load', () => zoom.run({ action: zooming.action }));
+  if (gaming) win.webContents.once('did-finish-load', () => setTimeout(() => playGame(gaming), 1500));
   // (a feeling: a moment after it has appeared, so it's seen from the start)
   if (feeling) win.webContents.once('did-finish-load', () => setTimeout(() => sendTo(win, 'jelle:feel', feeling), 1500));
 
@@ -568,6 +627,15 @@ function playMusic(asked, what) {
     sendTo(win, 'jelle:speech', { type: outcome.ok ? 'text' : 'error', text: outcome.ok ? `\n${text}` : text });
     if (outcome.ok) sendTo(win, 'jelle:speech', { type: 'done' });
   });
+}
+
+// ---- games (desktop/games.js) ---------------------------------------------------
+
+/** A game command (`jelle tictactoe`, `jelle revenge`: GAMES above), done like Claude's Game calls. */
+function playGame(asked) {
+  if (!games) return;
+  if (asked === 'game') games.start();
+  else if (asked === 'revenge') games.startRevenge({ forced: true });
 }
 
 // ---- tray icon -------------------------------------------------------------

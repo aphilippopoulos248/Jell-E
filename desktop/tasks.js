@@ -237,6 +237,22 @@ class Tasks {
   }
 
   /** Sends a bud to the close button of the window in front (for Alt+F4), like visitPoint. */
+  /**
+   * Sends a bud to a spot in one of Jell-E's own windows (a square of a
+   * game's board: desktop/games.js): (x, y) its middle and `size` across, in
+   * screen DIP. Jell-E stays where it is and the bud hops all the way.
+   * Resolves once it has landed, with a function to call when it's done
+   * (the bud comes home), or null if the spot isn't on Jell-E's screen.
+   */
+  async visitSpot(x, y, size) {
+    if (!this.win.isVisible()) return null;
+    const b = this.win.getContentBounds();
+    const lx = x - b.x;
+    const ly = y - b.y;
+    if (lx < 0 || ly < 0 || lx > b.width || ly > b.height) return null;
+    return this._visit({ x: lx, y: ly, size, onDesktop: false, stay: true, backdrop: null });
+  }
+
   async visitClose() {
     if (!this.win.isVisible()) return null;
     const answer = await this._ask('active', { ignorePid: process.pid });

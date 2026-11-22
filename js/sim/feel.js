@@ -320,6 +320,8 @@
       this.glare = 0;        // 0..1: the glint in its eyes (as it comes to)
       this.jaw = 0;          // 0..1: how far its jaw is open (not talking)
       this.lunge = 0;        // a lunge at you, fading
+      this.screamLeft = 0;   // seconds left of screaming in your face (a jumpscare: scream())
+      this.drips = true;     // evil, do drips of ooze fall off it? (js/main.js)
       this.laughNow = false; // it starts laughing, this frame (js/main.js: the sound of it)
       this.laughFrom = -1;   // ...when it did (evilT), or -1
       this.talking = false;  // is it talking (its voice, or its blips)? It doesn't laugh over itself
@@ -461,6 +463,18 @@
       this.nextTilt = rand(1.5, 2.5);
       this.glitchLeft = Math.max(this.glitchLeft, 0.14);
       this._slips = false;
+    }
+
+    /**
+     * Evil, a jumpscare (its revenge game: desktop/revenge.js): for
+     * `seconds` it screams in your face, jaw as wide as it goes, shaking,
+     * pupils pinpricks, glitching. (js/main.js draws it huge meanwhile.)
+     */
+    scream(seconds) {
+      if (this.evilT < 0) return;
+      this.screamLeft = seconds;
+      this.lunged();
+      this.glitchLeft = Math.max(this.glitchLeft, 0.2);
     }
 
     /** Is it too sad for you, too cross with you, scared, grossed out or evil, to dance? */
@@ -676,6 +690,7 @@
       this.peekLeft = 0;
       this.unevil = 0;
       this.glitchLeft = 0;
+      this.screamLeft = 0;
       for (let i = 0; i < this.max; i++) if (this.scolor[i] === OOZE) this.slife[i] = 0; // (its drips are gone with it)
       this.tiltTo = 0;
       this.tiltRate = 20;
@@ -1631,15 +1646,24 @@
         // its jaw: it opens a little as your cursor comes close, and wide when it lunges at you
         this.lunge *= Math.exp(-dt / 0.45);
         const close = smoothstep(0.35, 0.12, far);
-        this.jaw = approach(this.jaw, on ? Math.max(0.12 * close, 0.6 * this.lunge) : 0, 9, dt);
+        // (screaming in your face: jaw wide, shaking, glitching)
+        const scream = on && this.screamLeft > 0 ? 1 : 0;
+        if (this.screamLeft > 0) {
+          this.screamLeft -= dt;
+          this.lunge = Math.max(this.lunge, scream);
+          this.jolt.x += rand(-1, 1) * 0.006 * scream;
+          this.jolt.y += rand(-1, 1) * 0.006 * scream;
+          if (Math.random() < 0.25) this.glitch = Math.max(this.glitch, rand(0.3, 0.9) * scream);
+        }
+        this.jaw = approach(this.jaw, on ? Math.max(0.12 * close, 0.6 * this.lunge, 0.9 * scream) : 0, scream ? 30 : 9, dt);
         // its pupils: slowly pulsing, shrinking to pinpricks as your cursor comes close, or as it lunges
-        const want = (1 + 0.1 * Math.sin(this.time * 1.3)) * (1 - 0.5 * close) * (1 - 0.45 * this.lunge);
+        const want = (1 + 0.1 * Math.sin(this.time * 1.3)) * (1 - 0.5 * close) * (1 - 0.45 * this.lunge) * (1 - 0.3 * scream);
         this.pupil = approach(this.pupil || want, want, 5, dt);
         if (on && this.lunge > 0.05) this.jolt.x += 0.03 * this.lunge * this.stare.side; // (at you)
       }
 
-      // its drips
-      if (on && this.evil > 0.8 && this.mask < 0.5) {
+      // its drips (not while it looms over its revenge game, drawn big: js/main.js. They cost the GPU a lot, drawn that big)
+      if (on && this.evil > 0.8 && this.mask < 0.5 && this.drips) {
         this.nextDrip -= dt;
         if (this.nextDrip <= 0) {
           this.nextDrip = rand(DRIP_EVERY[0], DRIP_EVERY[1]);

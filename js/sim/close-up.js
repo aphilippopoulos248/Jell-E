@@ -20,6 +20,14 @@
  * heads is js/sim/travel.js's business: it asks hold()). To use the computer
  * it shrinks back to its usual size (its buds go out at theirs), and once
  * the job is done it comes back up close.
+ *
+ * Posed (pose()): drawn some other size, with its middle shown somewhere
+ * else on the screen than where it really is. Its revenge game
+ * (desktop/revenge.js) has it loom big beside the board, and its jumpscares
+ * have it right in your face, huge. It's the same close-up, around a
+ * pivot worked out so its middle shows up there (see _pivot), so everything
+ * that asks here (its canvas, its bubble, clicks on it, where it looks)
+ * goes along with it.
  */
 (function (J) {
   'use strict';
@@ -29,7 +37,8 @@
   const MIN_TRIP = 0.3;  // world units: closer to the middle than this, it grows as if it set off from this far
   const EASE = 5;        // per second: how quickly it goes from one mind to the other (softens the start)
   const PIVOT_FOLLOW = 3; // per second (see _pivot)
-  const HOLD = [0.25, 0.95]; // shrinking, it starts to head off once its level is below 0.95, and is free to go by 0.25
+  const HOLD = [0.25, 0.95];
+  const ANCHOR_FOLLOW = 2.5; // per second: posed, how quickly what's pinned follows its middle (see _posing) // shrinking, it starts to head off once its level is below 0.95, and is free to go by 0.25
 
   class CloseUp {
     /** `cfg` is config.closeUp. */
@@ -49,6 +58,44 @@
       this.arrived = false; // it has come up close (onArrive has been called)
       this.view = { x: 0, y: 0, scale: 1 }; // for the renderer (js/main.js)
       this.onArrive = null; // called as it gets up close, for a happy wiggle
+      // posed (see pose()):
+      this.posed = null;    // what's asked: { scale, x, y }, or null
+      this.poseW = 0;       // how far into it it is (0..1, a spring)...
+      this.poseVel = 0;
+      this.poseScale = 1;   // ...and, eased, how big...
+      this.poseX = 0;       // ...and where its middle shows (world units)
+      this.poseY = 0;
+      this.anchor = null;   // its middle, smoothed: what's pinned where the pose says (so a lunge or a shake still shows)
+    }
+
+    /**
+     * Drawn `scale` times as big (more than 1), its middle showing at (x, y)
+     * (world units), until pose(null). It springs there, unless `snap`: at
+     * once (a jumpscare), and back at once too if the next pose snaps.
+     * `pixels`: how many pixels across its canvas's drawing buffer is
+     * (js/render/renderer.js: the fewer, the lighter on the GPU).
+     */
+    pose(p, snap = false) {
+      if (p && !(p.scale > 1.02)) p = null;
+      this.posed = p ? { scale: p.scale, x: p.x, y: p.y } : null;
+      // (its canvas: just around it, `pixels` across, if the pose says: a big canvas is hard on the GPU)
+      this.view.pixels = p ? p.pixels || 0 : 0;
+      this.view.tight = !!p;
+      if (p && Math.abs(this.poseW) < 1e-3) {
+        // (from its usual self: it grows and moves there together, by poseW)
+        this.poseScale = p.scale;
+        this.poseX = p.x;
+        this.poseY = p.y;
+      }
+      if (!snap) return;
+      if (p) {
+        this.poseScale = p.scale;
+        this.poseX = p.x;
+        this.poseY = p.y;
+      }
+      this.poseW = p ? 1 : 0;
+      this.poseVel = 0;
+      this.anchor = null;
     }
 
     /** Zoom in (true) or out (false). Going somewhere else (js/sim/travel.js) zooms it out too. */
@@ -58,17 +105,18 @@
 
     /** Drawn bigger than usual (or, settling back, a hair smaller)? */
     get active() {
-      return this.level !== 0;
+      return this.level !== 0 || this.poseW !== 0;
     }
 
     /** Still zooming in or out (rather than settled up close, or at its usual size)? */
     get busy() {
-      return Math.abs(this.target - this.goal) > 1e-3 || Math.abs(this.goal - this.level) > 1e-3 || Math.abs(this.vel) > 1e-3;
+      return Math.abs(this.target - this.goal) > 1e-3 || Math.abs(this.goal - this.level) > 1e-3 || Math.abs(this.vel) > 1e-3 ||
+        Math.abs((this.posed ? 1 : 0) - this.poseW) > 1e-3 || Math.abs(this.poseVel) > 1e-3;
     }
 
     /** About its usual size, so its buds can go out (they're drawn at their usual size once they're away). */
     get small() {
-      return Math.abs(this.level) < 0.03;
+      return Math.abs(this.level) < 0.03 && Math.abs(this.poseW) < 0.03;
     }
 
     /**
@@ -112,9 +160,49 @@
       }
 
       this._pivot(dt, cr);
+      this._posing(dt);
       this.view.x = this.pivot.x;
       this.view.y = this.pivot.y;
       this.view.scale = this.scale;
+    }
+
+    /**
+     * Posed (or easing in or out of it): drawn bigger still (or smaller),
+     * its middle (the pivot as it is) shown where the pose says. Drawn
+     * `z` times as big around a pivot c, the middle m shows at
+     * c + (m - c) z; for it to show at s, c = (m z - s) / (z - 1). Easing
+     * in and out, how much bigger and how far it has gone grow together
+     * (both by poseW), so that stays steady even as z nears 1.
+     */
+    _posing(dt) {
+      const p = this.posed;
+      if (p) {
+        this.poseScale += (p.scale - this.poseScale) * (1 - Math.exp(-6 * dt));
+        this.poseX += (p.x - this.poseX) * (1 - Math.exp(-6 * dt));
+        this.poseY += (p.y - this.poseY) * (1 - Math.exp(-6 * dt));
+      }
+      const c = this.cfg;
+      this.poseVel += (((p ? 1 : 0) - this.poseW) * c.stiffness * 0.5 - this.poseVel * c.damping * 0.75) * dt;
+      this.poseW += this.poseVel * dt;
+      if (!p && Math.abs(this.poseW) < 1e-3 && Math.abs(this.poseVel) < 1e-3) this.poseW = this.poseVel = 0;
+      const w = this.poseW;
+      const m = this.pivot; // (its middle, as worked out by _pivot)
+      if (w === 0) {
+        this.anchor = null;
+        return;
+      }
+      // What's pinned is its middle smoothed: it lunging at you, or shaking, still shows; drifting about doesn't.
+      if (!this.anchor) this.anchor = { x: m.x, y: m.y };
+      const a = this.anchor;
+      a.x += (m.x - a.x) * (1 - Math.exp(-ANCHOR_FOLLOW * dt));
+      a.y += (m.y - a.y) * (1 - Math.exp(-ANCHOR_FOLLOW * dt));
+      const z = this.scale + (this.poseScale - this.scale) * w;
+      const sx = a.x + (this.poseX - a.x) * w;
+      const sy = a.y + (this.poseY - a.y) * w;
+      if (Math.abs(z - 1) < 1e-4) return;
+      m.x = (a.x * z - sx) / (z - 1);
+      m.y = (a.y * z - sy) / (z - 1);
+      this.scale = z;
     }
 
     /** Where (x, y) in world units shows up on the screen: further out from the middle of it (`out` gets the answer). */

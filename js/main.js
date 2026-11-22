@@ -256,10 +256,37 @@
       onDesktop: t.onDesktop !== false,
       clear: !!t.clear,   // (a text field: clear jelly, so the text in it shows through)
       typing: !!t.typing, // (by the text it's typing, and following it along: buds.follow)
+      stay: !!t.stay,     // (a game's square: it stays where it is, and the bud hops all the way)
       // (reading a page: a magnifying glass, gliding along its lines)
       lens: t.lens ? { area: rectToWorld(t.lens) } : null,
       backdrop,
     };
+  }
+
+  // -- games (desktop/games.js, desktop/revenge.js)
+
+  const game = { home: null, loom: null, scareTimer: 0 }; // (its spot before it sat by a board; where it looms; when a jumpscare ends)
+  const LOOM_SCALE = 2.2;  // its revenge: how big it looms beside the board...
+  const LOOM_PIXELS = 600; // ...drawn this many pixels across (stretched a bit: evil and up close, its face is hard on the GPU)
+  const LOOM_FPS = 32;     // ...and this many frames a second (it creeps: plenty)
+  const SCARE_SCALE = 6.5; // ...and how big it is in your face, a jumpscare (drawn as big as a zoom: cfg.closeUp.pixels)
+
+  /** Its spot beside a game's board (`r`: the board's window, CSS px): on its left, or its right if there's no room there. */
+  function besideBoard(r) {
+    const k = cssPerWorld();
+    const gap = 0.23 * k; // (from the board's edge to Jell-E's middle)
+    const left = r.x - gap;
+    const x = left > inset.left + 0.22 * k ? left : r.x + r.w + gap;
+    return cssToWorld(x, r.y + r.h * 0.56);
+  }
+
+  /** Its revenge: where it looms, big, beside the board (`r`, CSS px): to the right of it, halfway to the screen's edge. */
+  function loomBeside(r) {
+    const k = cssPerWorld();
+    const right = window.innerWidth - inset.right;
+    const x = Math.min(r.x + r.w + Math.max((right - r.x - r.w) / 2, 0.5 * k), right - 0.45 * k);
+    const at = cssToWorld(x, r.y + r.h * 0.46);
+    return { scale: LOOM_SCALE, x: at.x, y: at.y, pixels: LOOM_PIXELS };
   }
 
   // -- where it goes (js/sim/travel.js)
@@ -372,6 +399,12 @@
   /** Lifts Jell-E if the chat box (`room` CSS px tall) wouldn't fit under it, and tells the app where the box goes. */
   function placeChat(room) {
     const k = cssPerWorld();
+    if (closeUp.posed) {
+      // (posed, its revenge: it's drawn somewhere else than where it is, so the box goes under where it shows)
+      const box = blobOnScreen();
+      desktop.chatAnchor(box.x, Math.min(box.bottom + CHAT_GAP, window.innerHeight - inset.bottom - room - 8));
+      return;
+    }
     const lead = travel.lead;
     creature.silhouetteBounds(sil);
     const below = (creature.cy - sil[1]) * closeUp.scale; // how far Jell-E reaches below its centre (as big as it looks)
@@ -568,6 +601,42 @@
       face.cheer(); // (hi!)
       creature.poke(0.3);
     };
+
+    // Games (desktop/games.js): playing tic-tac-toe, it sits beside the
+    // board (its moves are buds, like pressing a button: onTask above). Its
+    // revenge (desktop/revenge.js): it looms big beside the demonic board,
+    // lunges at it with each move, and now and then it's suddenly in your
+    // face, huge, screaming (a jumpscare).
+    desktop.onGame(inPlace((event) => {
+      if (event.type === 'sit') {
+        if (!game.home) game.home = travel.home;
+        travel.home = besideBoard(event.board, 0.06, 0.03);
+        closeUp.set(false);
+        if (chatting) desktop.closeChat();
+      } else if (event.type === 'loom') {
+        game.loom = loomBeside(event.board);
+        feel.drips = false; // (drawn big, its drips would make its canvas tall, and cost the GPU twice as much)
+        closeUp.set(false);
+        closeUp.pose(game.loom);
+      } else if (event.type === 'lunge') {
+        if (feel.sinister || feel.evilT >= 0) feel.lunged();
+        creature.poke(0.35);
+      } else if (event.type === 'scare') {
+        // (in the middle of the screen, a little above, filling it)
+        closeUp.pose({ scale: SCARE_SCALE, x: 0, y: -0.04 }, true);
+        feel.scream(event.ms / 1000);
+        creature.poke(0.8);
+        clearTimeout(game.scareTimer);
+        game.scareTimer = setTimeout(() => closeUp.pose(game.loom, true), event.ms);
+      } else if (event.type === 'end') {
+        clearTimeout(game.scareTimer);
+        game.loom = null;
+        feel.drips = true;
+        closeUp.pose(null);
+        if (game.home) travel.home = game.home;
+        game.home = null;
+      }
+    }));
 
     // Going to another screen (desktop/screens.js): off this one's edge
     // (checkCrossing), then in by the other's (enter).
@@ -784,7 +853,9 @@
   let lastTick = performance.now();
   let lively = true;
   function frameDue(now) {
-    const interval = 1000 / (lively ? cfg.pet.maxFps : cfg.pet.restFps);
+    // (looming over its revenge game, big and evil, it creeps along at LOOM_FPS: easier on the GPU; not in your face, a jumpscare)
+    const fps = !lively ? cfg.pet.restFps : game.loom && !(feel.screamLeft > 0) ? LOOM_FPS : cfg.pet.maxFps;
+    const interval = 1000 / fps;
     frameBudget = Math.min(frameBudget + now - lastTick, 2 * interval);
     lastTick = now;
     if (frameBudget < interval - 1) return false; // (a little slack for timer jitter)

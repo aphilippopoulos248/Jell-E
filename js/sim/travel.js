@@ -339,6 +339,7 @@
     _taskSpot(t) {
       const p = this.cfg;
       const lead = this.lead;
+      if (t.stay) return { x: lead.x, y: lead.y }; // (a game's square: it stays by the board, and its bud hops over)
       const gap = this._gapTo(t);
       if (t.typing) {
         if (gap <= p.taskRange && Math.abs(lead.y - t.y) >= p.taskReach * 0.6) return { x: lead.x, y: lead.y };

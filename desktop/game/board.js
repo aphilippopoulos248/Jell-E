@@ -1,0 +1,853 @@
+/*
+ * A game's window (desktop/game/game.html): tic-tac-toe with Jell-E.
+ * The app (desktop/games.js, desktop/revenge.js) keeps the game; this page
+ * shows it, says where its squares are (jelleGame.ready: Jell-E's bud hops
+ * onto them) and passes your clicks on (jelleGame.move).
+ *
+ * ?mode=nice, playing for fun: a little glassy card, blue like Jell-E, with
+ * your X's in coral and its O's as jelly rings that pop up.
+ *
+ * ?mode=evil, its revenge: the whole screen. Black, grainy and flickering
+ * like old film, a dark red sigil turning slowly behind a board clawed into
+ * the dark, dripping. Your X's go in as scratches; its O's are eyes that
+ * open in the board and never stop watching your cursor. A heartbeat and a
+ * line of blood under the board count down your move. Now and then a word
+ * flickers where the round is, too quick to be sure of. The app says what
+ * happens ('fx': place, round, lose, draw, win, slow, hush, scare, unscare,
+ * fake, shatter...) and this acts it out, with horror.js for the sound.
+ *
+ * ?mode=curtain: another screen while it takes its revenge. Just dark, and
+ * grain, and every so often a word.
+ */
+(function () {
+  'use strict';
+
+  const game = window.jelleGame;
+  const mode = new URLSearchParams(location.search).get('mode') || 'nice';
+  const app = document.getElementById('app');
+  const sound = new window.Horror();
+  const SVG = 'http://www.w3.org/2000/svg';
+
+  const FRAME_MS = 21; // (the evil pages draw about 45 frames a second, whatever the screen's refresh rate)
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+  const later = (ms, fn) => setTimeout(fn, ms);
+
+  /** An element: `tag` ('svg:...' for SVG), attributes, children (or text). */
+  function el(tag, attrs = {}, children = []) {
+    const svg = tag.startsWith('svg:');
+    const node = svg ? document.createElementNS(SVG, tag.slice(4)) : document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === null || v === undefined) continue;
+      if (k === 'class') node.setAttribute('class', v);
+      else if (k === 'text') node.textContent = v;
+      else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v);
+    }
+    for (const c of [].concat(children)) if (c) node.append(c);
+    return node;
+  }
+
+  /** Where the squares are, and the board (CSS px in the window), for the app. */
+  function report(cells, board) {
+    const box = (e) => {
+      const r = e.getBoundingClientRect();
+      return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+    };
+    if (game) game.ready({ cells: cells.map(box), board: box(board) });
+  }
+
+  /** The gradients the marks are painted with (one set for the page). */
+  function gradients() {
+    const stop = (offset, color, opacity = 1) => el('svg:stop', { offset, 'stop-color': color, 'stop-opacity': opacity });
+    document.body.prepend(el('svg:svg', { class: 'defs', width: 0, height: 0, 'aria-hidden': 'true' }, [el('svg:defs', {}, [
+      el('svg:linearGradient', { id: 'g-jelly', x1: '0', y1: '0', x2: '1', y2: '1' }, [stop('0', '#a6e4ff'), stop('0.55', '#4aa8ff'), stop('1', '#2a6fe8')]),
+      el('svg:radialGradient', { id: 'g-socket' }, [stop('0.55', '#000'), stop('0.72', '#1c0204'), stop('0.86', '#3a0609', 0.9), stop('1', '#2a0306', 0)]),
+      el('svg:radialGradient', { id: 'g-ball', cx: '0.4', cy: '0.36', r: '0.75' }, [stop('0', '#2a2a2d'), stop('0.45', '#0b0b0c'), stop('1', '#000')]),
+      el('svg:radialGradient', { id: 'g-wet', cx: '0.5', cy: '0.15', r: '0.6' }, [stop('0', '#fff', 0.2), stop('1', '#fff', 0)]),
+    ])]));
+  }
+
+  // The line through the three cells of a win (`line`, cell indexes), in a 0..300 square.
+  const cellMid = (i) => [50 + 100 * (i % 3), 50 + 100 * Math.floor(i / 3)];
+  function lineEnds(line, reach = 38) {
+    const [x1, y1] = cellMid(line[0]);
+    const [x2, y2] = cellMid(line[2]);
+    const dx = x2 - x1, dy = y2 - y1;
+    const d = Math.hypot(dx, dy);
+    return [x1 - (dx / d) * reach, y1 - (dy / d) * reach, x2 + (dx / d) * reach, y2 + (dy / d) * reach];
+  }
+
+  // =====================================================================
+  // Playing for fun
+  // =====================================================================
+
+  function nice() {
+    document.documentElement.classList.add('is-nice');
+    const cells = [];
+    const grid = el('div', { class: 'grid' });
+    const lines = el('svg:svg', { class: 'grid__lines', viewBox: '0 0 300 300' }, [
+      el('svg:path', { d: 'M100 14 V286 M200 14 V286 M14 100 H286 M14 200 H286' }),
+    ]);
+    const strike = el('svg:svg', { class: 'grid__strike', viewBox: '0 0 300 300' });
+    grid.append(lines);
+    for (let i = 0; i < 9; i++) {
+      const cell = el('button', { class: 'cell', 'aria-label': `Square ${i + 1}`, onclick: () => game && game.move(i) });
+      cells.push(cell);
+      grid.append(cell);
+    }
+    grid.append(strike);
+    const scores = { you: el('b', { text: '0' }), draws: el('b', { text: '0' }), me: el('b', { text: '0' }) };
+    const status = el('div', { class: 'status' });
+    const again = el('button', { class: 'again', text: 'Play again', onclick: () => game && game.again() });
+    const card = el('div', { class: 'card' }, [
+      el('div', { class: 'card__bar' }, [
+        el('div', { class: 'card__title' }, [el('span', { class: 'blob' }), document.createTextNode('Tic-Tac-Toe')]),
+        el('button', { class: 'card__close', title: 'Put the board away', 'aria-label': 'Close', text: '×', onclick: () => game && game.close() }),
+      ]),
+      el('div', { class: 'scores' }, [
+        el('div', {}, [el('span', { text: 'You (X)' }), scores.you]),
+        el('div', {}, [el('span', { text: 'Draws' }), scores.draws]),
+        el('div', {}, [el('span', { text: 'Jell-E (O)' }), scores.me]),
+      ]),
+      grid,
+      status,
+      again,
+    ]);
+    app.append(card);
+    requestAnimationFrame(() => requestAnimationFrame(() => report(cells, grid)));
+
+    const X = () => el('svg:svg', { class: 'mark mark--x', viewBox: '0 0 100 100' }, [
+      el('svg:path', { d: 'M28 28 L72 72', pathLength: '1' }),
+      el('svg:path', { d: 'M72 28 L28 72', pathLength: '1' }),
+    ]);
+    const O = () => el('svg:svg', { class: 'mark mark--o', viewBox: '0 0 100 100' }, [
+      el('svg:circle', { class: 'ring', cx: 50, cy: 50, r: 23 }),
+      el('svg:path', { class: 'shine', d: 'M33 40 A19 19 0 0 1 47 29' }),
+    ]);
+
+    let shown = Array(9).fill(null);
+    let wasOver = null;
+    game.on((message) => {
+      if (message.type === 'fx' && message.fx === 'corrupt') {
+        corrupt(card);
+        return;
+      }
+      if (message.type !== 'state') return;
+      const s = message.state;
+      if (s.board.every((c) => !c) && shown.some(Boolean)) {
+        // a new game: the marks pop away
+        shown = Array(9).fill(null);
+        for (const c of cells) c.replaceChildren();
+        strike.replaceChildren();
+      }
+      s.board.forEach((mark, i) => {
+        if (mark && shown[i] !== mark) {
+          shown[i] = mark;
+          cells[i].replaceChildren(mark === 'X' ? X() : O());
+          sound.pop(mark);
+        }
+      });
+      scores.you.textContent = s.score.you;
+      scores.draws.textContent = s.score.draws;
+      scores.me.textContent = s.score.me;
+      status.textContent = s.status;
+      status.classList.toggle('is-thinking', s.turn === 'O' && !s.over);
+      card.classList.toggle('is-yours', s.turn === 'X' && !s.over);
+      card.classList.toggle('is-over', !!s.over);
+      cells.forEach((c, i) => {
+        c.disabled = !!s.board[i] || s.turn !== 'X' || !!s.over;
+      });
+      const over = s.over ? JSON.stringify(s.over) : null;
+      if (s.over && over !== wasOver) {
+        if (s.over.line) {
+          const [x1, y1, x2, y2] = lineEnds(s.over.line);
+          strike.replaceChildren(el('svg:path', {
+            class: s.over.winner === 'X' ? 'is-x' : 'is-o', d: `M${x1} ${y1} L${x2} ${y2}`, pathLength: '1',
+          }));
+        }
+        sound.jingle(s.over.winner === 'X' ? 'win' : s.over.winner === 'O' ? 'lose' : 'draw');
+      }
+      wasOver = over;
+    });
+  }
+
+  /** The cute board goes bad (its revenge is starting): it glitches, bleeds red and is gone. */
+  function corrupt(card) {
+    card.classList.add('is-corrupt');
+    sound.glitch();
+    let n = 0;
+    const jolt = () => {
+      if (n++ > 22) return;
+      card.style.setProperty('--jx', `${rand(-9, 9)}px`);
+      card.style.setProperty('--jy', `${rand(-4, 4)}px`);
+      card.style.setProperty('--cut', `${rand(0, 70)}%`);
+      if (Math.random() < 0.3) sound.glitch();
+      later(rand(30, 80), jolt);
+    };
+    jolt();
+  }
+
+  // =====================================================================
+  // Its revenge
+  // =====================================================================
+
+  /**
+   * A jagged, tapering claw mark from (x1, y1) to (x2, y2): a polygon, its
+   * widest `w` in the middle and to a point at each end, ragged by `rough`.
+   */
+  function clawShape(x1, y1, x2, y2, w, rough = 0.6) {
+    const n = 18;
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    const nx = -dy / len, ny = dx / len;
+    const left = [], right = [];
+    let wob = 0;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      wob = wob * 0.6 + rand(-1, 1) * rough;
+      const half = (w / 2) * Math.pow(Math.sin(Math.PI * t), 0.55) * rand(0.75, 1.15);
+      const cx = x1 + dx * t + nx * wob;
+      const cy = y1 + dy * t + ny * wob;
+      left.push(`${(cx + nx * half).toFixed(1)} ${(cy + ny * half).toFixed(1)}`);
+      right.unshift(`${(cx - nx * half).toFixed(1)} ${(cy - ny * half).toFixed(1)}`);
+    }
+    return `M${left.join(' L')} L${right.join(' L')} Z`;
+  }
+
+  let maskId = 0;
+  /**
+   * A claw swipe: `claws` parallel marks along (x1, y1) -> (x2, y2), drawn
+   * on over `ms` (a mask: a fat stroke along it, dashed in) after `delay`.
+   * `cls` styles it ('groove' a board line, 'scratch' your X, 'slash' its win).
+   */
+  function swipe(x1, y1, x2, y2, { claws = 3, gap = 5, w = 5, cls = 'groove', ms = 350, delay = 0, rough } = {}) {
+    const id = `swipe${++maskId}`;
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    const nx = -dy / len, ny = dx / len;
+    const mask = el('svg:mask', { id, maskUnits: 'userSpaceOnUse', x: '-50', y: '-50', width: '400', height: '400' }, [
+      el('svg:path', {
+        d: `M${x1} ${y1} L${x2} ${y2}`, stroke: 'white', 'stroke-width': String(claws * gap + w * 3), 'stroke-linecap': 'round',
+        pathLength: '1', class: 'reveal', style: `animation-duration:${ms}ms;animation-delay:${delay}ms`,
+      }),
+    ]);
+    const g = el('svg:g', { class: `claw claw--${cls}`, mask: `url(#${id})` });
+    for (let k = 0; k < claws; k++) {
+      const off = (k - (claws - 1) / 2) * gap + rand(-1, 1);
+      const shrink = rand(0, 0.08) * len;
+      const sx = x1 + nx * off + (dx / len) * shrink * rand(0, 1);
+      const sy = y1 + ny * off + (dy / len) * shrink * rand(0, 1);
+      const ex = x2 + nx * off - (dx / len) * shrink * rand(0, 1);
+      const ey = y2 + ny * off - (dy / len) * shrink * rand(0, 1);
+      const width = w * (k === Math.floor(claws / 2) ? 1.15 : rand(0.7, 0.95));
+      g.append(el('svg:path', { class: 'claw__cut', d: clawShape(sx, sy, ex, ey, width, rough) }));
+      g.append(el('svg:path', { class: 'claw__core', d: clawShape(sx, sy, ex, ey, width * 0.38, rough === undefined ? 0.3 : rough / 2) }));
+    }
+    return { mask, g };
+  }
+
+  /** Drips of blood hanging off a board line (x from..to at y), growing slowly. */
+  function drips(svg, x1, y1, x2, y2, count) {
+    for (let i = 0; i < count; i++) {
+      const t = rand(0.15, 0.85);
+      const x = x1 + (x2 - x1) * t;
+      const y = y1 + (y2 - y1) * t + 2;
+      const len = rand(10, 34);
+      const d = `M${x - 1.6} ${y} Q${x - 1.2} ${y + len * 0.7} ${x - 2.6} ${y + len} A2.8 2.8 0 1 0 ${x + 2.6} ${y + len} Q${x + 1.2} ${y + len * 0.7} ${x + 1.6} ${y} Z`;
+      svg.append(el('svg:path', { class: 'drip', d, style: `animation-duration:${rand(9, 26).toFixed(1)}s;animation-delay:${rand(0, 6).toFixed(1)}s` }));
+    }
+  }
+
+  /** One of its eyes, for a square: a wet socket, a black glossy eyeball, a white pupil that watches you. */
+  function eye() {
+    const svg = el('svg:svg', { class: 'mark mark--eye', viewBox: '0 0 100 100' });
+    const veins = [];
+    for (let i = 0; i < 7; i++) {
+      const a = rand(0, Math.PI * 2);
+      const r1 = rand(27, 31), r2 = rand(36, 44);
+      const mx = 50 + Math.cos(a + rand(-0.2, 0.2)) * (r1 + r2) / 2, my = 50 + Math.sin(a + rand(-0.2, 0.2)) * (r1 + r2) / 2 * 0.8;
+      veins.push(el('svg:path', {
+        class: 'vein',
+        d: `M${50 + Math.cos(a) * r1} ${50 + Math.sin(a) * r1 * 0.8} Q${mx} ${my} ${50 + Math.cos(a) * r2} ${50 + Math.sin(a) * r2 * 0.8}`,
+      }));
+    }
+    const pupil = el('svg:circle', { class: 'pupil', cx: 50, cy: 50, r: 5.2 });
+    svg.append(
+      el('svg:ellipse', { class: 'socket', cx: 50, cy: 50, rx: 44, ry: 35 }),
+      ...veins,
+      el('svg:g', { class: 'lid' }, [
+        el('svg:ellipse', { class: 'ball', cx: 50, cy: 50, rx: 30, ry: 23 }),
+        el('svg:ellipse', { class: 'wet', cx: 50, cy: 50, rx: 30, ry: 23 }),
+        pupil,
+        el('svg:ellipse', { class: 'glint', cx: 40, cy: 41, rx: 6.5, ry: 3.2, transform: 'rotate(-28 40 41)' }),
+      ]),
+      el('svg:path', { class: 'lash', d: 'M18 52 Q50 20 82 52' }),
+    );
+    return { svg, pupil, jitter: { x: 0, y: 0, next: 0 } };
+  }
+
+  /** Your X: two swipes of a claw, pale, scratched in. */
+  function scratchX(ms = 260) {
+    const svg = el('svg:svg', { class: 'mark mark--scratch', viewBox: '0 0 100 100' });
+    const a = swipe(24 + rand(-3, 3), 22 + rand(-3, 3), 77 + rand(-3, 3), 78 + rand(-3, 3), { claws: 3, gap: 4.2, w: 3.6, cls: 'scratch', ms, rough: 0.8 });
+    const b = swipe(76 + rand(-3, 3), 23 + rand(-3, 3), 23 + rand(-3, 3), 77 + rand(-3, 3), { claws: 3, gap: 4.2, w: 3.6, cls: 'scratch', ms, delay: ms * 0.8, rough: 0.8 });
+    svg.append(el('svg:defs', {}, [a.mask, b.mask]), a.g, b.g);
+    return svg;
+  }
+
+  // The sigil behind the board: rings, a star, and marks around it.
+  function sigil() {
+    const box = el('div', { class: 'sigil' });
+    const svg = el('svg:svg', { class: 'sigil__turn', viewBox: '-110 -110 220 220' });
+    const g = el('svg:g');
+    g.append(el('svg:circle', { r: 100 }), el('svg:circle', { r: 92 }), el('svg:circle', { r: 58 }));
+    const pts = [];
+    for (let i = 0; i < 5; i++) {
+      const a = Math.PI / 2 + (i * 2 * Math.PI * 2) / 5;
+      pts.push(`${(Math.cos(a) * 92).toFixed(1)} ${(Math.sin(a) * 92).toFixed(1)}`);
+    }
+    g.append(el('svg:path', { d: `M${pts.join(' L')} Z` }));
+    const RUNES = 'ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ';
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const x = Math.cos(a) * 96, y = Math.sin(a) * 96;
+      g.append(el('svg:text', { x: x.toFixed(1), y: y.toFixed(1), transform: `rotate(${(a * 180) / Math.PI + 90} ${x.toFixed(1)} ${y.toFixed(1)})`, text: RUNES[i % RUNES.length] }));
+    }
+    svg.append(g);
+    box.append(svg);
+    return box;
+  }
+
+  /** The film over everything: grain, flicker, scratches on the film, and black bars (glitching). */
+  function film(canvas) {
+    const ctx = canvas.getContext('2d');
+    const tiles = [];
+    for (let k = 0; k < 4; k++) {
+      const t = document.createElement('canvas');
+      t.width = t.height = 192;
+      const c = t.getContext('2d');
+      const img = c.createImageData(192, 192);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const v = Math.random() * 255;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+        img.data[i + 3] = Math.random() < 0.5 ? 0 : 255;
+      }
+      c.putImageData(img, 0, 0);
+      tiles.push(ctx.createPattern(t, 'repeat'));
+    }
+    const f = { grain: 0.07, bars: 0, cover: 0, lines: [], frame: 0 };
+    const resize = () => {
+      canvas.width = Math.ceil(window.innerWidth / 3);
+      canvas.height = Math.ceil(window.innerHeight / 3);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    f.draw = () => {
+      f.frame++;
+      if (f.frame % 2) return; // (half the page's frames: about 22 a second, like film)
+      const w = canvas.width, h = canvas.height;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      // glitching in: black bars covering more and more
+      if (f.cover > 0) {
+        ctx.fillStyle = '#000';
+        if (f.cover >= 1) ctx.fillRect(0, 0, w, h);
+        else {
+          let y = 0;
+          while (y < h) {
+            const band = rand(2, 40);
+            if (Math.random() < f.cover) ctx.fillRect(Math.random() < 0.2 ? rand(-w / 3, w / 3) : 0, y, w, band);
+            y += band;
+          }
+        }
+      }
+      // black and red bars, a moment of glitch
+      if (f.bars > 0) {
+        f.bars--;
+        for (let i = 0; i < 6; i++) {
+          ctx.fillStyle = Math.random() < 0.3 ? 'rgba(120,0,8,0.55)' : 'rgba(0,0,0,0.85)';
+          ctx.fillRect(rand(-w * 0.2, w * 0.3), rand(0, h), rand(w * 0.3, w), rand(2, 18));
+        }
+      }
+      // grain
+      ctx.globalAlpha = f.grain;
+      ctx.fillStyle = tiles[(f.frame >> 1) % tiles.length];
+      ctx.setTransform(1, 0, 0, 1, rand(-96, 0), rand(-96, 0));
+      ctx.fillRect(0, 0, w + 96, h + 96);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      // scratches on the film
+      if (Math.random() < 0.05) f.lines.push({ x: rand(0, w), life: Math.floor(rand(2, 6)), a: rand(0.05, 0.16) });
+      for (const line of f.lines) {
+        ctx.fillStyle = `rgba(220,210,200,${line.a})`;
+        ctx.fillRect(line.x + rand(-1, 1), 0, 1, h);
+        line.life--;
+      }
+      f.lines = f.lines.filter((line) => line.life > 0);
+    };
+    return f;
+  }
+
+  /** The flicker of a failing bulb: how dark the screen is, this frame (0..1). */
+  function flicker() {
+    const f = { dark: 0, dip: 0, steady: false };
+    f.next = () => {
+      if (f.steady) return (f.dark = 0);
+      if (f.dip > 0) f.dip--;
+      else if (Math.random() < 0.012) f.dip = Math.floor(rand(2, 7));
+      f.dark = f.dip > 0 ? rand(0.35, 0.7) : rand(0, 0.07);
+      return f.dark;
+    };
+    return f;
+  }
+
+  // Words that flicker by, too quick to be sure of.
+  const WHISPERS = ['LOOK AT ME', 'I SEE YOU', 'NO ESCAPE', 'STAY', 'PLAY', 'BEHIND YOU', "DON'T LEAVE", 'MINE'];
+
+  function evil() {
+    document.documentElement.classList.add('is-evil');
+    const root = el('div', { class: 'evil' });
+    const dark = el('div', { class: 'evil__dark' });
+    const vignette = el('div', { class: 'evil__vignette' });
+    const heat = el('div', { class: 'evil__heat' });       // (a red glow round the board, stronger as it gets tense)
+    const closing = el('div', { class: 'evil__closing' }); // (and the dark closing in)
+    const sig = sigil();
+    const board = el('div', { class: 'evil__board' });
+    const grooves = el('svg:svg', { class: 'evil__grooves', viewBox: '0 0 300 300' });
+    const groovesDefs = el('svg:defs');
+    grooves.append(groovesDefs);
+    const slash = el('svg:svg', { class: 'evil__slash', viewBox: '0 0 300 300' });
+    const cells = [];
+    board.append(grooves);
+    for (let i = 0; i < 9; i++) {
+      const cell = el('div', { class: 'evil__cell', onclick: () => game && game.move(i) });
+      cells.push(cell);
+      board.append(cell);
+    }
+    board.append(slash);
+    const timer = el('div', { class: 'evil__timer' }, [el('i')]);
+    const roundEl = el('div', { class: 'evil__round' });
+    const scoreEl = el('div', { class: 'evil__score' });
+    const msg = el('div', { class: 'evil__msg' });
+    const flash = el('div', { class: 'evil__flash' });
+    const canvas = el('canvas', { class: 'evil__film' });
+    const blackout = el('div', { class: 'evil__blackout' });
+    root.append(heat, sig, board, timer, roundEl, scoreEl, msg, vignette, closing, dark, flash, canvas, blackout);
+    app.append(root);
+    const fx = film(canvas);
+    const bulb = flicker();
+    requestAnimationFrame(() => requestAnimationFrame(() => report(cells, board)));
+    window.addEventListener('resize', () => report(cells, board));
+
+    // the board's lines, clawed into the dark (during the intro: drawGrooves)
+    function drawGrooves(gap = 420) {
+      const ends = [[100, 8, 100, 292], [200, 8, 200, 292], [8, 100, 292, 100], [8, 200, 292, 200]];
+      ends.forEach(([x1, y1, x2, y2], i) => {
+        later(i * gap, () => {
+          const s = swipe(x1 + rand(-3, 3), y1 + rand(-4, 4), x2 + rand(-3, 3), y2 + rand(-4, 4), { claws: 3, gap: 5.5, w: 4.5, cls: 'groove', ms: 330, rough: 1 });
+          groovesDefs.append(s.mask);
+          grooves.append(s.g);
+          if (y1 === y2) drips(grooves, x1, y1, x2, y2, 3);
+          sound.scratch(0.35, 0.4);
+        });
+      });
+    }
+
+    let state = null;
+    let eyes = [];        // (its eyes on the board: { svg, pupil, jitter, cell })
+    let shown = Array(9).fill(null);
+    let cursor = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    let hushed = false;
+    let scaring = false;
+    let stopped = false;
+    window.addEventListener('mousemove', (e) => {
+      cursor = { x: e.clientX, y: e.clientY };
+    });
+
+    function say(text, ms = 1800, cls = '') {
+      msg.className = `evil__msg is-shown ${cls}`;
+      msg.textContent = text;
+      clearTimeout(say.timer);
+      say.timer = later(ms, () => msg.classList.remove('is-shown'));
+    }
+
+    function clearMarks() {
+      for (const c of cells) {
+        const old = c.firstChild;
+        if (!old) continue;
+        old.classList.add('is-gone');
+        later(500, () => old.remove());
+      }
+      eyes = [];
+      shown = Array(9).fill(null);
+      slash.replaceChildren();
+      board.classList.remove('is-lost', 'is-won');
+    }
+
+    function place(cell, mark) {
+      if (shown[cell] === mark) return;
+      shown[cell] = mark;
+      if (mark === 'X') {
+        cells[cell].replaceChildren(scratchX());
+        sound.scratch(0.45, 0.42);
+      } else {
+        const e = eye();
+        e.cell = cell;
+        cells[cell].replaceChildren(e.svg);
+        eyes.push(e);
+        sound.squelch();
+        sound.thud(0.5);
+        jolt(5);
+        if (Math.random() < 0.35) sound.glitch();
+      }
+    }
+
+    function jolt(px) {
+      root.style.setProperty('--sx', `${rand(-px, px)}px`);
+      root.style.setProperty('--sy', `${rand(-px, px)}px`);
+      later(60, () => root.style.setProperty('--sx', `${rand(-px, px) / 2}px`));
+      later(120, () => {
+        root.style.setProperty('--sx', '0px');
+        root.style.setProperty('--sy', '0px');
+      });
+    }
+
+    function strike(line, kind) {
+      const [x1, y1, x2, y2] = lineEnds(line, 46);
+      if (kind === 'lose') {
+        const s = swipe(x1, y1, x2, y2, { claws: 4, gap: 7, w: 7, cls: 'slash', ms: 260, rough: 1.4 });
+        slash.append(el('svg:defs', {}, [s.mask]), s.g);
+        drips(slash, x1, y1, x2, y2, 5);
+        board.classList.add('is-lost');
+      } else {
+        // your win: a white crack through its eyes
+        const pts = [];
+        const n = 14;
+        for (let i = 0; i <= n; i++) {
+          const t = i / n;
+          pts.push(`${(x1 + (x2 - x1) * t + rand(-7, 7)).toFixed(1)} ${(y1 + (y2 - y1) * t + rand(-7, 7)).toFixed(1)}`);
+        }
+        slash.append(el('svg:path', { class: 'crack', d: `M${pts.join(' L')}`, pathLength: '1' }));
+        for (let b = 0; b < 5; b++) {
+          const [px, py] = pts[Math.floor(rand(2, n - 2))].split(' ').map(Number);
+          const a = rand(0, Math.PI * 2), l = rand(15, 40);
+          slash.append(el('svg:path', { class: 'crack crack--branch', d: `M${px} ${py} L${px + Math.cos(a) * l * 0.5 + rand(-5, 5)} ${py + Math.sin(a) * l * 0.5 + rand(-5, 5)} L${px + Math.cos(a) * l} ${py + Math.sin(a) * l}`, pathLength: '1' }));
+        }
+        board.classList.add('is-won');
+      }
+    }
+
+    function scare(ms, final) {
+      scaring = true;
+      sound.scream(ms, final);
+      root.classList.add('is-scare');
+      let k = 0;
+      const strobe = () => {
+        if (!scaring) return;
+        flash.style.background = k < 4 ? (k % 2 ? '#efe2da' : '#5a0004') : k % 2 ? '#3a0003' : '#140001';
+        jolt(k < 6 ? 26 : 12);
+        fx.bars = 2;
+        k++;
+        later(k < 4 ? 45 : 70, strobe);
+      };
+      strobe();
+    }
+
+    function unscare() {
+      scaring = false;
+      root.classList.remove('is-scare');
+      flash.style.background = '';
+      blackout.classList.add('is-on', 'is-instant');
+      later(260, () => {
+        blackout.classList.remove('is-on', 'is-instant');
+        if (!stopped) sound.unhush(2600);
+        hushed = false;
+        bulb.steady = false;
+      });
+    }
+
+    function hush(ms) {
+      hushed = true;
+      sound.hush(ms);
+      bulb.steady = true;
+      root.classList.add('is-hushed');
+    }
+
+    function unhush(ms) {
+      hushed = false;
+      sound.unhush(ms);
+      bulb.steady = false;
+      root.classList.remove('is-hushed');
+    }
+
+    // ---- what the app says
+    game.on((message) => {
+      if (message.type === 'state') {
+        state = message.state;
+        state.at = performance.now();
+        for (let i = 0; i < 9; i++) if (state.board[i] && !shown[i]) place(i, state.board[i]);
+        roundEl.textContent = state.round ? `ROUND ${state.round}` : '';
+        scoreEl.innerHTML = '';
+        scoreEl.append(el('span', { text: 'YOU' }), el('b', { text: String(state.score.you) }), el('i', { text: '†' }),
+          el('b', { text: String(state.score.me) }), el('span', { text: 'ME' }));
+        board.classList.toggle('is-yours', state.turn === 'X');
+        return;
+      }
+      const f = message.fx;
+      if (f === 'intro') intro();
+      else if (f === 'round') {
+        clearMarks();
+        say(`ROUND ${message.round}`, 1300, 'is-round');
+        sound.thud(0.8);
+        fx.bars = 3;
+        root.classList.add('is-hud');
+      } else if (f === 'place') place(message.cell, message.mark);
+      else if (f === 'lose') {
+        strike(message.line, 'lose');
+        sound.boom();
+        jolt(14);
+        fx.bars = 5;
+        later(2200, () => say('AGAIN.', 1700, 'is-big'));
+      } else if (f === 'draw') {
+        later(500, () => say('AGAIN.', 1700, 'is-big'));
+        sound.thud(0.9);
+      } else if (f === 'win') {
+        strike(message.line, 'win');
+        sound.glitch();
+        later(200, () => sound.glitch());
+        fx.bars = 8;
+        jolt(18);
+        root.classList.add('is-breaking');
+      } else if (f === 'slow') {
+        say('TOO SLOW', 1200, 'is-small');
+        timer.classList.add('is-flash');
+        later(500, () => timer.classList.remove('is-flash'));
+      } else if (f === 'hush') hush(message.ms || 1200);
+      else if (f === 'unhush') unhush(2500);
+      else if (f === 'scare') scare(message.ms || 1100, !!message.final);
+      else if (f === 'unscare') unscare();
+      else if (f === 'fake') fake();
+      else if (f === 'shatter') shatter();
+    });
+
+    function intro() {
+      // the screen glitches out to black
+      sound.staticBurst(1000);
+      const t0 = performance.now();
+      const cover = () => {
+        const k = (performance.now() - t0) / 1100;
+        fx.cover = Math.min(k * k, 1);
+        if (k < 1) requestAnimationFrame(cover);
+        else {
+          root.classList.add('is-black');
+          fx.cover = 0;
+          sound.boom();
+        }
+      };
+      cover();
+      later(2000, () => sound.start(6));
+      later(2400, () => say('you laughed at me.', 2100));
+      later(4800, () => say('so we play again.', 1900));
+      later(6900, () => {
+        say('beat me... and you can leave.', 2100);
+        sound.whisper();
+      });
+      later(7300, () => {
+        root.classList.add('is-lit');
+        drawGrooves(300);
+      });
+    }
+
+    /** Dread: the music stops... a knock somewhere... and it comes back. */
+    function fake() {
+      hush(1500);
+      later(rand(2300, 3600), () => (Math.random() < 0.55 ? sound.knock() : sound.whisper()));
+      later(rand(5200, 6200), () => {
+        if (!scaring) unhush(3000);
+      });
+    }
+
+    /** You won: the screen shatters, and fades away. */
+    function shatter() {
+      stopped = true;
+      scaring = false;
+      root.classList.remove('is-scare');
+      flash.style.background = '#f3ebe6';
+      sound.stop(1400);
+      sound.glitch();
+      later(90, () => {
+        flash.style.background = '';
+        root.classList.add('is-gone');
+      });
+    }
+
+    // ---- every frame: the eyes follow your cursor, the clock runs down, the bulb flickers
+    let lastTension = -1;
+    let nextWhisper = performance.now() + rand(15000, 30000);
+    let nextWord = performance.now() + rand(9000, 20000);
+    let nextGlitch = performance.now() + rand(12000, 25000);
+    let lastFrame = 0;
+    function frame(now) {
+      requestAnimationFrame(frame);
+      if (now - lastFrame < FRAME_MS) return;
+      lastFrame = now;
+      fx.draw();
+      dark.style.opacity = (bulb.next() + (hushed ? 0.25 : 0)).toFixed(3);
+      // its eyes: on your cursor, with little darts now and then
+      const rect = board.getBoundingClientRect();
+      const cellSize = rect.width / 3;
+      for (const e of eyes) {
+        const cx = rect.left + cellSize * (e.cell % 3 + 0.5);
+        const cy = rect.top + cellSize * (Math.floor(e.cell / 3) + 0.5);
+        let dx = cursor.x - cx, dy = cursor.y - cy;
+        const d = Math.hypot(dx, dy) || 1;
+        const reach = Math.min(d / 260, 1);
+        if (now > e.jitter.next) {
+          e.jitter.next = now + rand(700, 2400);
+          e.jitter.x = rand(-2, 2);
+          e.jitter.y = rand(-1.5, 1.5);
+        }
+        dx = (dx / d) * reach * 17 + e.jitter.x;
+        dy = (dy / d) * reach * 12 + e.jitter.y;
+        e.pupil.setAttribute('cx', (50 + dx).toFixed(2));
+        e.pupil.setAttribute('cy', (50 + dy).toFixed(2));
+        e.pupil.setAttribute('r', (scaring ? 2.2 : 5.2 - 2.4 * (1 - Math.min(d / 200, 1))).toFixed(2));
+      }
+      // the clock: a line of blood under the board, draining
+      let left = 1;
+      if (state && state.timer && !scaring) {
+        left = clamp((state.timer.deadline - Date.now()) / state.timer.total, 0, 1);
+        timer.style.setProperty('--left', left.toFixed(4));
+        timer.classList.add('is-on');
+        timer.classList.toggle('is-low', left < 0.3);
+      } else {
+        timer.classList.remove('is-on', 'is-low');
+      }
+      // how tense it is: the round, its threats, and your clock running out
+      if (state && !stopped) {
+        let t = 0.12 + 0.05 * Math.min(state.round || 0, 6) + (state.threat ? 0.15 : 0);
+        if (state.timer) t += 0.6 * clamp((0.65 - left) / 0.65, 0, 1);
+        t = clamp(t, 0, 1);
+        if (Math.abs(t - lastTension) > 0.02) {
+          lastTension = t;
+          sound.setTension(t);
+          heat.style.opacity = t.toFixed(3);
+          closing.style.opacity = clamp((t - 0.35) / 0.65, 0, 1).toFixed(3);
+          sig.style.opacity = root.classList.contains('is-lit') && !hushed ? (0.22 + 0.25 * t).toFixed(3) : '';
+        }
+      }
+      // now and then: a whisper, a word that flickers by, a glitch
+      if (!hushed && !scaring && !stopped && root.classList.contains('is-hud')) {
+        if (now > nextWhisper) {
+          nextWhisper = now + rand(20000, 40000);
+          sound.whisper();
+        }
+        if (now > nextWord) {
+          nextWord = now + rand(14000, 30000);
+          const was = roundEl.textContent;
+          roundEl.textContent = pick(WHISPERS);
+          roundEl.classList.add('is-word');
+          later(140, () => {
+            roundEl.textContent = state && state.round ? `ROUND ${state.round}` : was;
+            roundEl.classList.remove('is-word');
+          });
+        }
+        if (now > nextGlitch) {
+          nextGlitch = now + rand(12000, 26000);
+          fx.bars = 3;
+          jolt(4);
+          if (Math.random() < 0.5) sound.glitch();
+        }
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // =====================================================================
+  // Another screen, dark
+  // =====================================================================
+
+  function curtain() {
+    document.documentElement.classList.add('is-evil');
+    const root = el('div', { class: 'evil evil--curtain' });
+    const word = el('div', { class: 'curtain__word' });
+    const flash = el('div', { class: 'evil__flash' });
+    const canvas = el('canvas', { class: 'evil__film' });
+    const dark = el('div', { class: 'evil__dark' });
+    root.append(el('div', { class: 'evil__vignette' }), word, dark, flash, canvas);
+    app.append(root);
+    const fx = film(canvas);
+    const bulb = flicker();
+    let scaring = false;
+    requestAnimationFrame(() => game.ready({ cells: [], board: null }));
+    game.on((message) => {
+      if (message.type !== 'fx') return;
+      const f = message.fx;
+      if (f === 'intro') {
+        const t0 = performance.now();
+        const cover = () => {
+          const k = (performance.now() - t0) / 1100;
+          fx.cover = Math.min(k * k, 1);
+          if (k < 1) requestAnimationFrame(cover);
+          else {
+            root.classList.add('is-black');
+            fx.cover = 0;
+          }
+        };
+        cover();
+      } else if (f === 'scare') {
+        scaring = true;
+        let k = 0;
+        const strobe = () => {
+          if (!scaring) return;
+          flash.style.background = k % 2 ? '#2a0002' : '#6a0005';
+          fx.bars = 2;
+          k++;
+          later(60, strobe);
+        };
+        strobe();
+      } else if (f === 'unscare') {
+        scaring = false;
+        flash.style.background = '';
+      } else if (f === 'shatter') {
+        scaring = false;
+        flash.style.background = '#f3ebe6';
+        later(90, () => {
+          flash.style.background = '';
+          root.classList.add('is-gone');
+        });
+      } else if (f === 'lose' || f === 'round') {
+        fx.bars = 4;
+      }
+    });
+    let nextWord = performance.now() + rand(6000, 14000);
+    let lastFrame = 0;
+    function frame(now) {
+      requestAnimationFrame(frame);
+      if (now - lastFrame < FRAME_MS) return;
+      lastFrame = now;
+      fx.draw();
+      dark.style.opacity = bulb.next().toFixed(3);
+      if (now > nextWord && root.classList.contains('is-black')) {
+        nextWord = now + rand(9000, 22000);
+        word.textContent = pick(WHISPERS);
+        word.style.left = `${rand(15, 70)}%`;
+        word.style.top = `${rand(15, 75)}%`;
+        word.classList.add('is-shown');
+        later(rand(120, 380), () => word.classList.remove('is-shown'));
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  if (!game) {
+    app.textContent = 'This page is a window of Jell-E’s (desktop/games.js).';
+    return;
+  }
+  gradients();
+  if (mode === 'evil') evil();
+  else if (mode === 'curtain') curtain();
+  else nice();
+})();

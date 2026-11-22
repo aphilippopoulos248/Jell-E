@@ -44,7 +44,10 @@
       this.lyric = '';         // the line of the song it's singing, if it is
     }
 
-    /** An event from desktop/chat.js: { type: 'thinking' | 'text' | 'done' | 'error', text } (others are ignored). */
+    /**
+     * An event from desktop/chat.js: { type: 'thinking' | 'text' | 'done' | 'error', text } (others are ignored).
+     * A 'text' that's `fresh` starts the bubble afresh (Jell-E saying something by itself, as it plays a game).
+     */
     handle(event) {
       const now = performance.now();
       if (event.type === 'thinking' || event.type === 'text' || event.type === 'error') this.replying = true;
@@ -55,6 +58,7 @@
           this.hideAt = Infinity;
           break;
         case 'text':
+          if (event.fresh) this.text = ''; // (something it says by itself: not added on to what was up)
           this.text += event.text;
           this._show('talking');
           this.hideAt = Infinity;

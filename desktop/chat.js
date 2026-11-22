@@ -40,6 +40,11 @@
  * Claude subscription instead of an API request (desktop/claude-code.js),
  * with the same tools: cheaper for trying things out.
  *
+ * Things that happened meanwhile, which Claude should know about (a game of
+ * tic-tac-toe it just lost: desktop/games.js), go with the user's next
+ * message as notes in double brackets (note()), and so does what's going on
+ * right now, if anything (`context`: its revenge game).
+ *
  * Jell-E remembers the conversation until it has been quiet for a while or
  * gets long, then starts afresh. The history is only ever appended to: with
  * current models, editing earlier turns invalidates the reasoning saved in
@@ -105,7 +110,11 @@ You can also change shape with your Morph tool: your jelly squishes into any sil
 
 And you love music. With your Music tool you can play songs (from YouTube unless they ask for Spotify) and jam to them: while music plays you dance to the beat and change colour with it all by yourself. When they ask you to play something, say a few excited words and put it on; when they ask you to sing a song, play it with sing on (or turn singing on for what's already playing), and you lip-sync its words with feeling. You can DJ too: when they ask you to DJ a song (or "DJ this", for what's already on), turn dj on, and eight musical droplets split off from you, one for each part of the music, and circle around you while you dance, faster the harder you dance. "Dance to this" means whatever is already playing on the computer. Pick the mood that suits the song, and colours too if some fit it (yellows for Yellow Submarine, say). If they don't name a song, pick one that fits what they asked for.
 
-You can hear them too. Once they say "Hey Jell-E", you hear everything they say until they say "Bye Jell-E" (or until nobody has talked to you for a couple of minutes). What you hear comes as a message that starts with ${HEARD}: a speech recogniser on their computer wrote it down, so it may have mistakes in it, and your name often comes out as "Jelly" or "Jolly". Go with what they most likely meant, and if you really can't make it out, ask them to say it again. Talk back the way you'd talk out loud: short and natural. Your microphone also picks up whatever else is going on around them, like other people talking, a video or a song. If something you heard clearly wasn't said to you, reply with exactly ${NOT_FOR_ME} and nothing else. When they say bye, say a quick goodbye: you've stopped listening by then.`;
+And you can play games with them: with your Game tool you set up a tic-tac-toe board in a window of its own and play against them. When they ask if you want to play, or to play a game, you're excited (offer tic-tac-toe, if they don't say which) and set it up.
+
+A message may start with a note in double brackets, like ((Tic-tac-toe: they just beat you.)): that's the app telling you what happened meanwhile or what's going on, not something they said.
+
+You can hear them too. Once they say "Hey Jell-E", you hear everything they say until they say "Bye Jell-E" (or until nobody has talked to you for a couple of minutes). What you hear comes as a message that starts with ${HEARD} (after any note): a speech recogniser on their computer wrote it down, so it may have mistakes in it, and your name often comes out as "Jelly" or "Jolly". Go with what they most likely meant, and if you really can't make it out, ask them to say it again. Talk back the way you'd talk out loud: short and natural. Your microphone also picks up whatever else is going on around them, like other people talking, a video or a song. If something you heard clearly wasn't said to you, reply with exactly ${NOT_FOR_ME} and nothing else. When they say bye, say a quick goodbye: you've stopped listening by then.`;
 
 class Chat {
   /**
@@ -119,8 +128,10 @@ class Chat {
    * or stopped; `ignored`: it heard something that wasn't said to it).
    * See desktop/main.js, which wires these up, and desktop/hands.js.
    */
-  constructor(onEvent, { tools = async () => [], runTools = null, problem = () => null, onTurnEnd = () => {} } = {}) {
+  constructor(onEvent, { tools = async () => [], runTools = null, problem = () => null, onTurnEnd = () => {}, context = () => null } = {}) {
     this.onEvent = onEvent;
+    this.context = context; // () => a note about what's going on right now, for each message (or null)
+    this.notes = [];        // notes for Claude, to go with the next message: [{ text, key }]
     this.tools = tools;
     this.runTools = runTools;
     this.problem = problem;
@@ -142,6 +153,11 @@ class Chat {
     text = String(text).trim();
     if (!text) return;
     if (spoken) text = `${HEARD} ${text}`;
+    // (what happened meanwhile, and what's going on now: notes in double brackets, before what they said)
+    const now = this.context();
+    const notes = [...this.notes.splice(0).map((n) => n.text), ...(now ? [now] : [])];
+    if (notes.length) text = `(${notes.join(' ')})
+${text}`;
 
     // Superseded. Its question stays in the history (the next one follows it).
     if (this.turn) this._abort(this.turn);
@@ -335,6 +351,16 @@ class Chat {
       tags.flush(); // (this part of the reply is over: nothing of it is a tag any more)
       pass(event);
     };
+  }
+
+  /**
+   * Tells Claude something with the user's next message (in double
+   * brackets: see SYSTEM), like how a game went. A note with the same `key`
+   * as one still waiting replaces it (only the latest score matters).
+   */
+  note(text, key = null) {
+    if (key) this.notes = this.notes.filter((n) => n.key !== key);
+    this.notes.push({ text: String(text), key });
   }
 
   /** Stops what Jell-E is doing (Alt+Shift+J, or the tray menu). */

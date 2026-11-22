@@ -136,6 +136,17 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
    */
   onZoom: (listener) => ipcRenderer.on('jelle:zoom', (_event, order) => listener(order)),
 
+  // ---- games (desktop/games.js, desktop/revenge.js) ----
+
+  /**
+   * Playing a game with you: { type: 'sit', board } go and sit beside the
+   * board's window (`board`: { x, y, w, h }, CSS px); { type: 'loom', board }
+   * its revenge: loom big beside the board; { type: 'lunge' } lunge at the
+   * board (its move); { type: 'scare', ms } a jumpscare: huge, in your face,
+   * screaming, for `ms`; { type: 'end' } back to its spot, its usual size.
+   */
+  onGame: (listener) => ipcRenderer.on('jelle:game', (_event, event) => listener(event)),
+
   // ---- moving between screens (desktop/screens.js) ----
 
   /**

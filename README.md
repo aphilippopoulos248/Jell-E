@@ -64,6 +64,8 @@ jelle scared       # ...get scared (1, 2 or 3)
 jelle disgusted    # ...get grossed out (1, 2 or 3)
 jelle forgive      # ...and forgive you, as when you say sorry
 
+jelle tictactoe    # play tic-tac-toe with Jell-E: it sets up a board and plays you
+
 jelle sub          # think with your Claude subscription (through Claude Code)
 jelle api          # think with the API key (ANTHROPIC_API_KEY in .env)
 jelle voice on     # say replies out loud (ElevenLabs)
@@ -106,6 +108,9 @@ terminal, which is handy for seeing its logs while working on it.)
   feels for you over your bad news, gets upset with you if you're mean to
   it, until you say sorry, and gets excited, scared or grossed out. And it
   has a secret one (see [Feelings](#feelings)).
+- It **plays games** with you: ask it to play and it sets up a tic-tac-toe
+  board beside it. Beat it and laugh at it, though, and it takes its revenge
+  (see [Games](#games)).
 - **More than one monitor**: Jell-E travels between them. It glides to the
   edge your monitors share, slips off it and comes in from the matching edge
   on the other one, at the same height. It does that when it follows your
@@ -343,6 +348,8 @@ way a friend would, with its whole body, as it starts to answer.
   utterly, it gags too. Click it and it shudders.
 - **The secret one: evil.** Only when you ask it to play evil ("play evil",
   "be evil"): it never does it by itself, and calling it evil doesn't count.
+  (Or when it takes its revenge on you, for laughing at it after you beat it
+  at tic-tac-toe: see [Games](#games).)
   It freezes and stares at you, glitches, and turns into something out of a
   horror film, shaded to look real rather than drawn: dark, wet, translucent
   flesh, red only where light gets into it, with membranes and strands
@@ -416,6 +423,87 @@ the evil face) are drawn in the shader with the rest of its face (`js/shaders/je
 from `js/sim/face.js`), and its colour is the same turn of hue the dancing
 uses. A feeling isn't switched off when the reply ends: it wears off over
 time, and the next tag (a sorry, say) changes it.
+
+### Games
+
+Ask Jell-E if it wants to play ("want to play a game?", "let's play
+tic-tac-toe") and it sets up a game: a little board pops up in a window of
+its own, and Jell-E goes and sits beside it. For now there's one game:
+tic-tac-toe.
+
+- You're X, it's O, and you take turns going first (you go first in the
+  first game). Click a square to play.
+- It makes its own moves: it thinks for a moment, then a bit of it hops onto
+  the square and its O pops up there (a bud, like when it presses a button).
+- It's good but not perfect: you can beat it.
+- When a game ends it says how it feels about it, by itself (no API use): a
+  little cheer when it wins, its face falls when you win (it's a good sport
+  about it), and a "rematch?" for a draw. Claude hears how it went with your
+  next message, so you can talk about it.
+- *Play again* on the board starts the next game; the board keeps the score
+  while it's up. The `×` puts it away (or ask Jell-E to). Drag it around by
+  its top, and Jell-E follows it.
+- `jelle tictactoe` sets up a game without Claude.
+
+**The secret one: its revenge.** Beat it, and then rub it in ("haha, you
+suck", "loser"), and it snaps. It turns evil (see [Feelings](#feelings)),
+the cute board glitches and bleeds away, and then it takes over your
+computer: every screen glitches to black. On the screen it's on, words come
+out of the dark ("you laughed at me." ... "beat me... and you can leave."),
+and a demonic board is clawed into the screen, dripping, a sigil turning
+slowly behind it, while Jell-E looms beside it, big, staring at you. A
+horror score plays (made on the spot: a low drone, wind, a heartbeat, a
+detuned music box far away), and you're trapped until you beat it again.
+
+- The windows can't be closed, minimized or got around: they stay on top of
+  everything, on every screen, and take the keyboard back.
+- You go first each round, against the clock: a line of blood under the
+  board drains away and the heartbeat speeds up. Run out of time and it plays
+  your move for you ("too slow."). Your X's go in as claw scratches; its O's
+  are eyes that open in the board and watch your cursor.
+- It plays nearly perfectly, but it slips now and then, a little more each
+  round: that's your way out. Most people get out in two to five rounds.
+- It talks to you in its evil voice as it plays, and laughs when it wins a
+  round. Now and then a word flickers past where the round is, a whisper
+  goes by, or the music stops and there's a knock somewhere.
+- Every so often, rarely, it jumpscares you: the music cuts out, nothing
+  happens for a moment... and then it's in your face, filling the screen,
+  jaw wide, screaming.
+- Beat it and it screams one last time, the screen shatters, and it snaps
+  out of it: "just kidding!"
+
+**Getting out early:** it's a prank, so it never really traps you.
+
+- **Ctrl+Alt+Shift+J** ends it at once, any time.
+- Tell it (Alt+J, or "Hey Jell-E") that you're really scared, and it snaps
+  out of it and gives you your screen back. (Begging or saying sorry doesn't
+  work: only winning does. That's the game.)
+- After eight rounds it lets you go anyway, bored, and after ten minutes
+  it's over whatever happens.
+- Quitting Jell-E (`jelle off`, or the tray menu) ends it too, as does
+  anything going wrong with it, and Windows shutting down or signing out.
+
+It only happens right after you've beaten it at tic-tac-toe and then
+insulted it: being mean to it any other time just upsets it, and so does
+insulting it after it won. `jelle revenge` (not in `jelle help`) starts it
+without Claude, to try it out.
+
+How it works: the Game tool (`desktop/games.js`) opens the board's window
+(`desktop/game/`: `game.html` with `board.js`, which draws all three of its
+looks, and `horror.js`, which makes every sound with Web Audio) and plays the
+game: the rules and how Jell-E picks its moves are `desktop/tictactoe.js`
+(the best move by minimax, or now and then another one: how often is
+`NICE_SLIP` there, and `SLIP` in `desktop/revenge.js` for the revenge,
+round by round). When a game ends it leaves Claude a note for your next
+message (`Chat#note` in `desktop/chat.js`), so Claude knows you've just
+beaten it; Claude starts its revenge with `[evil]` and the tool's
+`revenge`. `desktop/revenge.js` puts a window over every screen and keeps
+them there, and plays the rounds, the clock and the jumpscares (how often:
+`SCARE_FIRST`, `SCARE_EVERY`; the clock: `TURN_TIME`). Jell-E looms and
+jumps out at you by being drawn bigger somewhere else on the screen, like
+zooming in (`pose` in `js/sim/close-up.js`), at a lower resolution and frame
+rate than usual (`LOOM_PIXELS`, `LOOM_FPS` in `js/main.js`): big and evil,
+it's the hardest thing it draws.
 
 ### Changing shape
 
@@ -828,6 +916,11 @@ Jell-E/
 │   ├── windows-mcp.js      runs Windows-MCP (with uv) and talks to it as an MCP client
 │   ├── morph.js            the Morph tool: Claude draws a shape for Jell-E to turn into
 │   ├── zoom.js             the Zoom tool: up close in the middle of the screen, and back (`jelle zoom`)
+│   ├── games.js            the Game tool: tic-tac-toe in a window of its own, Jell-E's moves, its notes for Claude (`jelle tictactoe`)
+│   ├── tictactoe.js        tic-tac-toe's rules, and how Jell-E picks its moves (minimax, with slips)
+│   ├── revenge.js          its revenge: every screen taken over until you beat it, the clock, the jumpscares, the ways out
+│   ├── game-preload.js     bridge between a game's window and the app (window.jelleGame)
+│   ├── game/               a game's window: game.html, board.js (the board, cute or demonic, and the dark of the other screens), game.css, horror.js (its sounds)
 │   ├── go.js               the Go tool: following the cursor, staying, going somewhere
 │   ├── screens.js          which monitor Jell-E is on (its window covers it, taskbar and all), and travelling between them
 │   ├── tasks.js            sends a bud to an app's desktop icon or taskbar button, or a button, before Jell-E uses it

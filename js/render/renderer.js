@@ -286,7 +286,7 @@
      * while it's small, and no harder on the GPU once it's big. (The buffer
      * is stretched to fit: it's never quite pixel for pixel.)
      */
-    _fitCloseUp(bounds) {
+    _fitCloseUp(bounds, view) {
       const k = this.cssPerWorld;
       const midX = window.innerWidth / 2;
       const midY = window.innerHeight / 2;
@@ -295,9 +295,11 @@
       const y0 = Math.max(midY - (bounds[3] + PET_BLOOM_ROOM) * k, 0);
       const y1 = Math.min(midY - (bounds[1] - PET_BLOOM_ROOM) * k, window.innerHeight);
       const side = Math.max(x1 - x0, y1 - y0, PET_STEP);
-      if (!this.closeUpPixels) {
-        // (once, as it starts zooming: as many pixels across as the screen is high, up to cfg.closeUp.pixels)
-        this.closeUpPixels = Math.max(PET_STEP, Math.round(Math.min(this.cfg.closeUp.pixels, window.innerHeight * this.dpr)));
+      // (once, as it starts zooming: as many pixels across as the screen is high, up to cfg.closeUp.pixels;
+      // or, posed, as many as the pose asks for: js/sim/close-up.js. A new size only then.)
+      const want = Math.max(PET_STEP, Math.round(Math.min((view && view.pixels) || this.cfg.closeUp.pixels, window.innerHeight * this.dpr)));
+      if (this.closeUpPixels !== want) {
+        this.closeUpPixels = want;
         this._setSize(this.closeUpPixels, this.closeUpPixels);
       }
       this.cssW = this.cssH = side;
@@ -487,7 +489,7 @@
      * stretched and leant by `warp`), its droplets where they are, and the
      * box to keep (`keep`), if there's one.
      */
-    _drawnBounds(pack, warp) {
+    _drawnBounds(pack, warp, keep = true) {
       const out = this.drawnBounds;
       out[0] = out[1] = Infinity;
       out[2] = out[3] = -Infinity;
@@ -500,7 +502,7 @@
       };
       add(pack.body && warp ? this._warpBounds(pack.body, warp) : pack.body);
       add(pack.drops);
-      add(this.keep);
+      if (keep) add(this.keep); // (not posed: its canvas then hugs it, as big as it's drawn: js/sim/close-up.js)
       if (out[0] > out[2]) out[0] = out[1] = out[2] = out[3] = 0; // (nothing at all)
       return out;
     }
@@ -665,11 +667,11 @@
       const dance = this.dance;
       const closeUp = this.closeUp;
       // (as it's drawn: its body squashed if it's dancing, its droplets where they are)
-      const drawn = this._drawnBounds(pack, dance && dance.warp);
+      const drawn = this._drawnBounds(pack, dance && dance.warp, !(closeUp && closeUp.tight));
       if (this.pet) {
         // (...then zoomed in)
         if (closeUp) {
-          this._fitCloseUp(this._closeUpBounds(drawn, closeUp)); // (may make new targets, as it starts)
+          this._fitCloseUp(this._closeUpBounds(drawn, closeUp), closeUp); // (may make new targets, as it starts)
         } else {
           if (this.closeUpPixels) this._endCloseUp();
           this._fitCanvas(drawn, dt); // (may make new targets)

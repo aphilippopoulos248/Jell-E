@@ -1,0 +1,29 @@
+/*
+ * The bridge between a game's window (desktop/game/game.html) and the app
+ * (desktop/games.js, desktop/revenge.js). Shows up in the page as
+ * window.jelleGame.
+ */
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('jelleGame', {
+  /**
+   * What the app says: { type: 'state', state } how the game is now (the
+   * board, whose turn, the score, ...), or { type: 'fx', fx, ... } something
+   * happening ('place', 'round', 'scare', 'hush', ...: see board.js).
+   */
+  on: (listener) => ipcRenderer.on('jelle:board', (_event, message) => listener(message)),
+
+  /** The page is up: where its squares and the board are ({ cells: [{ x, y, w, h }], board }, CSS px). */
+  ready: (layout) => ipcRenderer.send('jelle:board-ready', layout),
+
+  /** You clicked square `cell` (0..8). */
+  move: (cell) => ipcRenderer.send('jelle:board-move', Number(cell)),
+
+  /** "Play again". */
+  again: () => ipcRenderer.send('jelle:board-again'),
+
+  /** The close button. */
+  close: () => ipcRenderer.send('jelle:board-close'),
+});
