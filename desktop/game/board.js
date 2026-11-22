@@ -651,7 +651,7 @@
       later(2400, () => say('you laughed at me.', 2100));
       later(4800, () => say('so we play again.', 1900));
       later(6900, () => {
-        say('beat me... and you can leave.', 2100);
+        say('beat me...\nand you can leave.', 2100);
         sound.whisper();
       });
       later(7300, () => {

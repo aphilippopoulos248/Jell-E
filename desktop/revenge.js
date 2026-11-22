@@ -272,7 +272,8 @@ class Revenge {
       if (this.boardWin && contents === this.boardWin.webContents) {
         this.layout = arg;
         this._send();
-        if (this.phase !== 'intro') this._loom();
+        // (Jell-E goes and looms beside it straight away: out of the way of the words in the middle as it all goes black)
+        this._loom();
       }
       // Its screen glitches to black (once).
       if (!this.introduced.has(contents.id)) {
@@ -294,9 +295,7 @@ class Revenge {
       return;
     }
     if (this.phase === 'intro') {
-      // Jell-E looms beside the board from now on.
       this.phase = 'play';
-      this._loom();
       this.scareAt = Date.now() + rand(...SCARE_FIRST);
       this.fakeAt = Date.now() + rand(...FAKE_EVERY);
     }
