@@ -266,6 +266,7 @@ class Games {
       feel: this.feel,
       laugh: this.laugh,
       laughAudio: this.laughAudio,
+      hush: this.hush,
       wait: caught ? 0 : 3500, // (the command: its turning evil first)
       snap: caught ? { ms: SNAP_MS, lead: SNAP_LEAD, onSnap: putAway } : null,
       game,
@@ -610,8 +611,8 @@ class Games {
     if (why === 'quit') return; // (Jell-E is quitting)
     const tally = `In the revenge: you ${score.me}, them ${score.you}, after ${round} round${round === 1 ? '' : 's'}.`;
     if (why === 'won') {
-      this.note(`(Your ${game} revenge is over: they finally beat you and got their screen back. ${tally} You snapped out of being evil as it ended: you're your bubbly self again, it was all a prank.)`, 'game');
-      this.say('Hehe... just kidding! You win, fair and square. Good game!', { feeling: 'evil', level: 0 });
+      // (it has said its piece already: desktop/revenge.js _finale)
+      this.note(`(Your ${game} revenge is over: they beat you, and that broke it. Your evil side had taken over this time, and it's gone now: you're your bubbly self again, but you hardly remember any of it, it's a blur, and you're a bit confused and shaken about what happened. ${tally})`, 'game');
     } else if (why === 'bored' || why === 'time') {
       this.say('...enough. Go.', { feeling: 'evil', level: 1 });
       setTimeout(() => this.say('Hehe, just kidding! Good game!', { feeling: 'evil', level: 0 }), 3200);

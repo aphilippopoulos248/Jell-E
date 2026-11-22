@@ -554,7 +554,9 @@
     const flash = el('div', { class: 'evil__flash' });
     const canvas = el('canvas', { class: 'evil__film' });
     const blackout = el('div', { class: 'evil__blackout' });
-    root.append(heat, sig, board, timer, roundEl, scoreEl, msg, vignette, closing, dark, flash, canvas, blackout);
+    const riftSvg = el('svg:svg', { class: 'rift', width: '100%', height: '100%' }); // (you beat it: cracks of light splitting the dark)
+    const riftEnds = [];
+    root.append(heat, sig, board, timer, roundEl, scoreEl, msg, vignette, closing, dark, riftSvg, flash, canvas, blackout);
     app.append(root);
     const grin = window.JellEGrin ? new window.JellEGrin(root, canvas) : null; // (its jumpscares: under the film's grain)
     root.style.visibility = 'hidden'; // (nothing shows till its intro: caught you cheating, its window's up a moment before it snaps)
@@ -803,6 +805,11 @@
       else if (f === 'unscare') unscare();
       else if (f === 'fake') fake();
       else if (f === 'shatter') shatter();
+      else if (f === 'redeem') redeem();
+      else if (f === 'rift') rift(message.level || 1);
+      else if (f === 'fight') fight();
+      else if (f === 'slam') slam();
+      else if (f === 'whiteout') whiteout();
     });
 
     /**
@@ -871,6 +878,154 @@
       later(rand(5200, 6200), () => {
         if (!scaring) unhush(3000);
       });
+    }
+
+    // ---- you beat it: its hell comes apart (the app says when: desktop/revenge.js _finale)
+
+    /** Its hell's coming apart: the screen shaking, harder with `level` (0..4), the ground rumbling (horror.js rumble). */
+    let quakeLevel = 0;
+    function quake(level) {
+      const was = quakeLevel;
+      quakeLevel = level;
+      sound.rumble(level, 10.5);
+      if (was > 0 || level <= 0) return;
+      const shake = () => {
+        if (quakeLevel <= 0) {
+          root.style.translate = root.style.scale = '';
+          return;
+        }
+        root.style.scale = '1.03'; // (a little bigger: its edges never show, shaking)
+        const px = 2 + 5 * quakeLevel * quakeLevel / 4;
+        root.style.translate = `${rand(-px, px).toFixed(1)}px ${rand(-px, px).toFixed(1)}px`;
+        later(45, shake);
+      };
+      shake();
+    }
+
+    /**
+     * Cracks of light splitting the dark (`level` 1..4: more of them, and
+     * longer, each wave from the last), light leaking through them, the
+     * crack through its eyes blazing.
+     */
+    function rift(level) {
+      root.classList.remove('is-breaking'); // (no more flickering: it's coming apart)
+      root.classList.add('is-redeemed');    // (the crack through its eyes blazes; the clock and the words fade)
+      root.classList.remove('is-raging');
+      riftSvg.style.opacity = '';
+      riftSvg.classList.add('is-on');
+      root.style.setProperty('--leak', String(Math.min(0.25 * level, 1))); // (light leaking through: the glow round the board, warm now)
+      const W = window.innerWidth, H = window.innerHeight;
+      const b = board.getBoundingClientRect();
+      const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+      const n = [0, 3, 4, 6, 10][Math.min(level, 4)];
+      for (let i = 0; i < n; i++) {
+        // from the board (or, later on, from a crack already there) out toward the screen's edge
+        const from = level > 1 && riftEnds.length && Math.random() < 0.6 ? riftEnds[Math.floor(rand(0, riftEnds.length))] : [cx + rand(-b.width / 3, b.width / 3), cy + rand(-b.height / 3, b.height / 3)];
+        const a = rand(0, Math.PI * 2);
+        const len = rand(0.25, 0.45 + 0.15 * level) * Math.hypot(W, H);
+        const steps = 12;
+        let [x, y] = from;
+        const pts = [[x, y]];
+        let dir = a;
+        for (let k = 0; k < steps; k++) {
+          dir += rand(-0.45, 0.45);
+          x += Math.cos(dir) * len / steps;
+          y += Math.sin(dir) * len / steps;
+          pts.push([x, y]);
+          if (Math.random() < 0.3) {
+            // a little branch
+            const bd = dir + rand(0.6, 1.2) * (Math.random() < 0.5 ? -1 : 1);
+            const bl = rand(20, 70) * (1 + level * 0.3);
+            riftSvg.append(el('svg:path', { class: 'rift__crack rift__crack--branch', d: `M${x.toFixed(1)} ${y.toFixed(1)} L${(x + Math.cos(bd) * bl).toFixed(1)} ${(y + Math.sin(bd) * bl).toFixed(1)}`, pathLength: '1', style: `animation-delay:${(i * 90 + k * 40 + 120).toFixed(0)}ms` }));
+          }
+        }
+        riftEnds.push(pts[Math.floor(steps / 2)], pts[steps]);
+        riftSvg.append(el('svg:path', { class: 'rift__crack', d: `M${pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' L')}`, pathLength: '1', style: `animation-delay:${(i * 90).toFixed(0)}ms;stroke-width:${(1.6 + level * 0.9).toFixed(1)}px` }));
+      }
+      sound.glitch();
+      sound.boom();
+      jolt(10 + 6 * level);
+      fx.bars = 3 + level;
+      quake(level);
+    }
+
+    /** Its hell fights back ("No one leaves my game"): the red surges, the sigil flares and spins, the dark closes in on the light. */
+    function fight() {
+      root.classList.add('is-raging');
+      riftSvg.style.opacity = '0.35';
+      sig.style.opacity = '0.9';
+      heat.style.opacity = '1';
+      closing.style.opacity = '0.85';
+      sound.boom();
+      sound.unhush(400);
+      sound.setTension(1);
+      let k = 0;
+      const pulse = () => {
+        if (k > 9 || !root.classList.contains('is-raging')) {
+          flash.style.background = '';
+          return;
+        }
+        flash.style.background = k % 2 ? 'rgba(90, 0, 6, 0.55)' : '';
+        fx.bars = 2;
+        k++;
+        later(k < 4 ? 70 : 140, pulse);
+      };
+      pulse();
+    }
+
+    /** Its hell has gone dark again for a moment ('lunge': "No one."): a slam. */
+    function slam() {
+      sound.boom();
+      sound.thud(1);
+      jolt(30);
+      fx.bars = 5;
+    }
+
+    /**
+     * ...and the light takes it all: the cracks blaze, the screen goes white,
+     * a huge hit; and out of the white, its hell's gone: your own screen, in
+     * a warm light, motes of light drifting up, and a hopeful tune (horror.js
+     * hope). Then the light fades too.
+     */
+    function whiteout() {
+      stopped = true;
+      scaring = false;
+      hushed = true;
+      if (grin) grin.hide();
+      sound.stopLaugh(100);
+      sound.whiteout();
+      later(700, () => sound.hope());
+      quakeLevel = 0;
+      const white = el('div', { class: 'whiteout' });
+      app.append(white);
+      requestAnimationFrame(() => white.classList.add('is-on'));
+      later(900, () => {
+        root.style.display = 'none'; // (its hell, gone)
+        const light = dawn();
+        app.insertBefore(light, white); // (under the white, still on top: fading. Not white moved: that would restart its fade)
+        white.classList.add('is-fading');
+        later(2600, () => white.remove());
+        later(4200, () => light.classList.add('is-fading'));
+        later(8500, () => light.remove());
+      });
+    }
+
+    /** (The old ending, kept for 'redeem': the dark just lifts into the light.) */
+    function redeem() {
+      stopped = true;
+      scaring = false;
+      hushed = true;
+      if (grin) grin.hide();
+      sound.stopLaugh(200);
+      sound.stop(1600);
+      sound.hope();
+      flash.style.background = '';
+      root.classList.remove('is-scare', 'is-breaking');
+      root.classList.add('is-redeemed');
+      const light = dawn();
+      later(2600, () => root.classList.add('is-lifting'));
+      later(5800, () => light.classList.add('is-fading'));
+      later(10000, () => light.remove());
     }
 
     /** You won: the screen shatters, and fades away. */
@@ -972,6 +1127,20 @@
     requestAnimationFrame(frame);
   }
 
+  /** The light breaking through, you've beaten it (redeem): a warm glow from the board, growing to flood the screen, and motes of light drifting up. Over the page, not in it: it stays as the dark goes. */
+  function dawn() {
+    const d = el('div', { class: 'dawn' }, [el('div', { class: 'dawn__glow' })]);
+    for (let i = 0; i < 46; i++) {
+      d.append(el('i', {
+        class: 'dawn__mote',
+        style: `left:${rand(5, 95).toFixed(1)}%;top:${rand(35, 105).toFixed(1)}%;--s:${rand(2, 6).toFixed(1)}px;--d:${rand(4, 9).toFixed(1)}s;--w:${rand(-40, 40).toFixed(0)}px;animation-delay:${rand(0.3, 3.5).toFixed(2)}s`,
+      }));
+    }
+    app.append(d);
+    requestAnimationFrame(() => d.classList.add('is-on'));
+    return d;
+  }
+
   // =====================================================================
   // Another screen, dark
   // =====================================================================
@@ -1018,6 +1187,17 @@
       } else if (f === 'unscare') {
         scaring = false;
         flash.style.background = '';
+      } else if (f === 'rift' || f === 'slam') {
+        fx.bars = 4; // (you beat it: its hell's coming apart here too)
+      } else if (f === 'whiteout') {
+        flash.style.transition = 'background-color 250ms';
+        flash.style.background = '#fffaf0';
+        later(900, () => root.classList.add('is-lifting'));
+      } else if (f === 'redeem') {
+        // (you beat it: the dark lifts here too)
+        scaring = false;
+        flash.style.background = '';
+        later(2600, () => root.classList.add('is-lifting'));
       } else if (f === 'shatter') {
         scaring = false;
         flash.style.background = '#f3ebe6';

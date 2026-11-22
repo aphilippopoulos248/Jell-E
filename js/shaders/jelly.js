@@ -98,6 +98,7 @@ uniform vec4      uFaceTears;          // a tear under each eye: xy = the left o
 uniform vec4      uFaceAlarm;          // x = scared (eyes wide and white, tiny pupils, a wobbly mouth), y = a sweat drop by its head, z = excited, starry eyes, w = dark lines down over its forehead (terrified, or utterly grossed out)
 uniform vec2      uFaceIck;            // disgusted: x = how much (one eye screwed up, a crooked grimace), y = its tongue out ("bleh!")
 uniform vec4      uFaceEvil;           // evil: x = how much (its other face: black sunken eyes, a grin far too wide, full of teeth), y = how far its grin has spread, z = how big its white pupils are (1: as usual), w = its eyes coming to life
+uniform float     uFaceFrown;          // beaten at its revenge (js/sim/feel.js: defeated): its evil grin turned over, a gaping frown (0 or 1)
 uniform vec2      uFaceCreep;          // caught you cheating (js/sim/feel.js): x = its sweet smile spreading far too wide, parting on little teeth (0..1), y = the light gone out of its eyes (0..1)
 
 // Zoomed in (js/sim/close-up.js): all of it drawn uCloseUp.z times as big
@@ -287,6 +288,17 @@ float smin(float a, float b, float k) {
 }
 float smax(float a, float b, float k) { return -smin(-a, -b, k); }
 
+// Beaten at its revenge (uFaceFrown): its grin turned upside down, a
+// gaping frown, the top of its arch just under its eyes. m as for grinAt:
+// mirrored about (yl - 0.02) / 2, so the grin's bottom lip is the arch.
+vec2 frownM(vec2 m, float grin, float jaw) {
+  if (uFaceFrown < 0.5) return m;
+  float yt = mix(-0.11, -0.12, grin);
+  float yl = yt - mix(0.06, 0.36, grin) - 0.22 * jaw;
+  m.y = yl - 0.02 - m.y;
+  return m;
+}
+
 // Evil: carves its grin and its eye sockets into the field d at b (a
 // point on its body), and stands its teeth and its eyeballs in them: real
 // hollows and real teeth, so its light and its gloss go over them as they
@@ -311,7 +323,7 @@ float evilShape(vec3 b, float d) {
   // its grin: a hollow down from its lips (rounded off), and its teeth
   // standing in it, their tops just under where its surface was in front,
   // further down toward the corners (further back in its mouth)
-  Grin G = grinAt(q - feat * 0.6, uFaceEvil.y, uFaceMood.x);
+  Grin G = grinAt(frownM(q - feat * 0.6, uFaceEvil.y, uFaceMood.x), uFaceEvil.y, uFaceMood.x);
   if (G.mouth < 0.15) {
     d = smax(d, min(d0 + 0.22 * s * e, -G.mouth * s), 0.07 * s * e + 1e-5);
     Tooth T = toothAt(G);
@@ -621,9 +633,11 @@ vec4 evilFace(vec2 q, float aa, vec2 look, float jaw) {
   }
 
   // ---- its grin
-  Grin G = grinAt(q - feat * 0.6, uFaceEvil.y, jaw);
+  vec2 gm = frownM(q - feat * 0.6, uFaceEvil.y, jaw); // (beaten: a frown)
+  Grin G = grinAt(gm, uFaceEvil.y, jaw);
   // slime, dripping off its bottom lip: each drip slowly stretching down, then letting go
   for (int i = 0; i < 4; i++) {
+    if (uFaceFrown > 0.5) break; // (frowning: no drips off a lip that isn't there)
     float fi = float(i);
     float at = G.corner * (mix(-0.55, 0.5, fi / 3.0) + 0.08 * (hash1(fi + 70.0) - 0.5));
     float ro = (G.k2 - G.k1) * cos(at);
@@ -641,7 +655,7 @@ vec4 evilFace(vec2 q, float aa, vec2 look, float jaw) {
   // folds round its lips
   float lipFold = smoothstep(0.11, 0.0, G.mouth) * step(0.0, G.mouth);
   float lipRing = G.mouth * 85.0 + 1.5 * sin(G.u * 9.0);
-  gFold += rot2(uFace.w) * vec2(G.sa, -G.ca) * cos(lipRing) * 0.2 * lipFold;
+  gFold += rot2(uFace.w) * vec2(G.sa, -G.ca * (uFaceFrown > 0.5 ? -1.0 : 1.0)) * cos(lipRing) * 0.2 * lipFold;
   layer(acc, vec3(0.006, 0.0, 0.002), 0.3 * lipFold * smoothstep(0.3, 0.95, sin(lipRing)));
   if (G.mouth > 0.06) return acc;
   // its lips, stretched thin: raw and dark red
@@ -649,7 +663,7 @@ vec4 evilFace(vec2 q, float aa, vec2 look, float jaw) {
   layer(acc, vec3(0.03, 0.002, 0.005), 0.7 * lipBand);
   float inside = smoothstep(aa, -aa, G.mouth);
   // the dark inside of its mouth
-  vec2 throat = q - feat * 0.6 - vec2(0.0, G.yt - 0.5 * (G.yt - G.yl));
+  vec2 throat = gm - vec2(0.0, G.yt - 0.5 * (G.yt - G.yl));
   layer(acc, vec3(0.008, 0.001, 0.0015) + vec3(0.02, 0.0, 0.002) * exp(-dot(throat, throat) / 0.02), inside);
   // gums, along both lips
   float gum = 0.1 * G.gap;

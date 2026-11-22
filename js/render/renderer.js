@@ -734,6 +734,7 @@
         gl.uniform2f(U.uFaceIck, face.ick || 0, face.tongue || 0);
         gl.uniform4f(U.uFaceEvil, face.evil || 0, face.grin || 0, face.pupil || 0, face.glare || 0);
         gl.uniform2f(U.uFaceCreep, face.creep || 0, face.dead || 0);
+        gl.uniform1f(U.uFaceFrown, face.frown || 0);
       } else {
         gl.uniform4f(U.uFace, 1e3, 1e3, 1, 0); // no face: park it far away
         gl.uniform4f(U.uFaceMood, 0, 0, 0, 0);
@@ -744,6 +745,7 @@
         gl.uniform2f(U.uFaceIck, 0, 0);
         gl.uniform4f(U.uFaceEvil, 0, 0, 0, 0);
         gl.uniform2f(U.uFaceCreep, 0, 0);
+        gl.uniform1f(U.uFaceFrown, 0);
       }
       // Zoomed in: drawn bigger around its middle.
       gl.uniform3f(U.uCloseUp, closeUp ? closeUp.x : 0, closeUp ? closeUp.y : 0, closeUp ? closeUp.scale : 1);

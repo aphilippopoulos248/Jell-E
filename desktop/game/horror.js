@@ -33,6 +33,16 @@
     [[64, 1], [69, 1], [72, 1], [71, 1], [69, 1], [68, 2], [64, 1], [65, 1], [64, 1], [63, 1], [64, 3]],
   ];
   const BEAT = 0.72; // seconds a beat of the lullaby takes
+  // You beat it (hope): the chords (MIDI, root first) and, over each, the music box's tune ([note, beats], 4 to a chord).
+  const HOPE_BAR = 1.45; // seconds a chord lasts
+  const HOPE_CHORDS = [
+    [50, 57, 62, 66], [45, 57, 61, 64], [47, 54, 59, 62], [43, 55, 59, 62],
+    [42, 57, 62, 66], [43, 55, 59, 62], [45, 57, 62, 64], [38, 57, 62, 66, 69],
+  ];
+  const HOPE_TUNE = [
+    [[66, 1], [69, 1], [74, 2]], [[73, 1], [71, 1], [69, 2]], [[71, 1], [74, 1], [78, 2]], [[76, 1], [74, 1], [71, 2]],
+    [[69, 1], [74, 1], [78, 1], [81, 1]], [[79, 2], [78, 1], [76, 1]], [[76, 2], [73, 2]], [[74, 4]],
+  ];
   const LAUGH_SKIP = 0.55; // seconds of its laugh's recording skipped (a breath before its first "ha": in your face, it laughs at once)
 
   class Horror {
@@ -729,6 +739,193 @@
       let sum = 0;
       for (let i = 0; i < this.laughSamples.length; i++) sum += this.laughSamples[i] * this.laughSamples[i];
       return Math.min(Math.sqrt(sum / this.laughSamples.length) * 4, 1);
+    }
+
+    /**
+     * You beat it, and that broke it (board.js: redeem): a hopeful tune, on
+     * its own way out (the horror dying away under it: stop() doesn't touch
+     * it). Light breaking through (a soft shimmer rising), then warm
+     * strings, a bass, and the music box's lullaby again, but in a major key
+     * and in tune, climbing: D A Bm G D/F# G A D, HOPE_BAR s a chord, the
+     * last one ringing out. About 15 s.
+     */
+    hope() {
+      const ctx = this._ensure();
+      if (ctx.state === 'suspended') ctx.resume();
+      const t0 = ctx.currentTime + 0.05;
+      const out = this._gain(0.8);
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -18;
+      comp.ratio.value = 4;
+      out.connect(comp).connect(ctx.destination);
+      const hall = ctx.createConvolver();
+      hall.buffer = this._impulse(3.4, 2.4);
+      hall.connect(this._gain(0.55)).connect(out);
+      const send = (node, amount) => node.connect(this._gain(amount)).connect(hall);
+
+      // the light breaking through: a soft shimmer of noise, rising and opening up
+      const shimmer = this._noise();
+      const hp = this._filter('bandpass', 900, 0.8);
+      hp.frequency.setValueAtTime(900, t0);
+      hp.frequency.exponentialRampToValueAtTime(7000, t0 + 2.6);
+      const sg = this._gain(0);
+      sg.gain.setValueAtTime(0, t0);
+      sg.gain.linearRampToValueAtTime(0.09, t0 + 2.2);
+      sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 4.2);
+      shimmer.connect(hp).connect(sg);
+      sg.connect(out);
+      send(sg, 0.8);
+      shimmer.start(t0);
+      shimmer.stop(t0 + 4.3);
+
+      const B = HOPE_BAR;
+      const start = t0 + 1.2; // (the tune comes in as the light does)
+      // the strings: each chord swelling in, overlapping the next
+      HOPE_CHORDS.forEach((notes, i) => {
+        const at = start + i * B;
+        const last = i === HOPE_CHORDS.length - 1;
+        const len = last ? 4.5 : B * 1.35;
+        const g = this._gain(0);
+        g.gain.setValueAtTime(0, at);
+        g.gain.linearRampToValueAtTime(i === 0 ? 0.05 : 0.06, at + (i === 0 ? 1.2 : 0.35));
+        g.gain.setValueAtTime(i === 0 ? 0.05 : 0.06, at + len - (last ? 3.5 : 0.5));
+        g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+        const lp = this._filter('lowpass', last ? 2600 : 1700, 0.5);
+        g.connect(lp).connect(out);
+        send(lp, 0.7);
+        for (const n of notes) {
+          for (const detune of [-6, 6]) {
+            const o = this._osc('sawtooth', midi(n));
+            o.detune.value = detune + rand(-2, 2);
+            o.connect(g);
+            o.start(at);
+            o.stop(at + len + 0.05);
+          }
+        }
+        // the bass: the chord's root, an octave down, soft
+        const bass = this._osc('sine', midi(notes[0] - 12));
+        const bg = this._gain(0);
+        bg.gain.setValueAtTime(0, at);
+        bg.gain.linearRampToValueAtTime(0.16, at + 0.25);
+        bg.gain.exponentialRampToValueAtTime(0.0001, at + len);
+        bass.connect(bg).connect(out);
+        bass.start(at);
+        bass.stop(at + len + 0.05);
+      });
+      // the music box: its lullaby, in a major key now, and in tune
+      let at = start + 0.15;
+      HOPE_TUNE.forEach((bar, i) => {
+        let k = start + i * B;
+        for (const [n, beats] of bar) {
+          this._chime(n, k, out, hall, 0.2);
+          k += (beats * B) / 4;
+        }
+        at = k;
+      });
+      // ...and a high chime to finish
+      this._chime(86, at + 0.2, out, hall, 0.12);
+      this._chime(90, at + 0.5, out, hall, 0.08);
+    }
+
+    /**
+     * You've beaten it, and its hell is coming apart (board.js: the climax):
+     * the ground rumbling, louder with `level` (0..4), and from level 1 a
+     * roar that climbs and climbs for `rise` seconds (till the light takes
+     * it all: whiteout).
+     */
+    rumble(level, rise = 10) {
+      const ctx = this._ensure();
+      if (ctx.state === 'suspended') ctx.resume();
+      const t = ctx.currentTime;
+      if (!this.quakeOut) {
+        const out = (this.quakeOut = this._gain(0));
+        out.connect(this.master);
+        const noise = this._noise();
+        noise.connect(this._filter('lowpass', 170, 0.9)).connect(this._gain(1.6)).connect(out);
+        noise.start(t);
+        const sub = this._osc('sine', 34);
+        const wob = this._osc('sine', 5.5);
+        const wobD = this._gain(5);
+        wob.connect(wobD).connect(sub.frequency);
+        sub.connect(this._gain(0.7)).connect(out);
+        sub.start(t);
+        wob.start(t);
+        this.quakeNodes = [noise, sub, wob];
+      }
+      this.quakeOut.gain.cancelScheduledValues(t);
+      this.quakeOut.gain.setValueAtTime(this.quakeOut.gain.value, t);
+      this.quakeOut.gain.linearRampToValueAtTime(0.14 * Math.min(level, 4), t + 0.8);
+      if (level >= 1 && !this.riser) {
+        // the roar: detuned voices and air, climbing, a filter opening on them
+        const g = (this.riser = this._gain(0));
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(0.12, t + rise);
+        const bp = this._filter('bandpass', 300, 1.2);
+        bp.frequency.setValueAtTime(300, t);
+        bp.frequency.exponentialRampToValueAtTime(3200, t + rise);
+        bp.connect(g).connect(this.master);
+        g.connect(this._gain(0.4)).connect(this.reverb);
+        const nodes = [];
+        for (let i = 0; i < 5; i++) {
+          const o = this._osc('sawtooth', 55 * (1 + (i - 2) * 0.012));
+          o.frequency.setValueAtTime(55 * (1 + (i - 2) * 0.012), t);
+          o.frequency.exponentialRampToValueAtTime(330 * (1 + (i - 2) * 0.012), t + rise);
+          o.connect(bp);
+          o.start(t);
+          nodes.push(o);
+        }
+        const air = this._noise();
+        air.connect(this._filter('highpass', 1200, 0.7)).connect(this._gain(0.35)).connect(bp);
+        air.start(t);
+        nodes.push(air);
+        this.riserNodes = nodes;
+      }
+    }
+
+    /** ...and the light takes it all: the roar and the rumble cut, a huge hit, and a rush of air (then hope()). */
+    whiteout() {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.01;
+      for (const n of [...(this.quakeNodes || []), ...(this.riserNodes || [])]) {
+        try {
+          n.stop(t + 0.05);
+        } catch (err) {
+          // (not started: never mind)
+        }
+      }
+      this.quakeNodes = this.riserNodes = null;
+      // the hit: a deep boom and a crack, ringing out (straight out, not through the dying horror)
+      const out = this._gain(0.9);
+      out.connect(ctx.destination);
+      const ring = ctx.createConvolver();
+      ring.buffer = this._impulse(4, 2.2);
+      out.connect(ring).connect(this._gain(0.5)).connect(ctx.destination);
+      const sub = this._osc('sine', 70);
+      sub.frequency.setValueAtTime(70, t);
+      sub.frequency.exponentialRampToValueAtTime(22, t + 1.6);
+      this._burst(sub, [], out, t, 0.9, 0.004, 1.8);
+      this._burst(this._noise(), [this._filter('lowpass', 900, 0.7)], out, t, 0.6, 0.003, 0.7);
+      // a rush of bright air, dying away
+      this._burst(this._noise(), [this._filter('highpass', 2500, 0.5)], out, t + 0.02, 0.16, 0.05, 2.6);
+      this.stop(250);
+    }
+
+    /** A music box note (MIDI `n`), clear and bell-like, at `t`. */
+    _chime(n, t, out, hall, level) {
+      const f = midi(n);
+      const g = this._gain(0);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(level, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+      g.connect(out);
+      g.connect(this._gain(0.9)).connect(hall);
+      for (const [mult, amp] of [[1, 1], [2, 0.32], [3.01, 0.12], [4.2, 0.05]]) {
+        const o = this._osc('sine', f * mult);
+        const a = this._gain(amp);
+        o.connect(a).connect(g);
+        o.start(t);
+        o.stop(t + 2.3);
+      }
     }
 
     /** Stops laughing, fading out over `ms` (its echo goes on a little). */

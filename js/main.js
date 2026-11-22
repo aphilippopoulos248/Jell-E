@@ -265,7 +265,7 @@
 
   // -- games (desktop/games.js, desktop/revenge.js)
 
-  const game = { home: null, loom: null, scareTimer: 0, side: 1, hidden: false, snapping: false }; // (its spot before it sat by a board; where it looms; when a jumpscare ends; which side of the board it sits; out of sight, a jumpscare)
+  const game = { home: null, loom: null, scareTimer: 0, growTimer: 0, side: 1, hidden: false, snapping: false }; // (its spot before it sat by a board; where it looms; when a jumpscare ends; which side of the board it sits; out of sight, a jumpscare)
   const LOOM_SCALE = 2.2;  // its revenge: how big it looms beside the board...
   const LOOM_PIXELS = 600; // ...drawn this many pixels across (stretched a bit: evil and up close, its face is hard on the GPU)
   const LOOM_FPS = 32;     // ...and this many frames a second (it creeps: plenty)
@@ -641,7 +641,9 @@
         // all at once: evil. Its grin's in your face on the revenge's page,
         // laughing (desktop/game/grin.js): it turns out of sight meanwhile,
         // and as that goes, there it is, evil, where it was grinning at you,
-        // and it makes its way over to loom beside the board (growing as it goes)
+        // and it shoots over to beside the board (as it does when it's turned
+        // on: where it's headed jumps there, and its body chases it), then
+        // grows, looming
         feel.snap();
         feel.drips = false;
         closeUp.set(false);
@@ -652,8 +654,61 @@
         game.scareTimer = setTimeout(() => {
           game.snapping = false;
           hideForScare(false);
-          if (game.loom) closeUp.pose(game.loom);
+          if (!game.loom) return;
+          travel.home = { x: game.loom.x, y: game.loom.y };
+          Object.assign(travel.lead, { x: game.loom.x, y: game.loom.y, vx: 0, vy: 0 });
+          clearTimeout(game.growTimer);
+          game.growTimer = setTimeout(() => game.loom && closeUp.pose(game.loom), 420);
         }, event.ms);
+      } else if (event.type === 'defeated') {
+        // you beat it at its revenge: it can't believe it (js/sim/feel.js: defeated)
+        feel.defeated();
+        creature.poke(0.5);
+      } else if (event.type === 'rage') {
+        // beaten, it won't let you go ("No one leaves my game"): its grin's back, and it looms bigger, closer in, lunging
+        feel.rage();
+        creature.poke(0.6);
+        if (game.loom) closeUp.pose({ ...game.loom, scale: LOOM_SCALE * 1.4, x: game.loom.x * 0.7 });
+      } else if (event.type === 'agony') {
+        // ...and it can't hold on: "Noooo!"
+        feel.agony(event.ms / 1000);
+        creature.poke(0.9);
+      } else if (event.type === 'whiteout') {
+        // ...and the light takes it all (the board's page goes white): out of
+        // sight, the evil goes out of it, and it's back at its spot, its usual
+        // size, as the white fades: itself again, glitching back, coming to
+        hideForScare(true);
+        speech.hush(); // (its last "Noooo!" goes with it)
+        clearTimeout(game.scareTimer);
+        clearTimeout(game.growTimer);
+        feel.redeemed();
+        feel.lookBack(false);
+        game.loom = null;
+        game.snapping = false;
+        feel.drips = true;
+        closeUp.pose(null, true);
+        if (game.home) travel.home = game.home;
+        game.home = null;
+        const home = travel._homePoint();
+        Object.assign(travel.lead, { x: home.x, y: home.y, vx: 0, vy: 0 });
+        creature.shift(home.x - creature.cx, home.y - creature.cy);
+        game.scareTimer = setTimeout(() => {
+          hideForScare(false);
+          creature.poke(0.7);
+        }, event.ms);
+      } else if (event.type === 'redeemed') {
+        // ...and the evil goes out of it: itself again, its usual size, heading home, dazed
+        feel.redeemed();
+        clearTimeout(game.scareTimer);
+        clearTimeout(game.growTimer);
+        game.snapping = false;
+        hideForScare(false);
+        game.loom = null;
+        feel.drips = true;
+        closeUp.pose(null);
+        if (game.home) travel.home = game.home;
+        game.home = null;
+        creature.poke(0.6);
       } else if (event.type === 'snap') {
         // all at once: evil, huge, in your face, screaming; and then it laughs
         hideForScare(false);
@@ -687,6 +742,7 @@
         }, event.ms);
       } else if (event.type === 'end') {
         clearTimeout(game.scareTimer);
+        clearTimeout(game.growTimer);
         game.snapping = false;
         hideForScare(false);
         feel.lookBack(false);

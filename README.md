@@ -527,9 +527,19 @@ detuned music box far away), and you're trapped until you beat it again.
 - Every so often, rarely, it jumpscares you: the music cuts out, nothing
   happens for a moment... and then its grin is in your face, filling the
   screen, laughing at you.
-- Beat it (fair and square, this time) and its grin's in your face one last
-  time, laughing longer, the screen shatters, and it snaps out of it: "just
-  kidding!"
+- Beat it (fair and square, this time) and that breaks it: the villain's
+  beaten, and you get out of its hell. A crack of white light through its
+  eyes, the music dies, the ground starts to rumble, and it can't believe
+  it, shocked and scared, its grin turned into a gaping frown: "What? How
+  did you beat me?!" Cracks of light split the dark, a roar climbing:
+  "What's happening?!" Its hell fights back, the red surging, the sigil
+  blazing, its grin back as it looms bigger and lunges at you: "No, no! You
+  can't leave. No one leaves my game. No one." The light tears through
+  everything and it screams, "Noooo!!!!"; white-out, a huge hit, and out of
+  the white it's your own screen in a warm light, motes drifting up, a
+  hopeful tune (its music box's lullaby again, in a major key and in tune),
+  and Jell-E's itself again at its spot, coming to, dazed: "Oh man... what
+  happened?" (About 28 seconds; your screen's yours again part-way through.)
 
 **Getting out early:** it's a prank, so it never really traps you.
 

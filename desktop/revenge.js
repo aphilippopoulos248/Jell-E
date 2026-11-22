@@ -22,8 +22,12 @@
  * jumpscares you: the music stops, nothing happens for a moment, and then
  * its grin is in your face, filling the screen, laughing at you (the board's
  * page draws it: desktop/game/grin.js; Jell-E itself keeps out of sight
- * meanwhile: 'jelle:game' scare; _scare). Beat it and it laughs at you one
- * last time, longer, the screen shatters and it snaps out of it: just kidding.
+ * meanwhile: 'jelle:game' scare; _scare). Beat it and that breaks it: evil
+ * is beaten (_finale). It can't believe it, shocked and scared, its grin
+ * turned into a gaping frown ("What's happening?!"); light breaks through
+ * the crack in its eyes and floods the screen, the dark lifts, a hopeful
+ * tune plays, and it's itself again, dazed, with no idea what came over it
+ * ("Oh man... what happened?").
  *
  * Ways out besides winning (so a prank never really traps anyone):
  * Ctrl+Alt+Shift+J (PANIC_KEY) ends it at once; Claude can end it by
@@ -55,7 +59,14 @@ const SCARE_FIRST = [30000, 50000]; // ms into the game for the first jumpscare.
 const SCARE_EVERY = [70000, 120000]; // ...and between the next ones
 const MAX_SCARES = 3;              // (and one more as you win)
 const SCARE_MS = 1700;             // how long its grin's in your face (its laugh's first few "ha"s: horror.js laugh)
-const SCARE_FINAL_MS = 4200;       // ...and the last time, as you win (all of its laugh)
+// You beat it (_finale): ms from your winning move to each beat of the climax (its
+// lines, the cracks of light, its hell fighting back, its lunges, its "Noooo!",
+// the white-out and how long it's out of sight in it), the screen being yours
+// again (click-through), its "what happened?", and the end (its tune over).
+const FINALE = {
+  cry1: 700, rift1: 2300, cry2: 3500, rift2: 4500, rage: 5600, lunge1: 7400, rift3: 8900, lunge2: 9700,
+  agony: 11400, whiteout: 13000, white: 1200, free: 15000, confused: 16500, end: 28500,
+};
 const SNAP_LATE = 3500;            // ms: caught you cheating, its grin's in your face by then, whether the page has said so or not (snap)
 const SNAP_AFTER = 400;            // ms from its grin going (caught you: the snap) to the intro going on, in the dark
 const HUSH = [1600, 3200];         // ms of silence before it jumps out at you
@@ -203,7 +214,7 @@ class Revenge {
    * `onEnd(why, { round, score, game })` is called once it's over ('won',
    * 'bored', 'time', 'panic', 'mercy', 'quit' or 'error'; `game` its name).
    */
-  constructor({ pet, prompt, display, say, feel, laugh, laughAudio = () => null, snap = null, wait = 0, game = 'tictactoe', onEnd }) {
+  constructor({ pet, prompt, display, say, feel, laugh, laughAudio = () => null, hush = () => {}, snap = null, wait = 0, game = 'tictactoe', onEnd }) {
     this.rules = RULES[game] || RULES.tictactoe;
     this.pet = pet;
     this.prompt = prompt;
@@ -212,6 +223,7 @@ class Revenge {
     this.feel = feel;
     this.laugh = laugh;
     this.laughAudio = laughAudio;
+    this.hush = hush; // (stops it talking, now: as the light takes it, whatever it was still saying)
     this.snap = snap ? { lead: 0, ...snap, at: Date.now() + (snap.lead || 0), done: false } : null;
     this.held = [];       // (pages waiting for it to snap before their screens go dark)
     this.wait = wait;
@@ -362,7 +374,7 @@ class Revenge {
 
   /** Keeps its windows on top of everything (Jell-E itself above the board, the chat box above that), and the keyboard. */
   _guard() {
-    if (this.over) return;
+    if (this.over || this.freed) return;
     for (const { win, display } of this.windows) {
       if (win.isDestroyed()) continue;
       if (win.isMinimized()) win.restore();
@@ -607,20 +619,76 @@ class Revenge {
     return true;
   }
 
-  /** You beat it: its grin in your face one last time, laughing, the screen shatters, and it's over. */
+  /**
+   * You beat it, and that breaks it: the climax, the villain beaten, and
+   * you getting out of its hell. A crack of white light through its eyes,
+   * the music cut, the ground starting to rumble; it can't believe it,
+   * shocked, scared, its grin turned into a gaping frown ("What? How did you
+   * beat me?!"). Cracks of light split the dark, a roar climbing ("What's
+   * happening?!"); its hell fights back, the red surging, the sigil
+   * flaring, its grin back, looming bigger, lunging at you ("No, no! You
+   * can't leave. No one leaves my game. No one."); the light tears through
+   * everything and it screams ("Noooo!!!!"); white-out, a huge hit, and out
+   * of the white it's your own screen, in a warm light, a hopeful tune, and
+   * Jell-E's itself again, back at its spot, coming to, dazed: "Oh man...
+   * what happened?" (desktop/game/board.js: rift, fight, slam, whiteout;
+   * FINALE: about 28 s.)
+   */
   _finale(line) {
     this.phase = 'finale';
+    clearTimeout(this.turnTimer);
+    this.deadline = 0;
     this._fx('win', { line });
-    this._later(1500, () => this._fx('hush', { ms: 900 }));
-    this._later(2900, () => {
-      this._fx('scare', { ms: SCARE_FINAL_MS, final: true });
-      sendTo(this.pet, 'jelle:game', { type: 'scare', ms: SCARE_FINAL_MS });
+    this._fx('hush', { ms: 400 });
+    const F = FINALE;
+    const pet = (type, extra = {}) => sendTo(this.pet, 'jelle:game', { type, ...extra });
+    const evil = { feeling: 'evil', level: 1 };
+    pet('defeated');
+    this._later(F.cry1, () => this.say('What? How did you beat me?!', evil));
+    this._later(F.rift1, () => this._fx('rift', { level: 1 }));
+    this._later(F.cry2, () => this.say("What's happening?!", evil));
+    this._later(F.rift2, () => this._fx('rift', { level: 2 }));
+    this._later(F.rage, () => {
+      this._fx('fight');
+      pet('rage');
+      this.say("No, no! You can't leave. No one leaves my game. No one.", evil);
     });
-    this._later(2900 + SCARE_FINAL_MS, () => {
-      this._fx('shatter');
-      sendTo(this.pet, 'jelle:game', { type: 'end' });
+    for (const at of [F.lunge1, F.lunge2]) {
+      this._later(at, () => {
+        this._fx('slam');
+        pet('lunge');
+      });
+    }
+    this._later(F.rift3, () => this._fx('rift', { level: 3 }));
+    this._later(F.agony, () => {
+      this._fx('rift', { level: 4 });
+      pet('agony', { ms: F.whiteout - F.agony });
+      this.say('Noooo!!!!', evil);
     });
-    this._later(2900 + SCARE_FINAL_MS + 1700, () => this.end('won'));
+    this._later(F.whiteout, () => {
+      this._fx('whiteout');
+      try {
+        this.hush();
+      } catch (err) {
+        console.warn('Jell-E revenge: hush:', err.message);
+      }
+      pet('whiteout', { ms: F.white });
+      this.feel('evil', 0);
+    });
+    this._later(FINALE.free, () => this._free());
+    this._later(FINALE.confused, () => this.say('Oh man... what happened?', { feeling: 'evil', level: 0 }));
+    this._later(FINALE.end, () => this.end('won'));
+  }
+
+  /** You beat it, and the dark has lifted: the screens are yours again (its windows let your clicks and keys through, till its tune's over). */
+  _free() {
+    this.freed = true;
+    for (const { win } of this.windows) {
+      if (win.isDestroyed()) continue;
+      win.setIgnoreMouseEvents(true);
+      win.setFocusable(false);
+      win.blur();
+    }
   }
 
   // ---- now and then ------------------------------------------------------------------
@@ -666,7 +734,7 @@ class Revenge {
   }
 
   _keepEvil() {
-    if (this.over) return;
+    if (this.over || this.phase === 'finale') return;
     sendTo(this.pet, 'jelle:feel', { feeling: 'evil', level: 1, voiced: false });
     this._later(KEEP_EVIL, () => this._keepEvil());
   }

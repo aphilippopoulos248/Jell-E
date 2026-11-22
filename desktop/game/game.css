@@ -635,6 +635,103 @@ button { font: inherit; }
   50% { filter: invert(1) contrast(2); }
 }
 
+/* you beat it, and that broke it (board.js: redeem): the crack glows, light floods out, the dark lifts */
+.evil.is-redeemed .evil__slash .crack {
+  stroke: #fffaf0;
+  filter: drop-shadow(0 0 6px #fff) drop-shadow(0 0 18px rgba(255, 236, 190, 0.9));
+}
+.evil.is-redeemed .sigil, .evil.is-redeemed .evil__timer, .evil.is-redeemed .evil__round, .evil.is-redeemed .evil__score,
+.evil.is-redeemed .evil__msg, .evil.is-redeemed .evil__heat, .evil.is-redeemed .evil__closing {
+  opacity: 0 !important;
+  transition: opacity 1.6s ease 0.4s;
+}
+.evil.is-lifting { opacity: 0; transition: opacity 2.6s ease-in-out; }
+.dawn {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.4s ease-out;
+}
+.dawn.is-on { opacity: 1; }
+.dawn.is-fading { opacity: 0; transition: opacity 3.6s ease-in-out; }
+.dawn__glow {
+  position: absolute;
+  left: 44%;
+  top: 52%;
+  width: 130vmax;
+  height: 130vmax;
+  margin: -65vmax 0 0 -65vmax;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 251, 238, 0.95) 0%, rgba(255, 230, 178, 0.6) 20%, rgba(255, 205, 145, 0.2) 48%, rgba(255, 195, 135, 0) 72%);
+  transform: scale(0.04);
+  will-change: transform, opacity;
+  animation: dawn-rise 3.6s cubic-bezier(0.3, 0, 0.2, 1) forwards;
+}
+@keyframes dawn-rise {
+  60% { transform: scale(0.85); opacity: 1; }
+  100% { transform: scale(1.3); opacity: 0.7; }
+}
+.dawn__mote {
+  position: absolute;
+  width: var(--s);
+  height: var(--s);
+  border-radius: 50%;
+  background: #fff6dc;
+  box-shadow: 0 0 8px 2px rgba(255, 230, 170, 0.8);
+  opacity: 0;
+  animation: mote var(--d) ease-out both;
+}
+@keyframes mote {
+  15% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate(var(--w), -55vh); }
+}
+
+/* ...the climax: cracks of light splitting the dark, the light leaking through them, then white (board.js: rift, fight, whiteout) */
+.rift {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.5s;
+  --leak: 0;
+  filter: drop-shadow(0 0 4px #fff) drop-shadow(0 0 16px rgba(255, 228, 170, 0.9));
+}
+.rift.is-on { opacity: 1; }
+.rift::before { content: ''; }
+.rift__crack {
+  fill: none;
+  stroke: #fffbf0;
+  stroke-linejoin: bevel;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 520ms cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+.rift__crack--branch { stroke-width: 1.3px; animation-duration: 260ms; }
+.evil.is-redeemed .evil__heat {
+  opacity: calc(0.7 * var(--leak, 0)) !important;
+  transition: opacity 0.8s;
+  background: radial-gradient(42% 52% at 44% 52%, rgba(255, 236, 196, 0.55), rgba(255, 200, 140, 0.18) 60%, transparent 85%);
+}
+.evil.is-raging .sigil { opacity: 0.9 !important; transition: opacity 0.3s; }
+.evil.is-raging .sigil__turn { animation-duration: 4s; }
+.evil.is-raging .sigil circle, .evil.is-raging .sigil path { stroke: #b0101a; filter: drop-shadow(0 0 4px #ff2030); }
+.evil.is-raging .sigil text { fill: #b0101a; }
+.evil.is-raging .evil__heat { opacity: 1 !important; transition: opacity 0.4s; background: radial-gradient(42% 52% at 44% 52%, rgba(120, 4, 12, 0.7), rgba(60, 1, 6, 0.3) 60%, transparent 85%); }
+.evil.is-raging .evil__closing { opacity: 0.85 !important; transition: opacity 0.4s; }
+.whiteout {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: #fffaf0;
+  opacity: 0;
+  transition: opacity 260ms ease-in;
+}
+.whiteout.is-on { opacity: 1; }
+.whiteout.is-fading { opacity: 0; transition: opacity 2.4s ease-out; }
+
 /* another screen, dark */
 .curtain__word {
   position: absolute;
