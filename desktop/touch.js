@@ -9,10 +9,12 @@
  *     Automation (desktop/desktop-helper.ps1, 'press'): it asks the app to
  *     press its button, tick its box or pick its list item, the way a screen
  *     reader does for someone who can't use a mouse. The cursor doesn't move.
- *   - Typing: the helper gives the text field the keyboard ('focus'), and
- *     then the text goes in as real key presses, by way of Windows-MCP's
- *     Shortcut tool (see keysFor). So it works in every kind of text box,
- *     as typing does.
+ *   - Typing: the helper gives the text field the keyboard ('focus'; or,
+ *     where an app won't take it that way, its finger taps into the field),
+ *     and then the text goes in as real key presses, a key at a time at a
+ *     pace you can watch (desktop/keys.js; or, if that can't start, by way
+ *     of Windows-MCP's Shortcut tool, see keysFor). So it works in every
+ *     kind of text box, as typing does.
  *   - Scrolling: the helper scrolls what's at that point ('scroll').
  *
  * What can't be done that way (a right click, a double click or a click on
@@ -35,10 +37,14 @@ const { clamp, point, sleep, toolResult: result } = require('./util');
 const MOUSE_TOOLS = new Set(['Click', 'Type', 'Scroll', 'Move', 'MultiSelect', 'MultiEdit']);
 
 // Typing goes at a pace you can watch, so you see Jell-E type rather than
-// the text appearing at once: a few keys per Shortcut call, each call
-// ending with a half-second wait of Windows-MCP's. Short text (a search)
-// goes in a few keys at a time, about 7 a second; longer text (a note, a
-// summary) in bigger bits, so it doesn't take all day.
+// the text appearing at once: short text (a search) about 10 keys a second,
+// longer text (a note, a summary) about 20. (Any faster, and Windows 11's
+// Notepad starts losing letters, more so the longer its text gets.) It
+// goes to the keyboard (desktop/keys.js) a few keys at a time, so it can be
+// stopped in between.
+const PACE = [[60, 0.1, 4], [Infinity, 0.05, 12]]; // [up to this many characters, seconds between keys, keys per bit]
+// ...and if that keyboard can't start, by way of Shortcut: a few keys per
+// call, each call ending with a half-second wait of Windows-MCP's.
 const KEYS_A_GO = [[60, 4], [400, 10], [Infinity, 16]]; // [up to this many characters, keys per call]
 const PASTE_OVER = 3000; // longer text than this is pasted in instead
 const TAP_SETTLES = 250; // ms for a tap into a text field to put the keyboard there
@@ -95,10 +101,15 @@ function keysFor(text) {
 const typable = (text) => text.length <= PASTE_OVER && ![...text].some((c) => c.codePointAt(0) > 0xffff);
 
 class Touch {
-  /** `helper` is the DesktopHelper (it presses and scrolls); `mcp` the WindowsMcp (it presses keys). */
-  constructor(helper, mcp) {
+  /**
+   * `helper` is the DesktopHelper (it presses and scrolls); `mcp` the
+   * WindowsMcp (it presses keys); `keys` the Keys (it types text at a pace
+   * apps can keep up with: desktop/keys.js).
+   */
+  constructor(helper, mcp, keys = null) {
     this.helper = helper;
     this.mcp = mcp;
+    this.keys = keys;
     this.over = null; // where its finger was last put (a Move, or a click), to drag from: [x, y]
   }
 
@@ -182,19 +193,18 @@ class Touch {
     // The text field there gets the keyboard, as a click into it would give it.
     const watching = await this._ask('watch', { x, y });
     if (!watching || !watching.caret) return cant(`there's nothing ${where} that can be typed into (a click there first may put the keyboard in it; then type with Shortcut)`);
-    const given = await this._ask('focus', {});
+    // Where what's there is a text field itself, it's asked to take the
+    // keyboard. Where it isn't (the field is inside something UI Automation
+    // only sees the whole of: a slide in PowerPoint, Spotify's window), or
+    // won't take it that way, its finger taps there instead, as a click
+    // would: that puts the text cursor right there, in the box that's there.
+    const found = await this._ask('element', { x, y });
+    const el = found && found.element;
+    const field = !!el && ['edit', 'combo', 'document'].includes(el.kind);
+    const given = field ? await this._ask('focus', {}) : null;
     if (!given || !given.field || !given.field.focused) {
-      // Some apps (Spotify, say) won't take the keyboard that way: its finger
-      // taps into the field instead, as a click there would. (Then the keys
-      // only go ahead if the field's window is the one in front.)
-      const tap = await this._ask('finger', { how: 'click', x, y, x2: 0, y2: 0 });
-      const f = tap && tap.finger;
-      await sleep(TAP_SETTLES);
-      const front = f && !f.error ? await this._ask('active', {}) : null;
-      const w = front && front.window;
-      if (!w || x < w.x || y < w.y || x >= w.x + w.w || y >= w.y + w.h) {
-        return result(false, `Not done: the text field ${where} couldn't be given the keyboard. If its window isn't in front, bring it there (App with mode "switch") and try again.`);
-      }
+      const tapped = await this._tapInto(x, y);
+      if (!tapped) return result(false, `Not done: the text field ${where} couldn't be given the keyboard. If its window isn't in front, bring it there (App with mode "switch") and try again.`);
     }
 
     // Then keys: what a click and typing there would have pressed.
@@ -202,7 +212,11 @@ class Touch {
     if (yes(input.clear)) first.push('ctrl', 'a', 'back');
     else if (input.caret_position === 'start') first.push('home');
     else if (input.caret_position === 'end') first.push('end');
-    if (typable(text)) {
+    const typed = typable(text) && this.keys ? await this._typeOut(first, text, signal) : null;
+    if (typed && !typed.ok) return typed;
+    if (typed) {
+      // (typed)
+    } else if (typable(text)) {
       const keys = [...first, ...keysFor(text)];
       const perCall = KEYS_A_GO.find(([upTo]) => text.length <= upTo)[1];
       for (let i = 0; i < keys.length || i === 0; i += perCall) {
@@ -280,6 +294,49 @@ class Touch {
       if (!outcome.ok) return result(false, said.join(' '));
     }
     return result(true, said.join(' '));
+  }
+
+  /**
+   * Types text with the keyboard (desktop/keys.js), a few keys at a time, at
+   * PACE, after pressing `first` (with Shortcut). Resolves with null if the
+   * keyboard can't be used (then it's typed by way of Shortcut instead).
+   */
+  async _typeOut(first, text, signal) {
+    const [, interval, per] = PACE.find(([upTo]) => text.length <= upTo);
+    const chars = [...text].filter((c) => c !== '\r');
+    let i = 0;
+    try {
+      await this.keys.type('', interval); // (started, before anything's pressed)
+      if (first.length) {
+        const pressed = await this._keys(first, signal);
+        if (!pressed.ok) return pressed;
+      }
+      for (; i < chars.length; i += per) {
+        if (stopped(signal)) return result(false, 'Not done: stopped.');
+        await this.keys.type(chars.slice(i, i + per).join(''), interval);
+      }
+      return result(true, 'typed');
+    } catch (err) {
+      if (i === 0) {
+        console.warn('Jell-E keyboard:', err.message);
+        return null;
+      }
+      return result(false, `Failed: the typing stopped part way (${err.message}).`);
+    }
+  }
+
+  /**
+   * Its finger taps at (x, y), to put the text cursor there. True if it
+   * did, and the window there is the one in front (where the keys will go).
+   */
+  async _tapInto(x, y) {
+    const tap = await this._ask('finger', { how: 'click', x, y, x2: 0, y2: 0 });
+    const f = tap && tap.finger;
+    if (!f || f.error) return false;
+    await sleep(TAP_SETTLES);
+    const front = await this._ask('active', {});
+    const w = front && front.window;
+    return !!w && x >= w.x && y >= w.y && x < w.x + w.w && y < w.y + w.h;
   }
 
   /** Presses keys, one after the other (Windows-MCP's Shortcut: see keysFor). */

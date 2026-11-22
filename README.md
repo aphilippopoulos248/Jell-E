@@ -479,9 +479,10 @@ for me", or "sing along" while something plays) and it lip-syncs the words too.
   dozen songs are kept in `jelle-music` in your temp folder, so an encore is
   quicker. If YouTube stops working, `winget upgrade yt-dlp.yt-dlp` usually
   fixes it.
-- **From Spotify** ("play it on Spotify"): Jell-E opens Spotify's search for
-  the song and presses play on the top result with its desktop tools (or asks
-  you to, if it can't use the computer). As soon as it plays, Jell-E dances.
+- **From Spotify** ("play it on Spotify"): Jell-E puts it on the way you
+  would, so you can watch: it opens Spotify, types the song into its search
+  box (a piece of it following each letter) and presses play on the top
+  result, with its desktop tools. As soon as it plays, Jell-E dances.
 - **Dancing to anything**: "dance to this" makes it dance to whatever the
   computer is playing: Spotify, a video, a game. It listens to what goes to
   your speakers, and it only measures it, on your computer: the sound is never
@@ -608,10 +609,20 @@ chat box).
   front of the desktop hide it.
 - When it **types**, the piece sits just after the text in the field and
   **follows each character** as it goes in, with a little hop for every key.
-  (Long text gets typed in short bits, so it goes in a key at a time rather
-  than all at once, and the piece can follow it.) Clicking into a field and
-  typing there share one piece. A piece clicking into a text field without
-  typing is clear jelly, so the text there shows through.
+  It types at a pace you can watch, a key at a time: about 10 keys a second
+  for a search, about 20 for longer text like a note or a summary. Where
+  Windows can't say where a field's text ends (Spotify, PowerPoint), the
+  piece goes by what it sees: where new letters show up on the screen.
+  Clicking into a field and typing there share one piece. A piece clicking
+  into a text field without typing is clear jelly, so the text there shows
+  through.
+- When it **reads** a web page for you, it opens the page in your browser,
+  and a piece of it goes over and turns into a **magnifying glass**: a ring
+  of jelly with a handle, the page magnified in its glass, gliding along the
+  lines as Jell-E reads them, line after line down the page. Reading takes a
+  few seconds (more for a long page), so you see it read. To write
+  something down for you (a summary, say), it types it into an app, like
+  Notepad.
 - **Several things at once**: when Claude asks for a few steps together
   (click the search box, type, press Search; or open three apps), Jell-E
   splits off a piece for each straight away, without travelling to each in
@@ -645,9 +656,12 @@ Things to know:
   not guarantees, so keep an eye on it, and stop it if it goes astray.
 - **It still uses your keyboard**: typing and shortcuts are real key
   presses, which go to whichever window is in front. Best not to type
-  yourself while it's typing. (Text over 150 characters, or with emoji in
+  yourself while it's typing. (Text over 3000 characters, or with emoji in
   it, is pasted in instead: the clipboard is used for a moment and your
-  copied text put back, but a copied picture or file would be lost.)
+  copied text put back, but a copied picture or file would be lost.) The
+  keys are sent by Windows-MCP's own key sender, in a small Python program
+  of Jell-E's (`desktop/keys.js`) that leaves time between them: some apps
+  (Windows 11's Notepad) lose letters when keys come faster.
 - **Which tools it gets**: by default it can launch apps, see the screen,
   click, type, scroll, press shortcuts, use the clipboard and read web pages.
   Windows-MCP's tools that reach past the screen are off: `PowerShell`,
@@ -746,6 +760,7 @@ Jell-E/
 │   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, buds on the buttons it presses, stopping
 │   ├── mouse.js            the Mouse tool: whether Jell-E may use your mouse (not unless you say so)
 │   ├── touch.js            clicking, typing and scrolling without the mouse
+│   ├── keys.js             typing a key at a time, at a pace apps keep up with (Windows-MCP's key sender)
 │   ├── windows-mcp.js      runs Windows-MCP (with uv) and talks to it as an MCP client
 │   ├── morph.js            the Morph tool: Claude draws a shape for Jell-E to turn into
 │   ├── zoom.js             the Zoom tool: up close in the middle of the screen, and back (`jelle zoom`)

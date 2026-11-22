@@ -244,6 +244,7 @@ function start() {
   const { Ears } = require('./ears');
   const { Go } = require('./go');
   const { Hands } = require('./hands');
+  const { Keys } = require('./keys');
   const { Morpher } = require('./morph');
   const { Mouse } = require('./mouse');
   const { Music } = require('./music');
@@ -258,9 +259,10 @@ function start() {
   // presses, types and scrolls by itself (`touch`).
   helper = new DesktopHelper();
   const mcp = new WindowsMcp();
+  const keys = new Keys(); // (typing at a pace apps keep up with: desktop/keys.js)
   const tasks = new Tasks(helper, win, { crossTo: (display, toward) => screens.crossTo(display, toward) });
   mouse = new Mouse({ always: settings.mouseAlways, changed: () => updateTrayMenu() });
-  hands = new Hands(mcp, tasks, [win, promptWin], { mouse, touch: new Touch(helper, mcp) });
+  hands = new Hands(mcp, tasks, [win, promptWin], { mouse, touch: new Touch(helper, mcp, keys) });
 
   // Jell-E's own tools: moving around, changing shape, zooming in, and being
   // told it may (or may not) use the mouse. Each is an object
@@ -355,7 +357,7 @@ function start() {
     // Each on its own: something going wrong in one mustn't stop the rest, or
     // leave a half-quit Jell-E holding the single-instance lock (then `jelle`
     // can't start a new one).
-    const stops = [() => globalShortcut.unregisterAll(), () => ears.stop(), () => music.stop(), () => helper.stop(), () => mcp.stop()];
+    const stops = [() => globalShortcut.unregisterAll(), () => ears.stop(), () => music.stop(), () => helper.stop(), () => mcp.stop(), () => keys.stop()];
     for (const stop of stops) {
       try {
         stop();

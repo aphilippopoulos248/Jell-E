@@ -200,4 +200,4 @@ function explain(err) {
   return `Windows-MCP didn't start: ${err.message}`;
 }
 
-module.exports = { WindowsMcp, SAFE_TOOLS };
+module.exports = { WindowsMcp, SAFE_TOOLS, VERSION, serverEnv };

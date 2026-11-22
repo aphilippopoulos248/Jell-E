@@ -39,7 +39,7 @@ const COVERS_POLL = 200;     // ms between looks at where the windows are, while
 const COVERS_LINGER = 4000;  // ...and for this long after the last one is done (it's on its way home)
 const MAX_COVERS = 16;       // (see MAX_HIDE in js/shaders/fullscreen.js)
 
-const FOLLOW_POLL = 15;       // ms between looks at what's been typed so far, while it types (a key goes in every 40 ms)
+const FOLLOW_POLL = 40;       // ms between looks at what's been typed so far, while it types (a key goes in every 50 to 100 ms; looking much more often slows some apps down: Notepad then loses keys)
 const SINGLE_LINE = 72;       // a text field this tall or less (CSS px) holds one line
 // Where UI Automation can't say where the text ends (Spotify, say), the bud
 // goes by what it sees instead: a strip of the screen along the field, where
