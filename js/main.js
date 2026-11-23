@@ -675,8 +675,8 @@
         creature.poke(0.9);
       } else if (event.type === 'whiteout') {
         // ...and the light takes it all (the board's page goes white): out of
-        // sight, the evil goes out of it, and it's back at its spot, its usual
-        // size, as the white fades: itself again, glitching back, coming to
+        // sight, it's back at its spot, its usual size, as the white fades,
+        // still evil, stunned; and then it turns back, slowly (redeemed)
         hideForScare(true);
         speech.hush(); // (its last "Noooo!" goes with it)
         clearTimeout(game.scareTimer);
@@ -694,7 +694,7 @@
         creature.shift(home.x - creature.cx, home.y - creature.cy);
         game.scareTimer = setTimeout(() => {
           hideForScare(false);
-          creature.poke(0.7);
+          creature.poke(0.25); // (back, still evil, stunned: then it turns back, slowly: js/sim/feel.js redeemed)
         }, event.ms);
       } else if (event.type === 'redeemed') {
         // ...and the evil goes out of it: itself again, its usual size, heading home, dazed

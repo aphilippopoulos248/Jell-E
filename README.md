@@ -537,9 +537,12 @@ detuned music box far away), and you're trapped until you beat it again.
   can't leave. No one leaves my game. No one." The light tears through
   everything and it screams, "Noooo!!!!"; white-out, a huge hit, and out of
   the white it's your own screen in a warm light, motes drifting up, a
-  hopeful tune (its music box's lullaby again, in a major key and in tune),
-  and Jell-E's itself again at its spot, coming to, dazed: "Oh man... what
-  happened?" (About 28 seconds; your screen's yours again part-way through.)
+  hopeful tune (its music box's lullaby again, in a major key and in tune).
+  Jell-E's back at its spot, still evil, stunned, and turns back slowly: its
+  evil face melts away into the flesh, its hellish red flows back to blue,
+  and its cute face fades in, eyes shut; they open, and it comes to, dazed:
+  "Oh man... what happened?" (About 29 seconds; your screen's yours again
+  part-way through.)
 
 **Getting out early:** it's a prank, so it never really traps you.
 

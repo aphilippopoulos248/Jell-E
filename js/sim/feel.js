@@ -222,6 +222,10 @@
   const UNTURN = 1.5;                  // seconds snapping out of it: a glitch, it shakes it off, a giggle
   const DEFEAT_FLIP = 0.12;            // beaten at its revenge: seconds till its grin's turned over into a frown...
   const DAZE = 9;                      // ...and, the evil gone out of it, seconds it's dazed, coming to (redeemed)
+  // Turning back from evil after you've beaten it (redeemed: cleanse), seconds in: it holds, stunned;
+  // its evil face melts away (faceOff); its colour comes back (colour); its cute face fades in, eyes
+  // shut (faceOn); and it's done, coming to (end: then dazed).
+  const CLEANSE = { faceOff: [0.7, 1.9], colour: [2.0, 3.9], faceOn: [4.0, 4.9], end: 5.1 };
   const GLITCH_EVERY = [1.6, 5];       // seconds between glitches...
   const GLITCH = [0.08, 0.24];         // ...and how long one lasts
   const TILT_EVERY = [2, 4.5];         // seconds between its head tilting over (or snapping back)
@@ -350,6 +354,7 @@
       this.beaten = 'shock'; // ...and how it's taking it: 'shock' (scared, a frown), 'rage' (it won't let you go) or 'agony' ("Noooo!")
       this.dazeT = -1;       // seconds since it came to, the evil gone out of it (-1: it isn't dazed)
       this.dazeAfter = false; // (snapping out of it, it'll be dazed after: redeemed)
+      this.cleanseT = -1;    // seconds into turning back from evil, slowly, having been beaten (-1: it isn't: redeemed)
       this.talking = false;  // is it talking (its voice, or its blips)? It doesn't laugh over itself
       this.ha = 0;           // 0..1: a "ha", right now (its jaw drops, it bobs)
       this.laughBack = 0;    // 0..1: its head back, laughing
@@ -403,7 +408,7 @@
       this.face = {
         act: 0, eyes: 1, calm: 0, joy: 0, squint: 0, blush: 0, lookX: 0, lookY: 0, look: 0, tilt: 0, roll: 0, mouth: 0, wide: 0, round: 0,
         sad: 0, shine: 0, tremble: 0, tears: [0, 0, 0, 0], cross: 0, mark: 0, glee: 0,
-        fear: 0, sweat: 0, gloom: 0, ick: 0, tongue: 0, star: 0, evil: 0, grin: 0, pupil: 0, glare: 0, tiltRate: 0, creep: 0, dead: 0, hold: 0, frown: 0,
+        fear: 0, sweat: 0, gloom: 0, ick: 0, tongue: 0, star: 0, evil: 0, grin: 0, pupil: 0, glare: 0, tiltRate: 0, creep: 0, dead: 0, hold: 0, frown: 0, show: 1,
       };
       // evil, its body: [how dark, glitching, which way, its heartbeat] (for the renderer)
       this.dark = [0, 0, 0, 0];
@@ -758,11 +763,30 @@
       this.poke = Math.max(this.poke, 0.8);
     }
 
-    /** ...and the evil's gone out of it: it glitches back to itself, and comes to, dazed, looking about: what happened? (DAZE) */
+    /**
+     * ...and the evil's gone out of it. Not glitching back: it turns back,
+     * slowly, fluidly (CLEANSE): stunned a moment, its evil face melts away
+     * (eyes and teeth sinking back into the flesh), its hellish red flows
+     * back to its own blue, and its cute face fades in, eyes shut; then it
+     * comes to, dazed, looking about: what happened? (DAZE)
+     */
     redeemed() {
       if (this.evilT < 0) return;
-      this._unevil();
-      this.dazeAfter = true;
+      this.evilT = -1;
+      this.mockT = -1;
+      this.peekLeft = 0;
+      this.unevil = -1;
+      this.glitchLeft = 0;
+      this.screamLeft = 0;
+      this.defeatT = -1;
+      this.beaten = 'shock';
+      this.lunge = 0;
+      this.dazeAfter = false;
+      for (let i = 0; i < this.max; i++) if (this.scolor[i] === OOZE) this.slife[i] = 0; // (its drips are gone with it)
+      this.tiltTo = 0;
+      this.tiltRate = 3;
+      this.evil = 1; // (it comes back evil, stunned: then it turns, slowly)
+      this.cleanseT = 0;
     }
 
     /** Evil: it laughs, now (its laugh's sound too: laughNow). */
@@ -905,6 +929,7 @@
       f.calm = f.joy = f.squint = f.blush = f.lookX = f.lookY = f.look = f.tilt = f.roll = f.mouth = f.wide = f.round = 0;
       f.shine = f.tremble = f.mark = 0;
       f.sweat = f.gloom = f.tongue = f.evil = f.grin = f.pupil = f.glare = f.tiltRate = f.hold = f.frown = 0;
+      f.show = 1;
       this.jolt.x = this.jolt.y = 0;
       this._squash = this._lean = 0;
 
@@ -968,6 +993,8 @@
           f.tilt = pose.tilt * on;
           f.roll = pose.roll * on;
         }
+      } else if (this.cleanseT >= 0) {
+        this._cleanseFace(f);
       } else if (this.dazeT >= 0 && this.evilT < 0 && this.unevil < 0) {
         this._dazeFace(f);
       } else if (this.mask > 0.5 && !this._peek) {
@@ -1665,6 +1692,25 @@
         this.evilLeft -= dt;
         if (this.evilLeft <= 0) this._unevil(); // (it's had enough)
       }
+      // turning back from evil, slowly (redeemed): stunned, still; its colour flowing back (_cleanseFace: its faces)
+      if (this.cleanseT >= 0) {
+        this.cleanseT += dt;
+        const c = this.cleanseT;
+        this.evil = 1 - smoothstep(CLEANSE.colour[0], CLEANSE.colour[1], c);
+        this.shown = this.evil;
+        this.jaw = approach(this.jaw, 0.1, 2.5, dt);
+        this.pupil = approach(this.pupil || 0.5, 0.65, 2, dt);
+        this.headTilt = approach(this.headTilt, 0, 3, dt);
+        this.glare = approach(this.glare, 0, 2, dt);
+        this.jolt.y += 0.002 * Math.sin(this.time * 2.2) * (1 - smoothstep(0, CLEANSE.end, c)); // (a slow breath, settling)
+        if (c >= CLEANSE.end) {
+          this.cleanseT = -1;
+          this.evil = this.shown = 0;
+          this.frown = this.grin = this.jaw = 0;
+          this.dazeT = 0; // (and it comes to: _dazeFace)
+        }
+        return;
+      }
       // come to, the evil gone out of it (redeemed): woozy at first
       if (this.dazeT >= 0) {
         this.dazeT += dt;
@@ -2267,6 +2313,42 @@
       f.tiltRate = 1.3;
     }
 
+    /**
+     * Turning back from evil (redeemed, CLEANSE): its evil face, stunned, its
+     * frown slack, melting away; then, its colour back, its cute face fading
+     * in, eyes shut (they open as it comes to: _dazeFace).
+     */
+    _cleanseFace(f) {
+      const c = this.cleanseT;
+      const C = CLEANSE;
+      f.act = 1;
+      f.hold = 1;
+      f.eyes = 1;
+      f.tiltRate = 3;
+      if (c < C.faceOff[1]) {
+        f.evil = 1;
+        f.show = 1 - smoothstep(C.faceOff[0], C.faceOff[1], c);
+        f.grin = this.grin;
+        f.frown = this.frown;
+        f.pupil = this.pupil;
+        f.glare = this.glare;
+        f.look = 1;
+        f.lookX = 0;
+        f.lookY = -0.1;
+        f.tilt = this.headTilt;
+        f.mouth = this.jaw;
+      } else {
+        f.evil = 0;
+        f.show = smoothstep(C.faceOn[0], C.faceOn[1], c);
+        f.squint = 1; // (eyes shut)
+        f.look = 1;
+        f.lookX = 0;
+        f.lookY = 0;
+        f.tilt = 0;
+        f.mouth = 0;
+      }
+    }
+
     /** Come to after its evil side had taken over (redeemed): bleary, blinking, looking about, head on one side, a little "o": what happened? */
     _dazeFace(f) {
       const t = this.dazeT;
@@ -2274,7 +2356,7 @@
       f.hold = 1;
       f.eyes = 1;
       f.look = 1;
-      f.squint = 0.7 * (1 - smoothstep(0.2, 1.4, t)) + 0.6 * Math.pow(Math.max(0, Math.sin(t * 0.9 - 2)), 12); // (bleary, then a slow blink now and then)
+      f.squint = (1 - smoothstep(0.3, 1.6, t)) + 0.6 * Math.pow(Math.max(0, Math.sin(t * 0.9 - 2)), 12); // (its eyes opening, bleary, then a slow blink now and then)
       f.lookX = 0.7 * Math.sin(t * 1.2 + 0.6);
       f.lookY = 0.15 + 0.12 * Math.sin(t * 0.7);
       f.tilt = 0.22 * Math.sin(t * 0.75 + 1);

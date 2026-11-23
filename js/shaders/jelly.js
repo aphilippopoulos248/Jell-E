@@ -98,6 +98,7 @@ uniform vec4      uFaceTears;          // a tear under each eye: xy = the left o
 uniform vec4      uFaceAlarm;          // x = scared (eyes wide and white, tiny pupils, a wobbly mouth), y = a sweat drop by its head, z = excited, starry eyes, w = dark lines down over its forehead (terrified, or utterly grossed out)
 uniform vec2      uFaceIck;            // disgusted: x = how much (one eye screwed up, a crooked grimace), y = its tongue out ("bleh!")
 uniform vec4      uFaceEvil;           // evil: x = how much (its other face: black sunken eyes, a grin far too wide, full of teeth), y = how far its grin has spread, z = how big its white pupils are (1: as usual), w = its eyes coming to life
+uniform float     uFaceShow;           // how much of its face shows (1: all; turning back from evil, its evil face melts away and its cute one fades in: js/sim/feel.js cleanse)
 uniform float     uFaceFrown;          // beaten at its revenge (js/sim/feel.js: defeated): its evil grin turned over, a gaping frown (0 or 1)
 uniform vec2      uFaceCreep;          // caught you cheating (js/sim/feel.js): x = its sweet smile spreading far too wide, parting on little teeth (0..1), y = the light gone out of its eyes (0..1)
 
@@ -307,7 +308,7 @@ float evilShape(vec3 b, float d) {
   vec2 q = toFace(b.xy);
   if (abs(q.x) > 0.85 || q.y > 0.45 || q.y < -0.75) return d;
   float s = uFace.z;                   // (a face unit, in world units)
-  float e = uFaceEvil.x;               // (how much: as it comes, and as its old face flickers through)
+  float e = uFaceEvil.x * uFaceShow;   // (how much: as it comes, and as its old face flickers through; melting away, turning back)
   float d0 = d;                        // (where its surface was)
   vec2 feat = uFaceLook.xy * vec2(0.06, 0.04);
   // its eyes: sunk in hollows, the eyeballs bulging in them
@@ -1262,7 +1263,10 @@ void shade() {
   gSolid = 0.0;
   gShine = 0.0;
   gFold = vec2(0.0);
-  vec4 ink = faceInk(p - n.xy * h * 0.3 * (1.0 - uEvil.x), px); // (evil: its face is carved where it is)
+  vec4 ink = faceInk(p - n.xy * h * 0.3 * (1.0 - uEvil.x), px) * uFaceShow; // (evil: its face is carved where it is)
+  gSolid *= uFaceShow;
+  gShine *= uFaceShow;
+  gFold *= uFaceShow;
   vec3 col = shadeJelly(p, n, h, d0, ink);
   float opacity = pet ? uPet.y : 1.0;
   vec4 inside = vec4(col, 1.0) * opacity;

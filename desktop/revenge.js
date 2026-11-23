@@ -65,7 +65,7 @@ const SCARE_MS = 1700;             // how long its grin's in your face (its laug
 // again (click-through), its "what happened?", and the end (its tune over).
 const FINALE = {
   cry1: 700, rift1: 2300, cry2: 3500, rift2: 4500, rage: 5600, lunge1: 7400, rift3: 8900, lunge2: 9700,
-  agony: 11400, whiteout: 13000, white: 1200, free: 15000, confused: 16500, end: 28500,
+  agony: 11400, whiteout: 13000, white: 1200, free: 15000, confused: 20600, end: 29000,
 };
 const SNAP_LATE = 3500;            // ms: caught you cheating, its grin's in your face by then, whether the page has said so or not (snap)
 const SNAP_AFTER = 400;            // ms from its grin going (caught you: the snap) to the intro going on, in the dark

@@ -229,6 +229,7 @@
       this.creep = feel ? feel.creep || 0 : 0;
       this.dead = feel ? feel.dead || 0 : 0;
       this.frown = feel ? feel.frown || 0 : 0; // (beaten at its revenge: its evil grin turned over)
+      this.show = feel && feel.show !== undefined ? feel.show : 1; // (turning back from evil: how much of its face shows)
       const sad = this.sad;
       const cross = this.cross;
       const upset = Math.max(sad, cross, this.fear, this.ick, this.evil); // (any of them: no giggling or peeking around)
