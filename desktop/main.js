@@ -63,40 +63,35 @@
  * black, and you're stuck in front of a demonic board until you beat it
  * (desktop/games.js, desktop/revenge.js; desktop/game/ is the board's page).
  *
+ * The evil desktop (a secret): told to, Jell-E turns evil and takes the
+ * whole computer, in the look of its revenge: the desktop goes dark, a sigil
+ * turning in it, its sludge on the icons, round the screen's edges, on the
+ * taskbar and on every app's window, eyes in the sludge that watch the
+ * cursor, and its music; until it's told to clean it up (desktop/infect.js).
+ * And its game there, Blind Spot: it hunts your cursor, your apps' windows
+ * are where you hide, and breaking its five seals banishes it (desktop/blindspot.js).
+ *
  * This file is where the parts are put together (start()). Each part talks
  * to the page over channels of its own ('jelle:...'); desktop/preload.js
- * lists them all, as the page sees them.
+ * lists them all, as the page sees them. How it all fits together:
+ * ARCHITECTURE.md.
  *
- * Turning it on and off: `--jelle=on` (the default), `--jelle=off` or
- * `--jelle=toggle` (what the `jelle` command, desktop/cli.js, passes). Only one
- * Jell-E runs at a time: launching another hands the command to the running
- * one and exits. The outcome is printed as one line, which the command shows.
- * `--jelle=sub` and `--jelle=api` switch what it thinks with (your Claude
- * subscription or the API key: desktop/settings.js), `--jelle=voice-on`
- * and `--jelle=voice-off` whether it speaks (ElevenLabs), and
- * `--jelle=listen-on` and `--jelle=listen-off` whether it listens for "Hey
- * Jell-E": saved for next time, and the running Jell-E switches too (they
- * don't start one).
- * `--jelle=play`, `--jelle=sing` and `--jelle=dj` (with `--jelle-song=...`;
- * `dj` without one DJs what's on), `--jelle=dj-off`, `--jelle=jam`
- * and `--jelle=stop` are music (MUSIC below): the running Jell-E does them,
- * starting first if it's off (apart from stop). So are `--jelle=zoom-in` and
- * `--jelle=zoom-out` (ZOOM below; zooming out doesn't start it), and
- * `--jelle=feel` with `--jelle-song=celebrate 3` and the like (FEEL below:
- * how it reacts to your news, shown without Claude). `--jelle=game` sets up a
- * game of tic-tac-toe, `--jelle=four` one of four in a row and
- * `--jelle=cards` one of crazy eights (GAMES below), and `--jelle=revenge`
- * (a secret) goes straight to its revenge.
+ * Being told what to do: the `jelle` command (desktop/cli.js) launches the app
+ * with `--jelle=<command>`; desktop/commands.js lists them, and DO below does
+ * them. Only one Jell-E runs at a time: launching another hands the command
+ * to the running one and exits. The outcome is printed as one line, which the
+ * `jelle` command shows.
  */
 'use strict';
 
 const { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, screen } = require('electron');
 const path = require('path');
+const commands = require('./commands');
 const { parseFeeling } = require('./feel');
 const { trayIcon } = require('./icon');
 const { Screens } = require('./screens');
 const settings = require('./settings');
-const { clamp, sendTo } = require('./util');
+const { SEE_THROUGH, clamp, sendTo } = require('./util');
 
 const CHAT_HOTKEY = 'Alt+J';                 // opens the chat box from anywhere
 const STOP_HOTKEY = 'Alt+Shift+J';           // stops whatever Jell-E is doing
@@ -119,153 +114,80 @@ let music = null;  // playing music and dancing to it (desktop/music.js)
 let ears = null;   // hearing you: "Hey Jell-E" (desktop/ears.js)
 let zoom = null;   // zooming in, up close in the middle of the screen (desktop/zoom.js)
 let games = null;  // playing games with you, and its revenge (desktop/games.js)
+let infection = null; // the evil desktop: its sludge all over the computer (desktop/infect.js)
+let blindspot = null; // its game there: Blind Spot (desktop/blindspot.js)
 
 const arg = process.argv.find((a) => a.startsWith('--jelle='));
-const command = arg ? arg.slice('--jelle='.length) : 'on';
-const songArg = process.argv.find((a) => a.startsWith('--jelle-song='));
-const song = songArg ? songArg.slice('--jelle-song='.length).trim() : '';
+const commandName = arg ? arg.slice('--jelle='.length) : 'on';
+const whatArg = process.argv.find((a) => a.startsWith('--jelle-song='));
+const what = whatArg ? whatArg.slice('--jelle-song='.length).trim() : ''; // (what goes with it: a song, which feeling...)
 // Says what happened, for the `jelle` command. It stops listening once it has
 // the answer, so a later write could fail: that's fine, never an error box.
 process.stdout.on('error', () => {});
 const report = (message) => process.stdout.write(message + '\n');
 
-// Commands that change a setting (`jelle sub`, `jelle voice off`, ...): saved
-// here (.env), for next time, and the running Jell-E, if there is one,
-// switches straight away (`apply`). `does` says what it does now, after "Jell-E".
-const SWITCHES = {
-  sub: {
-    save: () => settings.setAuth('subscription'),
-    apply: () => settings.setAuth('subscription', { save: false }),
-    does: 'thinks with your Claude subscription (through Claude Code)',
-  },
-  api: {
-    save: () => settings.setAuth('api'),
-    apply: () => settings.setAuth('api', { save: false }),
-    does: 'thinks with the API key',
-  },
-  'voice-on': {
-    save: () => settings.setSpeak(true),
-    apply: () => { settings.setSpeak(true, { save: false }); if (voice) voice.set(true); },
-    does: settings.voice.key
-      ? 'says its replies out loud (ElevenLabs)'
-      : "would say its replies out loud, but there's no ElevenLabs key (ELEVENLABS_API_KEY in .env)",
-  },
-  'voice-off': {
-    save: () => settings.setSpeak(false),
-    apply: () => { settings.setSpeak(false, { save: false }); if (voice) voice.set(false); },
-    does: 'keeps quiet (nothing goes to ElevenLabs)',
-  },
-  'listen-on': {
-    save: () => settings.setListen(true),
-    apply: () => { settings.setListen(true, { save: false }); if (ears) ears.set(true); },
-    does: 'listens for "Hey Jell-E"',
-  },
-  'listen-off': {
-    save: () => settings.setListen(false),
-    apply: () => { settings.setListen(false, { save: false }); if (ears) ears.set(false); },
-    does: "doesn't listen (the microphone stays off)",
-  },
+// The settings a command can switch: `set` is the setting, `tell` the part that goes by it.
+const SETTINGS = {
+  auth: { set: settings.setAuth, tell: () => {} }, // (desktop/chat.js looks at it with each message)
+  speak: { set: settings.setSpeak, tell: (on) => voice && voice.set(on) },
+  listen: { set: settings.setListen, tell: (on) => ears && ears.set(on) },
 };
-const change = SWITCHES[command];
-if (change) change.save();
 
-// Music commands (`jelle play <song>`, ...): the Music tool's calls, made
-// without Claude. `says` is what the command prints.
-const MUSIC = {
-  play: { call: (s) => ({ action: 'play', song: s }), says: (s) => `Jell-E is putting on "${s}" (from YouTube).` },
-  sing: { call: (s) => ({ action: 'play', song: s, sing: true }), says: (s) => `Jell-E is going to sing "${s}" (from YouTube).` },
-  // (DJing: a song, or with none given, what's on: its own song, or whatever the computer is playing)
-  dj: {
-    call: (s) => (s ? { action: 'play', song: s, dj: true } : music && music.playing ? { action: 'dj', dj: true } : { action: 'listen', dj: true }),
-    says: (s) => (s ? `Jell-E is going to DJ "${s}" (from YouTube).` : "Jell-E is DJing what's playing."),
+// Doing a command (desktop/commands.js), by its kind: `run(command, what, name)`.
+// `wait`: ms it's left after the page has loaded, when the command is what
+// started Jell-E (so it has appeared first).
+const DO = {
+  setting: {
+    run: ({ setting, to }) => {
+      SETTINGS[setting].set(to, { save: false }); // (the launch that asked has saved it)
+      SETTINGS[setting].tell(to);
+      updateTrayMenu();
+    },
   },
-  'dj-off': { call: () => ({ action: 'dj', dj: false }), says: () => 'Jell-E has stopped DJing.' },
-  jam: { call: () => ({ action: 'listen' }), says: () => "Jell-E is dancing to what's playing." },
-  stop: { call: () => ({ action: 'stop' }), says: () => 'Jell-E has stopped the music.' },
+  music: { wait: 0, run: playMusic },
+  zoom: { wait: 0, run: ({ action }) => zoom.run({ action }) },
+  feel: {
+    wait: 1500,
+    run: (_command, asked) => {
+      const felt = parseFeeling(asked);
+      if (!felt) return;
+      sendTo(win, 'jelle:feel', felt);
+      if (felt.feeling === 'evil' && felt.level === 0) infection.stop(); // (itself again: its sludge goes too)
+    },
+  },
+  game: { wait: 1500, run: ({ play }) => play(games) },
+  infect: { wait: 1500, run: ({ on }) => infect(on) },
+  blindspot: { wait: 1500, run: ({ on }) => playBlindSpot(on) },
 };
-const tune = MUSIC[command];
 
-// Zoom commands (`jelle zoom`, `jelle zoom out`): the Zoom tool's calls, made
-// without Claude. `says` is what the command prints.
-const ZOOM = {
-  'zoom-in': { action: 'in', says: 'Jell-E is zooming in.' },
-  'zoom-out': { action: 'out', says: 'Jell-E is zooming out.' },
-};
-const zooming = ZOOM[command];
+const command = commands.find(commandName); // (null: just `on`, `off` or `toggle`)
+const switching = !!command && command.kind === 'setting';
+if (switching) SETTINGS[command.setting].set(command.to); // (saved, for next time)
+const turnsOff = (name) => name === 'off' || name === 'toggle'; // (when it's on)
 
-// Feelings (`jelle celebrate`, `jelle comfort 2`, `jelle upset`, `jelle
-// forgive`): how Jell-E reacts to your news (desktop/feel.js), shown without
-// Claude. Which one comes the way a song does (`--jelle-song`): "celebrate 3".
-const FEEL = {
-  celebrate: 'Jell-E is celebrating.',
-  comfort: 'Jell-E feels for you.',
-  upset: 'Jell-E is upset with you.',
-  blush: 'Jell-E is blushing.',
-  forgive: 'Jell-E forgives you.',
-  excited: 'Jell-E is excited.',
-  scared: 'Jell-E is scared.',
-  disgusted: 'Jell-E is grossed out.',
-  evil: 'Jell-E is evil now...',
-  mock: 'Jell-E is mocking you (if it is evil).',
-};
-const feeling = command === 'feel' ? parseFeeling(song) : null;
-
-// Games (`jelle tictactoe`, `jelle four`): a game of tic-tac-toe or four in a row, set up without Claude.
-// (`jelle revenge`, a secret: its revenge, straight away, as if it had caught you cheating; `jelle revenge four`, at four in a row.)
-const GAMES = {
-  game: 'Jell-E has set up a game of tic-tac-toe. You go first!',
-  four: 'Jell-E has set up a game of four in a row. You go first!',
-  cards: 'Jell-E has dealt a game of crazy eights. You go first!',
-  revenge: 'Jell-E wants a rematch...',
-  'revenge-four': 'Jell-E wants a rematch...',
-  'revenge-cards': 'Jell-E wants a rematch...',
-};
-const gaming = GAMES[command] ? command : null;
-const feels = (f) => (f.feeling === 'evil' && f.level === 0 ? 'Jell-E is itself again.' : FEEL[f.feeling]);
-
-if (!app.requestSingleInstanceLock({ command, song })) {
+if (!app.requestSingleInstanceLock({ command: commandName, song: what })) {
   // Already running: that one does what was asked (see 'second-instance').
-  if (change) report(`Jell-E now ${change.does}.`);
-  else if (tune) report(tune.says(song));
-  else if (zooming) report(zooming.says);
-  else if (feeling) report(feels(feeling));
-  else if (gaming) report(GAMES[gaming]);
-  else report(command === 'on' ? 'Jell-E is on.' : 'Jell-E is off.');
+  if (switching) report(`Jell-E now ${command.does}.`);
+  else report((command && commands.says(command, what)) || (turnsOff(commandName) ? 'Jell-E is off.' : 'Jell-E is on.'));
   app.quit();
-} else if (change) {
-  report(`Jell-E is off; when it starts, it ${change.does}.`);
+} else if (switching) {
+  report(`Jell-E is off; when it starts, it ${command.does}.`);
   app.quit();
-} else if (command === 'off' || command === 'stop' || command === 'dj-off' || command === 'zoom-out') {
+} else if (commandName === 'off' || (command && command.starts === false)) {
   report('Jell-E is already off.');
   app.quit();
 } else {
-  app.on('second-instance', (_event, _argv, _cwd, data) => {
-    const asked = (data && data.command) || 'on';
-    if (SWITCHES[asked]) {
-      SWITCHES[asked].apply(); // (the new one saved it)
-      updateTrayMenu();
-    } else if (MUSIC[asked]) {
-      if (asked !== 'stop' && asked !== 'dj-off') show();
-      playMusic(asked, (data && data.song) || '');
-    } else if (ZOOM[asked]) {
-      if (asked === 'zoom-in') show();
-      if (zoom) zoom.run({ action: ZOOM[asked].action });
-    } else if (asked === 'feel') {
-      const felt = parseFeeling((data && data.song) || '');
-      if (felt) {
-        show();
-        sendTo(win, 'jelle:feel', felt);
-      }
-    } else if (GAMES[asked]) {
-      show();
-      playGame(asked);
-    } else if (asked === 'on') {
-      show();
-    } else {
-      app.quit(); // off, or toggle while it's on
+  app.on('second-instance', (_event, _argv, _cwd, asked) => {
+    const { command: name = 'on', song: withIt = '' } = asked || {};
+    const told = commands.find(name);
+    if (turnsOff(name)) app.quit();
+    else if (told && told.kind === 'setting') DO.setting.run(told);
+    else if (win) { // (not if it's only just starting)
+      if (!told || told.starts !== false) show();
+      if (told) DO[told.kind].run(told, withIt, name);
     }
   });
-  report(tune ? `Jell-E is on. ${tune.says(song)}` : zooming ? `Jell-E is on. ${zooming.says}` : feeling ? `Jell-E is on. ${feels(feeling)}` : gaming ? `Jell-E is on. ${GAMES[gaming]}` : 'Jell-E is on.');
+  report(['Jell-E is on.', command && commands.says(command, what)].filter(Boolean).join(' '));
   app.whenReady().then(start);
 }
 
@@ -280,7 +202,9 @@ function start() {
   const { Ears } = require('./ears');
   const { Games } = require('./games');
   const { Go } = require('./go');
+  const { BlindSpot } = require('./blindspot');
   const { Hands } = require('./hands');
+  const { Infection } = require('./infect');
   const { Keys } = require('./keys');
   const { Morpher } = require('./morph');
   const { Mouse } = require('./mouse');
@@ -338,7 +262,33 @@ function start() {
     hush: () => voice.hush(),
     note: (text, key) => chat.note(text, key),
   });
-  const ownTools = [new Morpher(win), go, zoom, mouse, music, games];
+  // The evil desktop: its sludge over the computer. What's there (icons, the
+  // taskbar's buttons) it reads with the desktop helper and Windows-MCP.
+  infection = new Infection({
+    pet: win,
+    prompt: promptWin,
+    helper,
+    mcp,
+    feel: (feeling, level) => blurt('', { feeling, level }),
+    say: (text) => blurt(text),
+    busy: () => games.locked, // (its revenge keeps it evil itself)
+    quiet: () => !!(music && music.playing) || games.locked, // (a song of its own, or its revenge's score: its music keeps out of the way)
+    changed: () => updateTrayMenu(),
+  });
+  // Its game in the evil desktop, Blind Spot: it hunts your cursor (it says things by itself as it goes).
+  blindspot = new BlindSpot({
+    infection,
+    pet: win,
+    helper,
+    say: (text, feeling) => blurt(text, feeling),
+    feel: (feeling, level) => blurt('', { feeling, level }),
+    laughAudio: () => voice.laughAudio(),
+    hush: () => voice.hush(),
+    note: (text, key) => chat.note(text, key),
+    busy: () => games.locked,
+    changed: () => updateTrayMenu(),
+  });
+  const ownTools = [new Morpher(win), go, zoom, mouse, music, games, infection, blindspot];
   const own = Object.fromEntries(ownTools.map((t) => [t.tool.name, (input) => t.run(input)]));
 
   // Things Jell-E has to tell you about itself (its voice won't work, its
@@ -384,8 +334,14 @@ function start() {
   // [evil off] ends the revenge (Claude does that if they're really
   // frightened), and any other feeling is left out. (Just as it catches you
   // cheating, staring at you, grinning, it shows no feeling of Claude's.)
+  // With its sludge out (the evil desktop) it's evil too: [evil off] cleans
+  // the sludge up, and other feelings are left out.
   const fromClaude = (event) => {
     if (event.type === 'feel' && games.caught) return;
+    if (event.type === 'feel' && infection.on && !games.locked) {
+      if (event.feeling === 'evil' && event.level === 0) infection.stop();
+      else if (event.feeling !== 'evil' && event.feeling !== 'mock') return;
+    }
     if (event.type === 'feel' && games.locked) {
       if (event.feeling === 'evil' && event.level === 0) games.mercy();
       else if (event.feeling !== 'evil' && event.feeling !== 'mock') return;
@@ -393,7 +349,7 @@ function start() {
     onSpeech(event);
   };
   chat = new Chat(fromClaude, {
-    context: () => games.context(),
+    context: () => [games.context(), blindspot.context() || infection.context()].filter(Boolean).join('\n') || null,
     tools: async ({ spoken } = {}) => [...ownTools.map((t) => t.tool), ...(await hands.tools(spoken ? HANDS_WAIT_SPOKEN : undefined))],
     runTools: (calls, signal) => hands.runAll(calls, signal, own),
     problem: () => hands.problem,
@@ -444,17 +400,20 @@ function start() {
       }
     }
   });
-  // Started by a music or zoom command (`jelle play ...`, `jelle zoom`): once the page is ready.
-  if (tune) win.webContents.once('did-finish-load', () => playMusic(command, song));
-  if (zooming) win.webContents.once('did-finish-load', () => zoom.run({ action: zooming.action }));
-  if (gaming) win.webContents.once('did-finish-load', () => setTimeout(() => playGame(gaming), 1500));
-  // (a feeling: a moment after it has appeared, so it's seen from the start)
-  if (feeling) win.webContents.once('did-finish-load', () => setTimeout(() => sendTo(win, 'jelle:feel', feeling), 1500));
+  // Started by a command (`jelle play ...`, `jelle zoom`): once the page is ready.
+  if (command) {
+    const { run, wait } = DO[command.kind];
+    win.webContents.once('did-finish-load', () => setTimeout(() => run(command, what, commandName), wait));
+  }
 
   // resolution, scaling or taskbar changed, or a monitor came or went
-  screen.on('display-metrics-changed', () => screens.refit());
-  screen.on('display-added', () => screens.refit());
-  screen.on('display-removed', () => screens.refit());
+  const refit = () => {
+    screens.refit();
+    infection.refit();
+  };
+  screen.on('display-metrics-changed', refit);
+  screen.on('display-added', refit);
+  screen.on('display-removed', refit);
 }
 
 function cursorDisplay() {
@@ -472,21 +431,13 @@ function createWindow() {
   const display = cursorDisplay();
 
   win = new BrowserWindow({
+    ...SEE_THROUGH,
     ...display.workArea,
     title: 'Jell-E',
-    transparent: true,
-    backgroundColor: '#00000000',
-    frame: false,
-    hasShadow: false,
-    resizable: false,
     movable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
     focusable: false,      // clicking Jell-E never steals focus from what you're doing
     skipTaskbar: true,
     alwaysOnTop: true,
-    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
     },
@@ -502,20 +453,12 @@ function createWindow() {
 
 function createPromptWindow() {
   promptWin = new BrowserWindow({
+    ...SEE_THROUGH,
     ...CHAT_BOX,
     title: 'Talk to Jell-E',
-    transparent: true,
-    backgroundColor: '#00000000',
-    frame: false,
-    hasShadow: false,
-    resizable: false,
     movable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'prompt-preload.js'),
     },
@@ -615,18 +558,16 @@ function stopWorking() {
 // ---- music (desktop/music.js) -----------------------------------------------
 
 /**
- * A music command (`jelle play <song>`, MUSIC above), done like Claude's
- * Music calls. What it puts on, or why it couldn't, shows in the bubble.
+ * A music command (`jelle play <song>`: desktop/commands.js), done like
+ * Claude's Music calls. What it puts on, or why it couldn't, shows in the bubble.
  */
-function playMusic(asked, what) {
-  if (!music) return;
-  const needsSong = asked === 'play' || asked === 'sing';
-  if (needsSong && !what) {
-    sendTo(win, 'jelle:speech', { type: 'error', text: `What should I ${asked}? (jelle ${asked} <song>)` });
+function playMusic({ call, needsSong }, song, name) {
+  if (needsSong && !song) {
+    sendTo(win, 'jelle:speech', { type: 'error', text: `What should I ${name}? (jelle ${name} <song>)` });
     return;
   }
-  music.run(MUSIC[asked].call(what)).then((outcome) => {
-    if (!what) {
+  music.run(call(song, !!music.playing)).then((outcome) => {
+    if (!song) {
       // (nothing put on: only a word if it couldn't)
       if (!outcome.ok) sendTo(win, 'jelle:speech', { type: 'error', text: outcome.content.map((c) => c.text || '').join(' ') });
       return;
@@ -641,17 +582,18 @@ function playMusic(asked, what) {
   });
 }
 
-// ---- games (desktop/games.js) ---------------------------------------------------
+// ---- the evil desktop (desktop/infect.js) ---------------------------------------
 
-/** A game command (`jelle tictactoe`, `jelle four`, `jelle revenge`: GAMES above), done like Claude's Game calls. */
-function playGame(asked) {
-  if (!games) return;
-  if (asked === 'game') games.start();
-  else if (asked === 'four') games.startFour();
-  else if (asked === 'cards') games.startCards();
-  else if (asked === 'revenge') games.startRevenge();
-  else if (asked === 'revenge-four') games.startRevenge({ game: 'fourinarow' });
-  else if (asked === 'revenge-cards') games.startRevenge({ game: 'crazyeights' });
+/** `jelle evil desktop` (on) or `jelle evil desktop off`, or the tray menu: done without Claude, so Jell-E says something itself. */
+function infect(on) {
+  if (on) infection.start({ quiet: false });
+  else infection.stop();
+}
+
+/** `jelle blind spot` (on) or `jelle blind spot off`, or the tray menu: its game, without Claude (Jell-E opens it itself). */
+function playBlindSpot(on) {
+  if (on) blindspot.start({ quiet: false });
+  else blindspot.end('stopped');
 }
 
 // ---- tray icon -------------------------------------------------------------
@@ -682,6 +624,8 @@ function updateTrayMenu() {
     },
     { label: 'Stop what Jell-E is doing', accelerator: STOP_HOTKEY, registerAccelerator: false, click: stopWorking, enabled: !!(chat && chat.turn) },
     { label: music && music.justListening ? 'Stop dancing' : 'Stop the music', enabled: !!(music && music.playing), click: () => music.stop() },
+    ...(blindspot && blindspot.on ? [{ label: 'Stop Blind Spot (its game)', click: () => playBlindSpot(false) }] : []),
+    ...(infection && infection.on ? [{ label: 'Clean up the evil desktop', click: () => infect(false) }] : []),
     { label: win.isVisible() ? 'Hide Jell-E' : 'Show Jell-E', click: toggle },
     { type: 'separator' },
     { label: 'Quit Jell-E', click: () => app.quit() },

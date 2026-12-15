@@ -43,7 +43,7 @@ const T = require('./tictactoe');
 const { FourInARow } = require('./four');
 const { CrazyEights } = require('./cards');
 const { Revenge } = require('./revenge');
-const { toolResult: result, sendTo, sleep } = require('./util');
+const { SEE_THROUGH, pick, rand, sendTo, sleep, toolResult: result } = require('./util');
 
 const BOARD = { width: 344, height: 508 }; // the board's window (DIP)
 const NICE_SLIP = 0.3;            // playing for fun, the chance it doesn't play its best on a move (desktop/tictactoe.js)
@@ -57,8 +57,6 @@ const CREEP_MS = 2400;            // ms it stares at you, caught, its grin sprea
 const SNAP_MS = 1800;             // ...and its grin is in your face, filling the screen, laughing, before its revenge takes over (desktop/revenge.js: snap)
 const SNAP_LEAD = 1300;           // (its revenge's windows open this long before it snaps: they take a moment to come up, unseen)
 
-const rand = (a, b) => a + Math.random() * (b - a);
-const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 /** What Jell-E says by itself while it plays for fun (it says these without Claude: they cost nothing). */
 const SAYS = {
@@ -296,20 +294,12 @@ class Games {
   _open() {
     const area = this.screens.current.workArea;
     const win = new BrowserWindow({
+      ...SEE_THROUGH,
       x: Math.round(area.x + area.width * 0.6 - BOARD.width / 2),
       y: Math.round(area.y + (area.height - BOARD.height) / 2),
       ...BOARD,
       title: 'Tic-Tac-Toe with Jell-E',
-      transparent: true,
-      backgroundColor: '#00000000',
-      frame: false,
-      hasShadow: false,
-      resizable: false,
-      maximizable: false,
-      minimizable: false,
-      fullscreenable: false,
       alwaysOnTop: true, // (Jell-E's own window is above it: its bud lands on the squares)
-      show: false,
       webPreferences: { preload: path.join(__dirname, 'game-preload.js') },
     });
     win.setMenu(null);

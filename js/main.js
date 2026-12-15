@@ -608,6 +608,21 @@
       closeUp.set(order.on);
       if (chatting) desktop.closeChat(); // (it's off: the box would be left behind)
     });
+
+    // The evil desktop (desktop/infect.js): its sludge spreads out from it
+    // over the computer, and draws back into it. It says where it is, and
+    // lunges as the sludge goes out (and as it's sucked back in).
+    if (desktop.onInfect) {
+      desktop.onInfect((event) => {
+        if (event.type === 'where') {
+          const at = worldToCss(creature.cx, creature.cy);
+          desktop.infectWhere(at.x, at.y);
+        } else if (event.type === 'spread' || event.type === 'recede') {
+          if (feel.evilT >= 0) feel.lunged();
+          creature.poke(event.type === 'spread' ? 0.3 : 0.18);
+        }
+      });
+    }
     closeUp.onArrive = () => {
       face.cheer(); // (hi!)
       creature.poke(0.3);

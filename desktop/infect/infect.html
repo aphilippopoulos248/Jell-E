@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:">
+
+  <title>Jell-E</title>
+  <!-- The evil desktop: one layer of it on one screen (desktop/infect.js says which):
+       Jell-E's sludge (sludge.js), what haunts it (haunt.js), in the look of
+       its revenge's board (desktop/game/game.css: the same reds, sigil, claw marks and eyes),
+       and its game, Blind Spot (hunt.js). -->
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+    canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+    #haunt { position: fixed; inset: 0; overflow: hidden; pointer-events: none; transition: opacity 1.5s ease-in; }
+    #haunt.is-gone { opacity: 0; }
+    .defs { position: absolute; }
+
+    /* the sigil, turning slowly (in steps: 12 a second is all the screen has to draw) */
+    .sigil { position: absolute; opacity: 0; transition: opacity 4s; }
+    .sigil.is-lit { opacity: 0.34; }
+    .sigil__turn { display: block; width: 100%; height: 100%; animation: turn 160s steps(1920) infinite; will-change: transform; }
+    .sigil circle, .sigil path { fill: none; stroke: #5a060a; stroke-width: 0.8; }
+    .sigil path { stroke-width: 1; }
+    .sigil text { fill: #5a060a; font: 9px "Segoe UI Historic", "Segoe UI Symbol", serif; text-anchor: middle; dominant-baseline: middle; }
+    @keyframes turn { to { transform: rotate(360deg); } }
+
+    /* claw marks, torn into the desktop */
+    .claws { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .reveal {
+      fill: none;
+      stroke-dasharray: 1;
+      stroke-dashoffset: 1;
+      animation-name: draw;
+      animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+      animation-fill-mode: both;
+    }
+    @keyframes draw { to { stroke-dashoffset: 0; } }
+    .claw { filter: drop-shadow(0 1.5px 0 rgba(140, 20, 26, 0.4)); }
+    .claw__cut { fill: #3a0407; }
+    .claw__core { fill: #050001; }
+
+    /* its eyes: shut (out of sight) until they open */
+    .eye { position: absolute; opacity: 0; transition: opacity 420ms ease-in 160ms; }
+    .eye.is-open { opacity: 1; transition: opacity 160ms ease-out; }
+    .eye .socket { fill: url(#g-socket); }
+    .eye .vein { fill: none; stroke: #5a080c; stroke-width: 0.7; opacity: 0.7; }
+    .eye .lid { transform-box: fill-box; transform-origin: 50% 50%; transform: scaleY(0.04); transition: transform 300ms ease-in; }
+    .eye.is-open .lid { transform: none; transition: transform 520ms cubic-bezier(0.3, 1.4, 0.5, 1); }
+    .eye.is-open.is-blinking .lid { transform: scaleY(0.06); transition: transform 70ms ease-in; }
+    .eye .ball { fill: url(#g-ball); }
+    .eye .wet { fill: url(#g-wet); }
+    .eye .pupil { fill: #f1ede4; }
+    .eye .glint { fill: #fff; opacity: 0.55; }
+    .eye .lash { fill: none; stroke: #1a0204; stroke-width: 2.2; opacity: 0.85; }
+
+    /* the light failing, and a word flickering by (on top of everything) */
+    .dark { position: absolute; inset: 0; background: #000; opacity: 0; }
+    .bars { position: absolute; inset: 0; }
+    .bars div { position: absolute; }
+    .word {
+      position: absolute;
+      font: 72px Chiller, "Viner Hand ITC", "Times New Roman", serif;
+      letter-spacing: 8px;
+      white-space: nowrap;
+      color: #8a0b14;
+      opacity: 0;
+      text-shadow: 0 0 6px #000, 0 0 2px #000, 0 2px 0 #000;
+    }
+    .word.is-shown { opacity: 0.9; }
+
+    /* ---- its game, Blind Spot (hunt.js): on the skin */
+    #hunt { position: fixed; inset: 0; overflow: hidden; pointer-events: none; display: none; }
+    #hunt.is-on { display: block; }
+    /* what an open eye can see: a dull red light round it */
+    .sight {
+      position: absolute;
+      border-radius: 50%;
+      background: radial-gradient(closest-side, rgba(170, 12, 20, 0.2) 0%, rgba(140, 8, 16, 0.13) 55%, rgba(120, 6, 12, 0.07) 86%, transparent 100%);
+      opacity: 0;
+      transition: opacity 500ms;
+    }
+    .sight.is-on { opacity: 1; }
+    /* the alarm: the screen's edges going red, as it sees you */
+    .alarm {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at center, transparent 38%, rgba(120, 0, 10, 0.34) 74%, rgba(150, 0, 12, 0.72) 100%);
+      opacity: 0;
+      transition: opacity 140ms linear;
+    }
+    .alarm.is-hunt { animation: throb 0.9s ease-in-out infinite; }
+    @keyframes throb { 50% { filter: brightness(1.5); } }
+    /* its seals */
+    .seal { position: absolute; opacity: 0; transform: scale(0.4); transition: opacity 700ms, transform 700ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+    .seal.is-shown { opacity: 1; transform: none; }
+    .seal svg { display: block; width: 100%; height: 100%; overflow: visible; animation: seal 2.4s ease-in-out infinite; }
+    @keyframes seal { 50% { transform: scale(1.07); } }
+    .seal__glow { fill: rgba(190, 14, 26, 0.22); filter: blur(5px); }
+    .seal__mark circle, .seal__mark path { fill: none; stroke: #d21a2a; stroke-width: 3.2; stroke-linejoin: round; filter: drop-shadow(0 0 3px #ff2a3c) drop-shadow(0 0 1px #000); }
+    .seal__ring { fill: none; stroke: #f4eee6; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; transform: rotate(-90deg); transform-origin: 50% 50%; opacity: 0; filter: drop-shadow(0 0 3px #fff); }
+    .seal.is-held .seal__ring { opacity: 1; }
+    .seal.is-buried { opacity: 0.4; }
+    .seal.is-buried svg { animation-duration: 5s; }
+    .seal.is-buried .seal__mark circle, .seal.is-buried .seal__mark path { stroke: #6a0a12; stroke-dasharray: 7 6; filter: none; }
+    .seal.is-buried .seal__glow { fill: rgba(90, 6, 12, 0.3); }
+    .seal.is-done { opacity: 0; transform: scale(2.6); transition: opacity 600ms ease-out, transform 600ms ease-out; }
+    /* at the top: the seals broken, and the times it has caught you */
+    .hud { position: absolute; left: 50%; transform: translateX(-50%); display: flex; gap: 2.2em; align-items: center; padding: 0.5em 1.2em; border-radius: 2em; background: rgba(8, 0, 2, 0.72); box-shadow: 0 0 0 1px rgba(120, 10, 18, 0.5), 0 0 1.2em rgba(0, 0, 0, 0.8); }
+    .hud div { display: flex; gap: 0.55em; align-items: center; }
+    .hud__seals i { width: 0.95em; height: 0.95em; border-radius: 50%; box-shadow: inset 0 0 0 0.12em #7a0e16; transition: background 400ms, box-shadow 400ms; }
+    .hud__seals i.is-on { background: #e0202e; box-shadow: 0 0 0.6em #ff2a3c; }
+    .hud__caught i { width: 1.5em; height: 0.85em; border-radius: 50%; background: #1a0306; box-shadow: inset 0 0 0 0.1em #4a070c; position: relative; transition: background 300ms; }
+    .hud__caught i::after { content: ""; position: absolute; left: 50%; top: 50%; width: 0.34em; height: 0.34em; margin: -0.17em; border-radius: 50%; background: #f1ede4; opacity: 0; transition: opacity 300ms; }
+    .hud__caught i.is-on { background: #000; box-shadow: inset 0 0 0 0.1em #b0101c, 0 0 0.5em #ff2030; }
+    .hud__caught i.is-on::after { opacity: 1; }
+    .hint { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; font-family: "Segoe UI", sans-serif; letter-spacing: 0.04em; color: #e9d9d2; padding: 0.4em 1em; border-radius: 0.4em; background: rgba(8, 0, 2, 0.78); opacity: 0; transition: opacity 500ms; }
+    .hint.is-shown { opacity: 1; }
+    /* HIDE: it's coming for you */
+    .hide { position: absolute; left: 50%; top: 24%; transform: translate(-50%, -50%); font-family: Chiller, "Viner Hand ITC", "Times New Roman", serif; letter-spacing: 0.18em; color: #c0101e; text-shadow: 0 0 8px #000, 0 0 3px #000, 0 3px 0 #000; opacity: 0; }
+    .hide.is-on { opacity: 0.95; animation: hide 0.42s steps(2) infinite; }
+    .hide.is-on.is-safe { opacity: 0.28; animation: none; }
+    @keyframes hide { 50% { opacity: 0.55; transform: translate(-50.4%, -49.5%); } }
+    /* caught: its grin (desktop/game/grin.js), the strobe; won: the light */
+    .evil__grin { position: absolute; inset: 0; width: 100%; height: 100%; display: none; }
+    .evil__grin.is-on { display: block; }
+    .flash { position: absolute; inset: 0; }
+    #hunt.is-scare .hud, #hunt.is-scare .seal, #hunt.is-scare .hide, #hunt.is-scare .hint { visibility: hidden; }
+    .white { position: absolute; inset: 0; background: #fffaf0; opacity: 0; }
+    .white.is-on { opacity: 1; transition: opacity 240ms ease-in; }
+    .white.is-on.is-fading { opacity: 0; transition: opacity 2.6s ease-out; }
+    #hunt.is-won > :not(.white) { display: none; }
+    .eye--taken { z-index: 1; }
+  </style>
+</head>
+<body>
+  <canvas id="sludge"></canvas>
+  <div id="haunt"></div>
+  <div id="hunt"></div>
+  <script src="../../js/ui/corrupt.js"></script>
+  <script src="../game/horror.js"></script>
+  <script src="../game/grin.js"></script>
+  <script src="sludge.js"></script>
+  <script src="haunt.js"></script>
+  <script src="hunt.js"></script>
+</body>
+</html>

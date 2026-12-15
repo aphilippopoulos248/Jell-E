@@ -43,7 +43,7 @@ const path = require('path');
 const T = require('./tictactoe');
 const F = require('./fourinarow');
 const C = require('./crazyeights');
-const { sendTo } = require('./util');
+const { SEE_THROUGH, pick, rand, sendTo } = require('./util');
 
 const PANIC_KEY = 'Ctrl+Alt+Shift+J';
 const MAX_TIME = 10 * 60 * 1000;   // ms: it's over by then, whatever happens
@@ -75,8 +75,6 @@ const GUARD = 400;                 // ms between checks that the windows are sti
 const KEEP_EVIL = 45000;           // ms between reminders to the page to stay evil (it'd snap out of it by itself after a while)
 const TAUNT = { move: 0.4, block: 0.7, almost: 0.6 }; // how often it says something after its move
 
-const rand = (a, b) => a + Math.random() * (b - a);
-const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 /**
  * The games it can take its revenge with. A move is a square (tic-tac-toe),
@@ -321,20 +319,12 @@ class Revenge {
   _open(display, mode) {
     const b = display.bounds;
     const win = new BrowserWindow({
+      ...SEE_THROUGH,
       ...b,
       title: 'Jell-E', // (Claude ignores windows named Jell-E when it uses the computer: desktop/chat.js)
-      frame: false,
-      transparent: true,
-      backgroundColor: '#00000000',
-      hasShadow: false,
-      resizable: false,
       movable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
-      show: false,
       webPreferences: { preload: path.join(__dirname, 'game-preload.js'), backgroundThrottling: false },
     });
     win.setMenu(null);

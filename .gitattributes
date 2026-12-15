@@ -1,0 +1,5 @@
+# Line endings: LF for everyone, whatever git or the editor on this computer
+# would rather have. (Without this, a file saved with Windows' CRLF shows up
+# as changed on every line.)
+* text=auto eol=lf
+*.mp3 binary

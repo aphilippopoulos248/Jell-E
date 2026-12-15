@@ -30,6 +30,29 @@
         matched like 'icon': {"id":16,"button":{"name","x","y","w","h"}}
         (x, y = its centre) or "button":null.
 
+    {"id":19,"op":"icons"}
+        Every desktop icon: {"id":19,"icons":[{"name","x","y","size"}, ...]}
+        (x, y = the centre of its picture; empty if the desktop's icons are hidden).
+
+    {"id":20,"op":"embed","hwnd":1234,"x":0,"y":0,"w":2560,"h":1600,"layer":"under"}
+        Puts one of Jell-E's windows inside the desktop itself, at that
+        rectangle: "under" its icons (over the wallpaper) or "over" them,
+        behind every other window (the evil desktop: desktop/infect.js):
+        {"id":20,"embedded":true}. The window must not be waiting on this
+        answer (the move sends it messages).
+
+    {"id":21,"op":"windows","ignorePid":123,"max":40}
+        The windows in front of the desktop, topmost first, as one string:
+        {"id":21,"windows":"id,x,y,w,h,app;id,x,y,w,h,app;..."}: each one's
+        handle, its visible frame, and app = 1 if it's an app's own window
+        (not a menu, tooltip, flyout or dialog). The taskbars aren't in it.
+        (The evil desktop puts its sludge on them: desktop/infect.js.)
+        With "watch":true it goes on telling, unasked, the moment a window
+        moves, opens, closes or goes in front of another (every step of a
+        drag): lines {"event":"windows","at":123,"windows":"..."},
+        until "watch":false. ("at", in the answer too: ms on the helper's
+        clock when it looked, to tell which of two is the newer.)
+
     {"id":3,"op":"covers","ignorePid":123,"max":16}
         The windows in front of the desktop, topmost first (the same ones that
         make an icon not "visible"): {"id":3,"rects":[{"x","y","w","h"}, ...]}
@@ -344,6 +367,71 @@ public static class JelleDesktop {
     }
   }
 
+  /** Every icon on the desktop: where its picture is (name, x, y = its centre, size). No path, and `visible` isn't worked out. */
+  public static JelleIcon[] AllIcons() {
+    var icons = new List<JelleIcon>();
+    IntPtr list = DesktopList();
+    if (list == IntPtr.Zero || !IsWindowVisible(list)) return icons.ToArray(); // (icons hidden: View > Show desktop icons)
+    IFolderView view = DesktopShellView() as IFolderView;
+    if (view == null) return icons.ToArray();
+    int count;
+    if (view.ItemCount(SVGIO_ALLVIEW, out count) != 0) return icons.ToArray();
+    uint dpi = GetDpiForWindow(list);
+    if (dpi == 0) dpi = 96;
+    int size = IconSize(dpi);
+    for (int i = 0; i < count && i < 500; i++) {
+      IntPtr pidl;
+      if (view.Item(i, out pidl) != 0 || pidl == IntPtr.Zero) continue;
+      try {
+        POINT pos;
+        if (view.GetItemPosition(pidl, out pos) != 0) continue;
+        POINT c = new POINT { X = pos.X + size / 2, Y = pos.Y + (int)Math.Round(3 * dpi / 96.0) + size / 2 };
+        ClientToScreen(list, ref c);
+        icons.Add(new JelleIcon { name = NameOf(pidl, SIGDN_NORMALDISPLAY), x = c.X, y = c.Y, size = size });
+      } finally {
+        Marshal.FreeCoTaskMem(pidl);
+      }
+    }
+    return icons.ToArray();
+  }
+
+  // ---- living in the desktop ---------------------------------------------------
+
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
+  [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hwnd, ref POINT pt);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
+
+  /**
+   * Puts a window (one of Jell-E's) inside the desktop itself, at x, y, w, h
+   * (physical screen px): "under" the icons (over the wallpaper) or "over"
+   * them. It's a child of the window that holds the desktop's icons (Progman,
+   * on Windows 11), so it's behind every other window, like the wallpaper,
+   * and goes when the desktop does (Explorer restarting). Returns null, or
+   * why it couldn't.
+   */
+  public static string Embed(IntPtr hwnd, int x, int y, int w, int h, string layer) {
+    if (!IsWindow(hwnd)) return "no such window";
+    IntPtr list = DesktopList();
+    IntPtr defView = list == IntPtr.Zero ? IntPtr.Zero : GetParent(list);
+    IntPtr host = defView == IntPtr.Zero ? IntPtr.Zero : GetParent(defView);
+    if (host == IntPtr.Zero) return "couldn't find the desktop";
+    const int GWL_STYLE = -16;
+    const uint WS_POPUP = 0x80000000, WS_CHILD = 0x40000000;
+    uint style = (uint)GetWindowLong(hwnd, GWL_STYLE);
+    SetWindowLong(hwnd, GWL_STYLE, unchecked((int)((style & ~WS_POPUP) | WS_CHILD)));
+    if (SetParent(hwnd, host) == IntPtr.Zero && GetParent(hwnd) != host) return "couldn't move into the desktop";
+    POINT at = new POINT { X = x, Y = y };
+    ScreenToClient(host, ref at);
+    const uint SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
+    // (under: just below the icons' view; over: on top of everything in the desktop)
+    IntPtr after = layer == "under" ? defView : IntPtr.Zero;
+    if (!SetWindowPos(hwnd, after, at.X, at.Y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW)) return "couldn't place it in the desktop";
+    return null;
+  }
+
   // ---- windows -----------------------------------------------------------------
 
   static string ClassOf(IntPtr hwnd) {
@@ -410,6 +498,148 @@ public static class JelleDesktop {
     });
     return rects.ToArray();
   }
+
+  [DllImport("user32.dll", EntryPoint = "GetWindow")] static extern IntPtr GetRelated(IntPtr hwnd, uint which);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int InternalGetWindowText(IntPtr hwnd, StringBuilder text, int max);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+  [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+  /**
+   * The windows in front of the desktop, topmost first (at most `max`), as
+   * "id,x,y,w,h,app;...": each one's handle, its visible frame, and app = 1
+   * if it's an app's own window (one you'd find with Alt+Tab: titled, not a
+   * tool window or one owned by another, and not tiny) rather than a menu,
+   * a tooltip, a flyout or a dialog. The same ones as 'covers', but for the
+   * taskbars, and for overlays: see-through windows that some apps keep over
+   * the whole screen (a game's overlay, a pen to draw on the screen with):
+   * nothing's hidden behind those. (Nothing here sends the windows a
+   * message: a hung app can't hold it up.)
+   */
+  public static string Windows(uint ignorePid, int max) {
+    var sb = new StringBuilder();
+    int count = 0;
+    var title = new StringBuilder(4);
+    EachCover(ignorePid, (h, r) => {
+      string cls = ClassOf(h);
+      if (cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return true;
+      int ex = GetWindowLong(h, GWL_EXSTYLE);
+      int w = r.Right - r.Left, hh = r.Bottom - r.Top;
+      // (an overlay: always on top, no title bar, see-through (layered, or drawn straight by the compositor), and most of a screen)
+      const int WS_EX_TOPMOST = 0x8, WS_EX_NOREDIRECTIONBITMAP = 0x200000, WS_CAPTION = 0xC00000;
+      if ((ex & WS_EX_TOPMOST) != 0 && (ex & (WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP)) != 0 && (GetWindowLong(h, -16) & WS_CAPTION) != WS_CAPTION) {
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+        if (GetMonitorInfo(MonitorFromWindow(h, 2), ref info) &&
+            w >= 0.6 * (info.rcMonitor.Right - info.rcMonitor.Left) && hh >= 0.6 * (info.rcMonitor.Bottom - info.rcMonitor.Top)) return true;
+      }
+      bool tool = (ex & 0x80) != 0, appWindow = (ex & 0x40000) != 0;
+      bool owned = GetRelated(h, 4) != IntPtr.Zero; // GW_OWNER
+      bool titled = InternalGetWindowText(h, title, title.Capacity) > 0;
+      uint dpi = GetDpiForWindow(h);
+      double s = (dpi == 0 ? 96 : dpi) / 96.0;
+      bool app = titled && w >= 220 * s && hh >= 140 * s && (appWindow || (!tool && !owned));
+      if (count > 0) sb.Append(';');
+      sb.Append(h.ToInt64()).Append(',').Append(r.Left).Append(',').Append(r.Top).Append(',').Append(w).Append(',').Append(hh).Append(',').Append(app ? 1 : 0);
+      return ++count < max;
+    });
+    return sb.ToString();
+  }
+
+  // ---- watching the windows ----------------------------------------------------
+
+  delegate void WinEventProc(IntPtr hook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+  [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventProc proc, uint pid, uint thread, uint flags);
+  [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+  [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public POINT pt; }
+  [DllImport("user32.dll")] static extern int GetMessage(out MSG msg, IntPtr hwnd, uint min, uint max);
+  [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG msg);
+  [DllImport("user32.dll")] static extern bool PostThreadMessage(uint thread, uint msg, IntPtr wParam, IntPtr lParam);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern UIntPtr SetTimer(IntPtr hwnd, UIntPtr id, uint ms, IntPtr proc);
+  [DllImport("user32.dll", EntryPoint = "GetAncestor")] static extern IntPtr RootOf(IntPtr hwnd, uint which);
+
+  const int WATCH_MIN = 6;                // ms between two lines about the windows, at least
+  static System.Threading.Thread watcher; // (null: not watching)
+  static uint watcherThread;
+  static WinEventProc watcherProc;        // (kept: Windows calls it for as long as the hooks are set)
+  static readonly System.Threading.ManualResetEvent watcherUp = new System.Threading.ManualResetEvent(false);
+  static readonly System.Diagnostics.Stopwatch watchClock = System.Diagnostics.Stopwatch.StartNew();
+  static uint watchIgnore;
+  static int watchMax;
+  static string watchLast = "";
+  static long watchSaid;
+  static int watchLooks;                  // how many more times the timer looks, after something happened
+
+  /**
+   * Starts (or, with on = false, stops) telling the app about the windows
+   * unasked: a line {"event":"windows","at":...,"windows":"..."} (what
+   * 'windows' answers) the moment one of them moves, opens, closes, or goes in front
+   * of another; no more often than every WATCH_MIN ms, and only when
+   * something's different. Windows says when (WinEvents: a window being
+   * dragged reports every step of the way), to a thread of its own here.
+   */
+  public static void Watch(bool on, uint ignorePid, int max) {
+    watchIgnore = ignorePid;
+    watchMax = max;
+    if (on == (watcher != null)) return;
+    if (!on) {
+      PostThreadMessage(watcherThread, 0x0012, IntPtr.Zero, IntPtr.Zero); // WM_QUIT
+      watcher = null;
+      return;
+    }
+    watcherUp.Reset();
+    watcher = new System.Threading.Thread(WatchLoop);
+    watcher.IsBackground = true;
+    watcher.Start();
+    watcherUp.WaitOne(2000);
+  }
+
+  static void WatchLoop() {
+    watcherThread = GetCurrentThreadId();
+    watcherProc = OnWinEvent;
+    var hooks = new List<IntPtr>();
+    // a window to the front (3); a move or resize starting, ending (0xA, 0xB); minimized, restored (0x16, 0x17);
+    // destroyed, shown, hidden, reordered (0x8001..0x8004); moved or resized (0x800B); cloaked, uncloaked (0x8017, 0x8018)
+    uint[,] ranges = { { 0x0003, 0x0003 }, { 0x000A, 0x000B }, { 0x0016, 0x0017 }, { 0x8001, 0x8004 }, { 0x800B, 0x800B }, { 0x8017, 0x8018 } };
+    for (int i = 0; i < ranges.GetLength(0); i++) {
+      // (0: called here, on this thread, not inside the other apps; 2: not for this process's own)
+      IntPtr hook = SetWinEventHook(ranges[i, 0], ranges[i, 1], IntPtr.Zero, watcherProc, 0, 0, 0 | 2);
+      if (hook != IntPtr.Zero) hooks.Add(hook);
+    }
+    SetTimer(IntPtr.Zero, UIntPtr.Zero, 10, IntPtr.Zero);
+    watcherUp.Set();
+    MSG m;
+    while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
+      if (m.message == 0x0113) { // WM_TIMER: a look or two after the last thing that happened (where it ended up)
+        if (watchLooks > 0) { watchLooks--; SayWindows(); }
+      }
+      DispatchMessage(ref m);
+    }
+    foreach (IntPtr hook in hooks) UnhookWinEvent(hook);
+  }
+
+  static void OnWinEvent(IntPtr hook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time) {
+    // (only windows themselves, not what's in them, their carets, the cursor: and of those, only whole windows, not parts)
+    if (idObject != 0 || idChild != 0 || hwnd == IntPtr.Zero) return;
+    if (evt >= 0x8001 && RootOf(hwnd, 2) != hwnd) return;
+    watchLooks = 4;
+    if (watchClock.ElapsedMilliseconds - watchSaid >= WATCH_MIN) SayWindows();
+  }
+
+  static void SayWindows() {
+    try {
+      long at = watchClock.ElapsedMilliseconds;
+      string now = Windows(watchIgnore, watchMax);
+      if (now == watchLast) return;
+      watchLast = now;
+      watchSaid = at;
+      Console.Out.WriteLine("{\"event\":\"windows\",\"at\":" + at + ",\"windows\":\"" + now + "\"}");
+      Console.Out.Flush();
+    } catch (Exception) { }
+  }
+
+  /** ms on the clock that 'windows' answers and the lines about the windows are stamped with ("at"): which of two is the newer. */
+  public static long Clock() { return watchClock.ElapsedMilliseconds; }
 
   /**
    * The foreground window (unless it's one of process ignorePid's, or
@@ -1340,6 +1570,19 @@ while ($true) {
       }
       'covers' {
         $out = @{ id = $id; rects = @([JelleDesktop]::Covers([uint32]$req.ignorePid, [int]$req.max)) }
+      }
+      'windows' {
+        if ($null -ne $req.watch) { [JelleDesktop]::Watch([bool]$req.watch, [uint32]$req.ignorePid, [int]$req.max) }
+        $at = [JelleDesktop]::Clock()
+        $out = @{ id = $id; at = $at; windows = [JelleDesktop]::Windows([uint32]$req.ignorePid, [int]$req.max) }
+      }
+      'icons' {
+        $out = @{ id = $id; icons = @([JelleDesktop]::AllIcons()) }
+      }
+      'embed' {
+        $problem = [JelleDesktop]::Embed([IntPtr][long]$req.hwnd, [int]$req.x, [int]$req.y, [int]$req.w, [int]$req.h, [string]$req.layer)
+        if ($problem) { throw $problem }
+        $out = @{ id = $id; embedded = $true }
       }
       'capture' {
         $png = [JelleDesktop]::Capture([int]$req.x, [int]$req.y, [int]$req.w, [int]$req.h)

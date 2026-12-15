@@ -30,7 +30,7 @@
 const { BrowserWindow } = require('electron');
 const path = require('path');
 const C = require('./crazyeights');
-const { toolResult: result, sendTo, sleep } = require('./util');
+const { SEE_THROUGH, pick, rand, sendTo, sleep, toolResult: result } = require('./util');
 
 const TABLE = { width: 470, height: 620 }; // the window (DIP)
 const NICE = { slip: 0.2 };                // how well it plays (desktop/crazyeights.js): a careful player wins about half the time
@@ -39,8 +39,6 @@ const DRAW_MS = [380, 520];                // ms between the cards it draws, one
 const SAY_AFTER = 700;                     // ms after a game ends that it says how it went
 const PASS_MS = 1100;                      // ms before you pass by yourself (nothing fits, nothing to draw)
 
-const rand = (a, b) => a + Math.random() * (b - a);
-const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const SUIT = ['hearts', 'diamonds', 'clubs', 'spades'];
 
 /** What Jell-E says by itself while it plays (without Claude). */
@@ -160,20 +158,12 @@ class CrazyEights {
   _open() {
     const area = this.screens.current.workArea;
     const win = new BrowserWindow({
+      ...SEE_THROUGH,
       x: Math.round(area.x + area.width * 0.6 - TABLE.width / 2),
       y: Math.round(area.y + Math.max((area.height - TABLE.height) / 2, 0)),
       ...TABLE,
       title: 'Crazy Eights with Jell-E',
-      transparent: true,
-      backgroundColor: '#00000000',
-      frame: false,
-      hasShadow: false,
-      resizable: false,
-      maximizable: false,
-      minimizable: false,
-      fullscreenable: false,
       alwaysOnTop: true, // (Jell-E's own window is above it: its bud lands on the pile)
-      show: false,
       webPreferences: { preload: path.join(__dirname, 'game-preload.js') },
     });
     win.setMenu(null);

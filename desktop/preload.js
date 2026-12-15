@@ -152,6 +152,18 @@ contextBridge.exposeInMainWorld('jelleDesktop', {
    */
   onGame: (listener) => ipcRenderer.on('jelle:game', (_event, event) => listener(event)),
 
+  // ---- the evil desktop (desktop/infect.js) ----
+
+  /**
+   * Its sludge over the computer: { type: 'where' } say where it is
+   * (infectWhere); { type: 'spread' } it's spreading out from it now;
+   * { type: 'recede' } it's drawing back into it.
+   */
+  onInfect: (listener) => ipcRenderer.on('jelle:infect', (_event, event) => listener(event)),
+
+  /** Where Jell-E is now (CSS px in its window), for its sludge to spread out from. */
+  infectWhere: (x, y) => ipcRenderer.send('jelle:infect-where', { x: Number(x), y: Number(y) }),
+
   // ---- moving between screens (desktop/screens.js) ----
 
   /**

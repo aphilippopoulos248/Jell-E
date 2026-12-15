@@ -7,7 +7,8 @@
  * The helper is a PowerShell process that takes about a second to start, so
  * it's started ahead of time when the chat box opens (warm()), and quits
  * after a few minutes without a request. Requests go one JSON line at a time;
- * the answers come back with the same id.
+ * the answers come back with the same id. It can also say things unasked
+ * (lines with an `event`: the windows moving, once asked to watch them): on().
  */
 'use strict';
 
@@ -27,6 +28,13 @@ class DesktopHelper {
     this.pending = new Map(); // id -> { resolve, reject, timer }
     this.nextId = 1;
     this.idleTimer = null;
+    this.listeners = new Map(); // event -> who hears it (on)
+  }
+
+  /** `listener(message)` hears the helper's lines with that `event` from now on (null: nobody does). */
+  on(event, listener) {
+    if (listener) this.listeners.set(event, listener);
+    else this.listeners.delete(event);
   }
 
   /** Starts the helper now, so it's ready when it's needed. */
@@ -77,6 +85,11 @@ class DesktopHelper {
         if (message.ready) {
           clearTimeout(startTimer);
           resolve();
+          return;
+        }
+        if (message.event) {
+          const listener = this.listeners.get(message.event);
+          if (listener) listener(message);
           return;
         }
         const waiting = this.pending.get(message.id);

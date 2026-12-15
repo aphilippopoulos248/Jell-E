@@ -636,22 +636,72 @@ vec4 evilFace(vec2 q, float aa, vec2 look, float jaw) {
   // ---- its grin
   vec2 gm = frownM(q - feat * 0.6, uFaceEvil.y, jaw); // (beaten: a frown)
   Grin G = grinAt(gm, uFaceEvil.y, jaw);
-  // slime, dripping off its bottom lip: each drip slowly stretching down, then letting go
-  for (int i = 0; i < 4; i++) {
-    if (uFaceFrown > 0.5) break; // (frowning: no drips off a lip that isn't there)
+  // drool, off its bottom lip: strings of spit, clear and wet (you see its skin
+  // through them). Each hangs straight down, whichever way its head is tilted,
+  // swaying a little, and slowly stretches, getting thinner as it goes, a bead
+  // swelling at its end and little pearls sliding down it; then the bead lets
+  // go and falls, and what's left of the string springs back up. It's lit as
+  // a round, wet thread is: milky at its edges and nearly clear in the middle,
+  // a glint running down the side the light's on, light gathered in the bead.
+  vec2 down = rot2(-uFace.w) * vec2(0.0, -1.0);
+  vec2 side = vec2(-down.y, down.x);
+  for (int i = 0; i < 5; i++) {
+    if (uFaceFrown > 0.5) break; // (frowning: nothing hangs off a lip that isn't there)
     float fi = float(i);
-    float at = G.corner * (mix(-0.55, 0.5, fi / 3.0) + 0.08 * (hash1(fi + 70.0) - 0.5));
+    float at = G.corner * (mix(-0.6, 0.55, fi / 4.0) + 0.09 * (hash1(fi + 70.0) - 0.5));
     float ro = (G.k2 - G.k1) * cos(at);
     float lip = ro + sqrt(max(ro * ro - (G.k2 - G.k1) * (G.k2 - G.k1) + G.R1 * G.R1, 0.0));
-    vec2 from = vec2(0.0, G.k2) + feat * 0.6 + lip * vec2(sin(at), -cos(at)) + vec2(0.0, 0.01);
-    float run = uFaceEvil.y * mix(0.1, 0.3, hash1(fi + 11.0)) * (0.25 + 0.75 * fract(uTime * 0.13 + hash1(fi + 5.0)));
-    vec2 o = q - from - vec2(0.004 * sin(q.y * 31.0 + fi), 0.0);
-    float hh = clamp(-o.y / max(run, 1e-3), 0.0, 1.0);
-    float thick = mix(0.04, 0.013, sqrt(hh));
-    float dD = min(length(vec2(o.x, o.y + run * hh)) - thick, length(o + vec2(0.0, run)) - 1.8 * thick);
-    float drip = smoothstep(aa, -aa, dD);
-    layer(acc, mix(vec3(0.07, 0.035, 0.025), vec3(0.26, 0.18, 0.13), smoothstep(0.0, -0.014, dD)), 0.85 * drip);
-    layer(acc, vec3(0.9, 0.85, 0.78), 0.7 * drip * smoothstep(0.005, 0.0, abs(o.x + 0.4 * thick)) * smoothstep(-0.003, -0.008, dD));
+    vec2 from = vec2(0.0, G.k2) + feat * 0.6 + lip * vec2(sin(at), -cos(at)) + vec2(0.0, 0.012);
+    vec2 o = q - from;
+    float along = dot(o, down);
+    float across = dot(o, side);
+    if (abs(across) > 0.08 || along < -0.05 || along > 0.8) continue; // (nowhere near this one)
+    float full = uFaceEvil.y * mix(0.13, 0.3, hash1(fi + 11.0)); // as long as it gets
+    float c = fract(uTime / mix(6.0, 11.0, hash1(fi + 5.0)) + hash1(fi + 23.0)); // where it is in its stretching and letting go
+    float grow = min(c / 0.8, 1.0);
+    float back = smoothstep(0.8, 0.84, c);
+    float stretch = mix(0.2 + 0.8 * grow * grow, 0.2 + 0.07 * sin((c - 0.8) * 95.0) * exp(-(c - 0.8) * 28.0), back);
+    float len = full * stretch;
+    float s = clamp(along / max(len, 1e-3), 0.0, 1.0);
+    float neck = mix(0.015, 0.0075, stretch);               // (thinner the further it's stretched)
+    float wide = mix(0.03, neck, smoothstep(0.0, 0.3, s)); // (flaring into its lip)
+    float bead = mix(mix(0.016, 0.029, grow), 0.013, back);
+    vec2 pt = vec2(across - 0.014 * sin(uTime * 1.3 + fi * 2.1) * s * s * stretch, along); // (it sways, most at its end)
+    float dT = length(vec2(pt.x, along - clamp(along, 0.0, len))) - wide;
+    vec2 bc = vec2(0.0, len + 0.35 * bead);
+    float dB = length(pt - bc) - bead;
+    float dD = smin(dT, dB, 0.01);
+    for (int k = 0; k < 2; k++) {
+      float sk = fract(c * 1.9 + 0.43 * float(k) + hash1(fi + 40.0));
+      float pearl = neck * mix(1.5, 2.1, hash1(fi + float(k) + 51.0)) * smoothstep(0.0, 0.15, sk) * smoothstep(1.0, 0.85, sk);
+      dD = smin(dD, length(pt - vec2(0.0, sk * len)) - pearl, 0.005);
+    }
+    // (the drop that let go, falling, smaller as it goes)
+    float ft = clamp((c - 0.8) / 0.2, 0.0, 1.0);
+    vec2 dc = vec2(0.0, full + 0.012 + 0.55 * ft * ft);
+    float dF = length(pt - dc) - 0.026 * (1.0 - 0.45 * ft) * step(0.8, c);
+    float falling = step(dF, dD);
+    dD = min(dD, dF);
+    float cover = smoothstep(aa, -aa, dD);
+    // a soft shadow on its skin beside it
+    layer(acc, vec3(0.0), 0.2 * smoothstep(0.014, 0.0, dD) * (1.0 - cover));
+    if (cover <= 0.0) continue;
+    // which way its surface faces: a thread's, sideways; a bead's, all round
+    float ball = max(smoothstep(0.004, -0.004, dB - dT), falling);
+    vec2 centre = mix(bc, dc, falling);
+    float radius = mix(bead, 0.026 * (1.0 - 0.45 * ft), falling);
+    vec2 nf = mix(side * clamp(pt.x / wide, -1.0, 1.0), (side * (pt.x - centre.x) + down * (pt.y - centre.y)) / radius, ball);
+    vec2 nd = rot2(uFace.w) * nf; // (as the screen has it)
+    float nl = min(length(nd), 1.0);
+    vec3 n3 = vec3(nd / max(length(nd), 1e-4) * nl, sqrt(max(1.0 - nl * nl, 0.0)));
+    vec3 Hh = normalize(normalize(vec3(KEY_DIR * 0.9, 1.0)) + vec3(0.0, 0.0, 1.0));
+    float glint = pow(max(dot(n3, Hh), 0.0), 70.0);
+    float rim = nl * nl * nl; // (seen edge on, it mirrors more than it lets through)
+    float towards = clamp(dot(nd, KEY_DIR) * 0.5 + 0.5, 0.0, 1.0);
+    layer(acc, vec3(0.62, 0.56, 0.54) * (0.3 + 0.7 * towards), cover * (0.17 + 0.5 * rim));
+    layer(acc, vec3(0.012, 0.002, 0.003), cover * 0.35 * rim * (1.0 - towards)); // (dark just inside its far edge: its skin, bent through it)
+    layer(acc, vec3(0.85, 0.6, 0.55), cover * ball * 0.45 * smoothstep(0.35, 0.9, 1.0 - towards) * (1.0 - rim)); // (light gathered in the bead, on its far side)
+    layer(acc, vec3(1.0, 0.97, 0.94), cover * min(1.7 * glint + 0.35 * rim * towards * towards, 1.0));
   }
   // folds round its lips
   float lipFold = smoothstep(0.11, 0.0, G.mouth) * step(0.0, G.mouth);
@@ -670,7 +720,8 @@ vec4 evilFace(vec2 q, float aa, vec2 look, float jaw) {
   float gum = 0.1 * G.gap;
   float gums = inside * (smoothstep(gum * 1.5, gum * 0.9, G.r - G.R2) + smoothstep(gum * 1.3, gum * 0.8, G.low - G.r));
   layer(acc, vec3(0.07, 0.004, 0.009) * (0.5 + 0.5 * (1.0 - G.au * G.au)), min(gums, 1.0));
-  // strings of slime between its teeth, stretching as its jaw opens
+  // strings of spit between its teeth, stretching as its jaw opens (clear and
+  // wet, like its drool: milky, the dark of its mouth showing through, a glint down each)
   {
     const float NS = 14.0;
     float cs = NS * sign(G.u) * (G.au + 0.9 * G.au * G.au * G.au) / 1.9 + 0.25;
@@ -683,8 +734,9 @@ vec4 evilFace(vec2 q, float aa, vec2 look, float jaw) {
       float dStr = abs(fract(cs) - 0.5 - sag) * cws - 0.007 * (1.0 - 0.6 * sin(3.14159 * sAlong));
       dStr = max(dStr, max(a0 - G.r, G.r - a1));
       float str = inside * smoothstep(aa, -aa, dStr);
-      layer(acc, vec3(0.22, 0.15, 0.1), 0.7 * str);
-      layer(acc, vec3(0.8, 0.75, 0.65), 0.5 * str * smoothstep(0.3, 0.0, abs(fract(cs) - 0.5 - sag + 0.004 / max(cws, 1e-3))));
+      float edgeOn = smoothstep(-0.006, 0.0, dStr);
+      layer(acc, vec3(0.46, 0.42, 0.4), str * (0.16 + 0.34 * edgeOn));
+      layer(acc, vec3(1.0, 0.97, 0.94), 0.8 * str * smoothstep(0.2, 0.0, abs(fract(cs) - 0.5 - sag + 0.003 / max(cws, 1e-3))));
     }
   }
   // its teeth: yellowed and stained (darker toward the root), a dead grey

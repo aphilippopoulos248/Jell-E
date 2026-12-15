@@ -362,8 +362,12 @@ way a friend would, with its whole body, as it starts to answer.
   as you come close; and a grin spreads far too wide, a real hollow with
   its lips stretched back and its corners up by its eyes, with real teeth
   standing in it (incisors, canines and all: long, crowded, pointed, uneven,
-  red at the roots, one missing, strings of slime between them), lit by the
-  same lights as the jelly, and slime dripping off its lip. As the grin spreads
+  red at the roots, one missing, strings of spit between them), lit by the
+  same lights as the jelly. It drools: strings of spit off its bottom lip,
+  clear and wet (its skin shows through them, a glint runs down each), that
+  hang straight down however its head is tilted, sway, and slowly stretch
+  and thin, a bead swelling at the end and little pearls sliding down, until
+  the bead lets go and falls and the string springs back. As the grin spreads
   it laughs in its own voice (`sounds/evil-laugh.mp3`, corrupted like its
   evil voice; once it has finished talking), its jaw dropping and its body
   bobbing on every "ha", its head thrown back. It breathes, its head
@@ -383,6 +387,55 @@ way a friend would, with its whole body, as it starts to answer.
   its blips get there (`[mock]` ... `[evil]` in one reply; `jelle mock` while it's evil). Ask it to stop, or to be itself again, and it
   glitches back, shakes it off and giggles: just kidding. (It stops by
   itself after a couple of minutes otherwise.)
+- **The evil desktop (also a secret).** Tell it to turn on the evil desktop
+  (or to infect your computer with its sludge) and it turns evil, and takes
+  your whole computer the way its revenge takes a game board
+  (see [Games](#games): the same black and reds, sigil, claw marks and
+  eyes), only it all goes on working: every click goes through it.
+  - **The desktop** goes dark, spreading out from Jell-E: black, with a dull
+    red glow in the middle of it, flesh growing in from its edges, veined; a
+    dark red sigil turning slowly; claw marks torn across it; puddles and
+    runs of sludge, a puddle under some of the icons, sludge oozing down
+    over others. Your wallpaper isn't touched (it's all windows of Jell-E's
+    inside the desktop itself, behind your windows).
+  - **Its sludge** is what its evil body is made of, and looks it: dark,
+    wet, wine-red flesh, red where it's thin, strands of red inside it,
+    glistening. It hangs in drips from the top of the screen (a few of them
+    slowly stretching and letting a drop fall), clings to the screen's
+    sides, whose edges go dark, and pools on the taskbar, which goes a
+    sickly red, over some of the apps' buttons.
+  - **Your apps' windows** get it too, every one that's open and each new
+    one as it opens: lumpy along its top and running down it in drips,
+    thick in its corners, pooled along its bottom, splattered near its
+    sides. It goes about with the window when you move it, and a window in
+    front of another hides the other's.
+  - **Eyes** open in the sludge (in the desktop's puddles, and the screen's
+    top corners): when your cursor comes near one, or by themselves. They
+    watch your cursor wherever it goes, their pupils shrinking as you come
+    close, blink, and shut again.
+  - Now and then **the light fails** for a moment (the screen dims, in fits,
+    and glitches), or **a word flickers by**, too quick to be sure of.
+  - **Its music** plays behind it all: dark, slow and quiet, made on the
+    spot like its revenge's (a very low drone beating against itself, wind,
+    far-off voices, and now and then a music box a long way away, a groan,
+    something dragged, knocks, whispers, a slow heartbeat). It keeps out of
+    the way of a song Jell-E puts on.
+
+  It reads what's on the computer, whoever's it is: the desktop's icons from
+  the Shell, the taskbar's buttons from Windows-MCP's Snapshot, the open
+  windows (where, and which is in front) from the desktop helper, which
+  says so the moment one moves (every step of a drag: its sludge goes with
+  it, drawn again at once, only where it was and where it is now). Once it has spread it's still, but for the
+  drips and whatever's watching: next to nothing for the GPU to do. It stays
+  (and Jell-E stays evil) until you tell it to turn it off, or to stop being
+  evil, or pick "Clean up the evil desktop" in the tray menu: it all draws
+  back into Jell-E. Quitting Jell-E takes it away at once. `jelle evil
+  desktop` and `jelle evil desktop off` (not in `jelle help`) do it without
+  Claude. It's `desktop/infect.js`; `desktop/infect/sludge.js` draws the
+  sludge (shapes, colours, how fast it spreads), `desktop/infect/haunt.js`
+  the rest (how often eyes open, the light fails and words come: the
+  numbers at its top; `MUSIC_LEVEL`, how loud the music is), and the music
+  is `ambient` in `desktop/game/horror.js`.
 - Sad, upset, scared, grossed out or evil, it doesn't dance to music until
   that has passed. If it's already dancing when good news comes, it carries on, and
   celebrates with a cheer, a flash and the fireworks.
@@ -584,6 +637,48 @@ just upsets it (or makes it a good sport about it). `jelle revenge` (not in
 `jelle help`) starts its revenge straight away, to try it out, at the game
 whose board is up (tic-tac-toe if none is); `jelle revenge four` at four in
 a row, `jelle revenge cards` at crazy eights.
+
+**Blind Spot** (another secret) is its horror game, played on your whole
+desktop, in its evil desktop (see [Feelings](#feelings)): ask it to play
+Blind Spot, or `jelle blind spot`. It hunts your cursor, and your apps'
+windows are where you hide.
+
+- **You are your cursor.** The eyes in the sludge round the screen open and
+  shut. An open one sees whatever's in the dull red light round it: out in
+  the open there, it's seeing you. The screen's edges go red, your heart
+  goes louder and faster, and after about a second it has you: its grin
+  fills the screen, laughing. Three times, and you've lost (the desktop
+  stays its).
+- **Your apps are cover.** With your cursor over a window, it can't see you.
+  But while it's looking and can't find you, it eats the window you're in:
+  its sludge creeps over it, and once it's all sludge an eye opens on it and
+  it's no cover (for a while; windows heal, left alone). So you can't stay
+  in one. (No windows open, and it tells you to open some.)
+- **It comes looking.** Every so often everything goes quiet (it pauses
+  whatever music you have on: when the music stops, hide; it plays again
+  after), HIDE flickers up, and then all its eyes are open and see
+  everywhere for a few seconds. Be in a window.
+- **Five seals** are round your screens, placed from what's there: on a
+  button of your taskbar, on a desktop icon, in the open, and (if there's a
+  window to bury it under) one buried under a window, dim until you drag
+  the window off it. Hold your cursor on a seal for a couple of seconds and
+  it breaks (a ring closes round it); on a seal you're in the open, so pick
+  your moment. The seals broken and the times it has caught you are at the
+  top of the screen.
+- **Break all five** and its evil side is banished: it rages ("No one leaves
+  my game"), the light takes it, your desktop is clean, and it's itself
+  again, with no idea what happened.
+
+Nothing in your apps is touched: it only reads where your cursor and
+windows are, and pauses and resumes what's playing (Windows' media
+controls). Every click still goes through to what you clicked. Ways out
+besides winning or losing: ask it to stop, `jelle blind spot off`, "Stop
+Blind Spot" in the tray menu, Ctrl+Alt+Shift+J, turning the evil desktop
+off or asking it to stop being evil (Claude does that by itself if you seem
+really frightened), and after twelve minutes it's bored and lets you go.
+The game is `desktop/blindspot.js` (the numbers at its top: how long it
+watches and hunts, how far its eyes see, how fast it has you, how fast it
+eats a window, how long a seal takes), shown by `desktop/infect/hunt.js`.
 
 How it works: the Game tool (`desktop/games.js`) opens the board's window
 (`desktop/game/`: `game.html` with `board.js`, which draws all three of its
@@ -1008,260 +1103,11 @@ canvas that moves with it rather than on the whole screen, redraws at most
 60 times a second (30 while it's just resting), and only renders the patch of
 swirly background it refracts.
 
-## Project layout
+## How it's built
 
-```
-Jell-E/
-├── index.html              page shell, loads the scripts in order
-├── README.md
-├── package.json            for the desktop pet (`npm start`)
-├── .env.example            settings for the desktop pet (copy to .env, add your API keys)
-├── css/
-│   └── style.css           full-screen canvas, corner caption, fallback message, speech bubble
-├── desktop/                the desktop pet (Electron)
-│   ├── main.js             the overlay window, cursor feed, click-through, tray icon, chat box; puts the parts below together
-│   ├── cli.js              the `jelle` command (on and off, sub/api, voice on/off, listen on/off, music; `jelle help`)
-│   ├── preload.js          bridge between the page and the app (window.jelleDesktop)
-│   ├── pet.html            page for the overlay: the same scripts as index.html, plus the pet's own
-│   ├── settings.js         reads .env: the API keys, which model, which tools, which voice; saves the switches
-│   ├── util.js             small helpers the app's modules share
-│   ├── chat.js             what Jell-E says: talks to Claude, streams the replies, runs its tool calls
-│   ├── claude-code.js      the same through Claude Code, on your Claude subscription (`jelle sub`), with Jell-E's tools
-│   ├── claude-code-pipe.js the tool server Claude Code starts: a pipe back to Jell-E
-│   ├── voice.js            Jell-E saying it out loud: has ElevenLabs speak each sentence, sends the sound to the page
-│   ├── ears.js             Jell-E hearing you: "Hey Jell-E" and "Bye Jell-E", what you say goes to chat.js; downloads its ears
-│   ├── ears-worker.js      the speech recognition (sherpa-onnx), in a process of its own
-│   ├── music.js            the Music tool: songs from YouTube (yt-dlp), Spotify, what's playing; `jelle play`/`sing`/`jam`/`stop`
-│   ├── lyrics.js           a song's words, timed line by line (from LRCLIB), for singing along
-│   ├── hands.js            Jell-E using the computer: runs Claude's tool calls, buds on the buttons it presses, stopping
-│   ├── mouse.js            the Mouse tool: whether Jell-E may use your mouse (not unless you say so)
-│   ├── touch.js            clicking, typing and scrolling without the mouse
-│   ├── keys.js             typing a key at a time, at a pace apps keep up with (Windows-MCP's key sender)
-│   ├── windows-mcp.js      runs Windows-MCP (with uv) and talks to it as an MCP client
-│   ├── morph.js            the Morph tool: Claude draws a shape for Jell-E to turn into
-│   ├── zoom.js             the Zoom tool: up close in the middle of the screen, and back (`jelle zoom`)
-│   ├── games.js            the Game tool: tic-tac-toe in a window of its own, Jell-E's moves, cheating and getting caught, its notes for Claude (`jelle tictactoe`)
-│   ├── tictactoe.js        tic-tac-toe's rules, and how Jell-E picks its moves (minimax, with slips)
-│   ├── four.js             four in a row in a window of its own: Jell-E's moves, cheating at it (`jelle four`)
-│   ├── cards.js            crazy eights in a window of its own: Jell-E's moves, cheating at it (`jelle cards`)
-│   ├── crazyeights.js      crazy eights' rules, and how Jell-E picks its cards (with slips; rigged in its revenge)
-│   ├── fourinarow.js       four in a row's rules, and how Jell-E picks its moves (alpha-beta search, with slips)
-│   ├── revenge.js          its revenge (at any of the games): every screen taken over until you beat it, the clock, the jumpscares, the ways out
-│   ├── game-preload.js     bridge between a game's window and the app (window.jelleGame)
-│   ├── game/               a game's window: game.html, board.js (the board, cute or demonic, and the dark of the other screens), game.css, horror.js (its sounds), grin.js (its grin in your face, the jumpscares); four.html, four.js, four.css (four in a row's board); cards.html, cards.js, cards-art.js, cards.css (crazy eights' table and cards, cute and evil)
-│   ├── go.js               the Go tool: following the cursor, staying, going somewhere
-│   ├── screens.js          which monitor Jell-E is on (its window covers it, taskbar and all), and travelling between them
-│   ├── tasks.js            sends a bud to an app's desktop icon or taskbar button, or a button, before Jell-E uses it
-│   ├── desktop-helper.js   runs desktop-helper.ps1 and talks to it
-│   ├── desktop-helper.ps1  where icons, taskbar buttons, windows and text fields are; pressing and scrolling things without the mouse; what's playing
-│   ├── prompt.html         the chat box that pops up under Jell-E
-│   ├── prompt-preload.js   bridge between the chat box and the app (window.jelleChat)
-│   └── icon.js             draws the tray icon in code
-└── js/
-    ├── config.js           ★ every tunable number (size, stretch, face, bloom…)
-    ├── main.js             entry point: wires input → simulation → renderer, runs the loop
-    ├── core/
-    │   ├── math.js         small maths helpers (clamp, smoothstep, …)
-    │   ├── gl.js           WebGL 2 helpers (shader programs, render targets)
-    │   ├── pointer.js      mouse / touch position in world units
-    │   └── fft.js          fast Fourier transform (for listening to music)
-    ├── sim/
-    │   ├── creature.js     soft-body physics of the blob (spring head, Verlet body, lobes)
-    │   ├── face.js         where the face sits, where it looks, and its expressions
-    │   ├── droplets.js     splash droplets (emit, cohesion, evaporation)
-    │   ├── buds.js         desktop pet: the pieces Jell-E splits off to do tasks
-    │   ├── morph.js        desktop pet: turning into a shape (outline → distance field + balloon-like puff)
-    │   ├── close-up.js     desktop pet: zooming in: how close up it is, drawn bigger around its middle
-    │   ├── travel.js       desktop pet: where Jell-E goes (its spot, following, trips to tasks, crossing screens)
-    │   ├── groove.js       desktop pet: hearing music: the beat (tempo and phase), a song's parts (breaks, big parts), the kick, bass, melody, vocals and the rest, how loud it is
-    │   ├── dance.js        desktop pet: dancing to it: the moves for each part of a song, jumping around, squash and stretch, colours, its face
-    │   ├── dj.js           desktop pet: DJing: the ring of eight musical droplets, each moving to its part of the music
-    │   └── sing.js         desktop pet: singing along: syllables, mouth shapes, feeling
-    ├── render/
-    │   ├── renderer.js     render passes: background → jelly → bloom → screen
-    │   └── bud-views.js    desktop pet: a small canvas for each bud that's away from Jell-E
-    ├── ui/
-    │   ├── speech.js       desktop pet: the speech bubble that follows Jell-E
-    │   ├── voice.js        desktop pet: plays what Jell-E says out loud, and how loud it is right now (for the mouth)
-    │   ├── music.js        desktop pet: plays songs, listens to the computer's sound, feeds groove.js
-    │   ├── ears.js         desktop pet: the microphone, sent to the app at 16 kHz; how loud you are; the chimes
-    │   └── caption.js      desktop pet: the caption beside Jell-E with what it hears you say
-    └── shaders/
-        ├── fullscreen.js   shared vertex shader
-        ├── background.js   procedural swirl of blue silk sheets
-        ├── jelly.js        the blob: signed distance field, glass shading, the face
-        └── post.js         bloom and final tone mapping
-```
-
-The scripts are plain (non-module) scripts sharing one `window.JellE` namespace,
-so the page also works when opened straight from disk (`file://`).
-The desktop pet runs the very same scripts, plus a few of its own; `js/main.js`
-notices the app's `window.jelleDesktop` bridge and switches to pet mode.
-
-## Working on it
-
-There are two halves. `js/` is the page: it runs in the browser and in the
-pet's window, so it can't use Node. `desktop/` is the Electron app around it
-(plain Node modules), which is where the API keys, Windows-MCP and anything
-else that reaches outside the page lives. They only talk through the bridge
-in `desktop/preload.js`. `npm start` runs the pet attached to the terminal,
-so you see its logs.
-
-Where things go:
-
-- **A new page script**: a file in `js/` under what it is (`core`, `sim`,
-  `render`, `ui`, `shaders`), wrapped like the others, adding itself to
-  `window.JellE`. Add its `<script>` tag to **both** `index.html` and
-  `desktop/pet.html`, above the scripts that use it (the order matters;
-  pet-only scripts go in `pet.html` alone). `js/main.js` only wires things
-  together: behaviour belongs in a file of its own.
-- **Numbers you might tune** go in `js/config.js`. A number that's part of
-  how something works stays a named constant at the top of its file.
-- **Shared helpers**: `J.math` (`js/core/math.js`) on the page and
-  `desktop/util.js` in the app, rather than another copy of `clamp`.
-- **A limit shared with a shader** (like `MAX_DROPS`) is written once, in
-  the shader's `.js` file, and pasted into the GLSL from there.
-- **A message between the app and the page**: a `jelle:…` channel. Add it
-  to `desktop/preload.js` (that file is the list of them all, with what
-  each carries), send or listen for it in the module whose feature it is,
-  and handle it on the page in `js/main.js`.
-- **A new tool of Jell-E's own** (like Morph, Go and Mouse): a module in `desktop/`
-  with a class that has `tool` (the definition Claude gets) and
-  `run(input)` (does a call and resolves with `{ ok, content }`, see
-  `toolResult` in `desktop/util.js`). Add it to `ownTools` in
-  `desktop/main.js`; if Claude needs telling when to use it, say so in the
-  system prompt in `desktop/chat.js`.
-- **A new setting**: a line in `.env.example`, read in `desktop/settings.js`.
-- **Something new to ask about the desktop**: a case in the switch at the
-  bottom of `desktop/desktop-helper.ps1`, a few lines in the list at its
-  top, and a call from `desktop/tasks.js` (looking) or `desktop/touch.js`
-  (pressing). The helper never moves the mouse or sends keys: those are
-  Windows-MCP's.
-- **The mouse rule**: anything new that would move or click the real mouse
-  has to go through `desktop/hands.js`, which checks `mouse.allowed` first.
-  If Windows-MCP gains another tool that uses the mouse, add it to
-  `MOUSE_TOOLS` in `desktop/touch.js` (and say there what to do instead).
-- **A newer Windows-MCP**: `VERSION` and the tool lists in
-  `desktop/windows-mcp.js`, and the tool names `desktop/hands.js` goes by
-  (`POINTED`, `TYPING`, `ACTS`), in case any were renamed. Typing without
-  the mouse leans on how its Shortcut tool reads keys (`keysFor` in
-  `desktop/touch.js`): check that still types what it's given.
-
-## How it's made
-
-**Physics** (`js/sim/creature.js`): the blob's core is a short chain of 7
-nodes. The front node is pulled to the cursor by a damped spring. The rest
-follow using Verlet integration with soft distance constraints and Laplacian
-smoothing, which only ever removes curvature, so the body can't whip or fold.
-The chain's length is a bouncy spring driven by the head's speed, so the blob
-stretches when it moves and squashes when it stops. Radii shrink as it
-stretches to keep the volume believable.
-
-The blob also keeps a **heading**: the direction it faces. It turns toward
-the smoothed direction of travel, but only once it's really moving, and never
-faster than `turnRate`. The lobes are laid out in this heading frame rather than
-along the spine. The spine is so short at rest that the tiniest mouse movement
-could flip it round, and the lobes used to spin with it.
-
-Around the core sit a few **lobes**: separate little masses on underdamped
-springs, anchored along the body. Because they have inertia they trail behind,
-slide around in turns and slosh when the blob stops, which makes it move like
-liquid. Their anchors and sizes also drift slowly, so the outline is always
-lumpy and changing. At speed they tuck in toward the axis, so a moving blob
-reads as a smooth teardrop rather than a cloud.
-
-**Centring**: each frame the blob's silhouette is sampled on a small grid to
-find its centre of area. The head aims ahead of the cursor by exactly the
-distance that puts the *resting* shape's centre on the cursor. It deliberately
-uses the rest length and where the lobes want to be, not where they are, so
-stretching and sloshing can't push the target ahead and cause overshoot.
-
-**Face** (`js/sim/face.js` and `faceInk()` in `js/shaders/jelly.js`): the
-face springs along with the blob's centre (moving toward the head as it
-stretches) and looks the way the blob is travelling. It slides that way and
-shifts its features a bit further, which reads as the head turning. A check
-against the silhouette keeps the eyes and mouth from ever sliding off the
-edge. The nearer eye also
-grows slightly. A small state machine picks the expression (rest, moving,
-peek, giggle, cheer) and eases between them: eyes morph between `^` arcs and
-open sparkly ovals, the mouth between `ω` and an open smile with a tongue, and
-the joy marks pop in on a bouncy spring. Everything is drawn as 2D distance
-fields, slightly lensed by the curved surface, on top of the glossy
-reflections with just a faint sheen over it, so a highlight never hides an eye.
-
-**Shape** (`js/shaders/jelly.js`): each core node, plus a spline midpoint
-between neighbours, becomes a sphere. The spheres are merged with a normalised
-exponential soft-min, which gives one perfectly smooth surface (mirror-like
-highlights show every kink, so this matters). Lobes and droplets are blended in
-with a polynomial smooth-min, which gives the gooey joins and stretchy strands.
-
-**Rendering**: the camera looks straight down at a shape that's symmetric
-around its middle plane. A pixel is on the blob exactly when the distance
-field at depth 0 is negative, so each pixel needs one test plus a short
-bisection for the surface height, with no general ray marching. The shading
-then layers:
-refraction of the wallpaper (with colour dispersion and a frosted blur from
-mipmaps), Beer–Lambert absorption, milky scattering, a caustic line inside the
-lower edge, the face, Fresnel reflections of soft-box lights, a horizon rim,
-thin-film iridescence, an outer glow and a soft drop shadow. HDR bloom and a
-neutral tone mapper finish it off.
-
-**Performance**: only pixels inside the blob's bounding box run the jelly
-shader. If the frame rate drops below `render.targetFps`, the resolution is
-lowered automatically (down to `render.minScale`).
-
-**Desktop pet** (`desktop/` and the `pet` parts of the code): the app opens a
-transparent, always-on-top window over the screen that ignores the mouse. The
-window can't see the cursor, so every frame the page asks the app where it is.
-When the cursor is over Jell-E the page tells the app to stop ignoring the
-mouse, so that one click lands on Jell-E. The renderer then works in world
-units scaled by `pet.scale` and draws with transparency: premultiplied colour
-plus alpha all the way through, with the glow and bloom given just enough
-alpha to show up as light over whatever is underneath. There's no wallpaper
-to refract, so Jell-E refracts a small patch of the swirl that travels along
-with it, lagging a little when it moves. That patch is blurred more than in
-the browser: the swirl's crisp sheet edges, seen only through the jelly,
-looked like a seam with rainbow fringes.
-
-The canvas itself is only a rectangle fitted around Jell-E and its droplets,
-which moves with it (snapped to whole pixels). It grows at once when droplets
-fly further and shrinks back a moment after they're gone. A transparent
-canvas covering the whole screen costs a lot of GPU time just to composite
-each frame, even with nothing on it. On a laptop's integrated GPU, the small
-canvas plus the frame rate caps took the pet from about 75% GPU use to about
-6% while resting (around 25% while racing around with droplets flying).
-
-**Getting around** (`js/sim/travel.js`): the pet doesn't chase the cursor
-like the browser version does. Each frame it works out the point Jell-E is
-heading for (its spot, a little way behind the cursor it's following, or
-just short of the next button to press) and glides that point along: up to
-speed, cruising, then braking to arrive. The blob's head is pulled toward
-the point as usual, so Jell-E stretches as it sets off and wobbles to a stop.
-To get to another monitor it heads past the edge the two share, the app
-moves the window over once it's out of sight, and it comes in from the
-matching edge.
-
-**Buds** (`js/sim/buds.js`, `js/render/bud-views.js`): a bud is a core sphere
-plus three lumps that churn around it, and trail behind it like a teardrop
-when it flies. Near Jell-E it's drawn as part of Jell-E's body, with the same
-smooth blend as the droplets, which gives the stretchy strand when it pinches
-off or melts back in. Once it's away, it moves to a small canvas of its own,
-drawn by a second renderer the same way. That way Jell-E's canvas never has
-to stretch across the screen to reach an icon. The swap happens within one
-frame, after the strand has snapped, so you can't see it.
-
-**Voice** (`desktop/voice.js`, `js/ui/voice.js`): the app follows the reply
-as Claude writes it and, each time a sentence is finished, has ElevenLabs
-speak everything that's ready, one request at a time, with the end of what
-came before sent along so the next bit follows on naturally. The sound comes
-back as MP3 and goes to the page, which plays the pieces one after another.
-The page measures how loud the voice is at each frame, and that opens and
-closes the mouth. The sound output is only held open while Jell-E is
-speaking: left open all day, it could keep the computer from going to sleep.
-A higher voice (`JELLE_VOICE_PITCH`) is made the way a tape played fast is:
-ElevenLabs is asked to speak that much more slowly, and the page plays the
-sound back that much faster, so it comes out higher, and smaller-sounding,
-at its usual pace.
+[ARCHITECTURE.md](ARCHITECTURE.md) has the parts and how they talk to each
+other, what every file is for, where new things go, and how the jelly itself
+is made.
 
 ## Tweaking
 

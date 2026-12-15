@@ -8,12 +8,13 @@
  * in .env and switch a running Jell-E straight away; they don't start one.
  * The music commands (play, sing, dj, jam, stop), zooming in and out, the
  * feelings (celebrate, comfort, upset, blush, excited, scared, disgusted,
- * forgive, and a secret one), tic-tac-toe, four in a row and crazy eights (and a secret: revenge) go to the running Jell-E,
+ * forgive, and a secret one), tic-tac-toe, four in a row and crazy eights (and secrets: revenge, the evil desktop) go to the running Jell-E,
  * which starts first if it's off (except to stop or to zoom out).
  *
  * Set it up once with `npm link` in the project folder (see README.md).
  *
- * It launches the app (desktop/main.js) in the background with the command,
+ * It launches the app (desktop/main.js) in the background with the command
+ * (desktop/commands.js lists the ones the app knows),
  * prints the one line the app reports back, and returns. The app's
  * single-instance lock does the rest: a second launch passes the command to
  * the running Jell-E and exits.
@@ -66,7 +67,7 @@ const HELP = `usage: jelle [command]
 
 sub, api, voice and listen are saved in .env and switch a running Jell-E straight away.`;
 
-// What was typed (`voice on` is two words) -> the app's --jelle= command.
+// What was typed (`voice on` is two words) -> the app's --jelle= command (desktop/commands.js).
 const COMMANDS = {
   '': 'toggle', toggle: 'toggle', on: 'on', off: 'off',
   sub: 'sub', subscription: 'sub', api: 'api',
@@ -77,6 +78,8 @@ const COMMANDS = {
   four: 'four', 'four in a row': 'four', fourinarow: 'four', '4 in a row': 'four', 'connect four': 'four', connect4: 'four',
   cards: 'cards', 'crazy eights': 'cards', crazyeights: 'cards', 'crazy 8s': 'cards', 'crazy 8': 'cards', eights: 'cards',
   revenge: 'revenge', 'revenge four': 'revenge-four', 'revenge cards': 'revenge-cards', // (secrets: not in HELP)
+  'evil desktop': 'infect', 'evil desktop on': 'infect', 'evil desktop off': 'infect-off', infect: 'infect', 'infect off': 'infect-off', // (secrets too: the evil desktop)
+  'blind spot': 'blindspot', blindspot: 'blindspot', 'blind spot off': 'blindspot-off', 'blindspot off': 'blindspot-off', 'blind spot stop': 'blindspot-off', // (...and its game there)
 };
 const words = process.argv.slice(2).join(' ').trim().replace(/\s+/g, ' ');
 const typed = words.toLowerCase();

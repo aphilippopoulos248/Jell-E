@@ -236,7 +236,6 @@ class Tasks {
     return this._visit({ x: lens.x + lens.w * 0.1, y: lens.y + lens.h * 0.1, size: 40, backdrop, lens, onDesktop: false });
   }
 
-  /** Sends a bud to the close button of the window in front (for Alt+F4), like visitPoint. */
   /**
    * Sends a bud to a spot in one of Jell-E's own windows (a square of a
    * game's board: desktop/games.js): (x, y) its middle and `size` across, in
@@ -253,6 +252,7 @@ class Tasks {
     return this._visit({ x: lx, y: ly, size, onDesktop: false, stay: true, backdrop: null });
   }
 
+  /** Sends a bud to the close button of the window in front (for Alt+F4), like visitPoint. */
   async visitClose() {
     if (!this.win.isVisible()) return null;
     const answer = await this._ask('active', { ignorePid: process.pid });

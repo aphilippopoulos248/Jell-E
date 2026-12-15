@@ -5,6 +5,12 @@
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
+/** A random number from a to b. */
+const rand = (a, b) => a + Math.random() * (b - a);
+
+/** One of a list, at random. */
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -33,4 +39,21 @@ function sendTo(win, channel, message) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, message);
 }
 
-module.exports = { clamp, sleep, toolResult, point, sendTo };
+/**
+ * The BrowserWindow options every one of Jell-E's windows has: see-through,
+ * with no frame, its size its own, and shown once it's ready. Each window
+ * adds where it goes, its page's bridge (a ...-preload.js) and the rest.
+ */
+const SEE_THROUGH = {
+  transparent: true,
+  backgroundColor: '#00000000',
+  frame: false,
+  hasShadow: false,
+  resizable: false,
+  minimizable: false,
+  maximizable: false,
+  fullscreenable: false,
+  show: false,
+};
+
+module.exports = { clamp, rand, pick, sleep, toolResult, point, sendTo, SEE_THROUGH };

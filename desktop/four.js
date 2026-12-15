@@ -26,7 +26,7 @@
 const { BrowserWindow } = require('electron');
 const path = require('path');
 const F = require('./fourinarow');
-const { toolResult: result, sendTo, sleep } = require('./util');
+const { SEE_THROUGH, pick, rand, sendTo, sleep, toolResult: result } = require('./util');
 
 const BOARD = { width: 402, height: 590 }; // the board's window (DIP)
 const NICE = { depth: 5, slip: 0.15 };     // how well it plays (desktop/fourinarow.js): you win about half the time if you think ahead
@@ -34,8 +34,6 @@ const THINK = [600, 1200];                 // ms it thinks before a move
 const DROP_MS = 420;                       // about how long a disc takes to fall and settle (the page's drop)
 const SAY_AFTER = 750;                     // ms after a game ends that it says how it went (once the four light up)
 
-const rand = (a, b) => a + Math.random() * (b - a);
-const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 /** What Jell-E says by itself while it plays (without Claude). */
 const SAYS = {
@@ -152,20 +150,12 @@ class FourInARow {
   _open() {
     const area = this.screens.current.workArea;
     const win = new BrowserWindow({
+      ...SEE_THROUGH,
       x: Math.round(area.x + area.width * 0.6 - BOARD.width / 2),
       y: Math.round(area.y + Math.max((area.height - BOARD.height) / 2, 0)),
       ...BOARD,
       title: 'Four in a Row with Jell-E',
-      transparent: true,
-      backgroundColor: '#00000000',
-      frame: false,
-      hasShadow: false,
-      resizable: false,
-      maximizable: false,
-      minimizable: false,
-      fullscreenable: false,
       alwaysOnTop: true, // (Jell-E's own window is above it: its bud lands on the columns)
-      show: false,
       webPreferences: { preload: path.join(__dirname, 'game-preload.js') },
     });
     win.setMenu(null);

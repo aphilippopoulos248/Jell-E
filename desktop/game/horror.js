@@ -19,6 +19,10 @@
  *     (its own voice, recorded: setLaugh, laugh).
  * hush() fades the music to silence (the moment before a jumpscare);
  * unhush() brings it back.
+ *
+ * The evil desktop (desktop/infect/haunt.js) has a score of its own, made of
+ * the same things but darker, slower and quieter, to go on behind whatever
+ * you're doing: ambient().
  */
 (function () {
   'use strict';
@@ -416,7 +420,7 @@
       const t = this.now;
       this.music.gain.cancelScheduledValues(t);
       this.music.gain.setValueAtTime(Math.max(this.music.gain.value, 0.0001), t);
-      this.music.gain.exponentialRampToValueAtTime(1, t + ms / 1000);
+      this.music.gain.exponentialRampToValueAtTime(this.musicLevel || 1, t + ms / 1000); // (the evil desktop's score is quieter: ambient)
       this.nextBeat = Math.max(this.nextBeat, t + 0.3);
     }
 
@@ -428,6 +432,248 @@
       this.master.gain.cancelScheduledValues(t);
       this.master.gain.setValueAtTime(this.master.gain.value, t);
       this.master.gain.linearRampToValueAtTime(0, t + ms / 1000);
+    }
+
+    // ---- the evil desktop: its music (desktop/infect/haunt.js) ----------------------------
+
+    /**
+     * The evil desktop's score: darker and slower than its revenge's, and
+     * quieter (it's behind whatever you're doing; `level`, 0..1). A very low
+     * drone that beats against itself, a growl breathing under it, a
+     * tritone that comes and goes; wind in a big empty room, and a thin
+     * whistle of it, wandering; far-off voices, not quite in tune with each
+     * other. And now and then, with long silences between (_haunt): the
+     * music box, further away and an octave down; a groan from somewhere
+     * below; something heavy being dragged; knocks; whispers; a slow
+     * heartbeat that fades in, and out again. Fades in over `fade` s.
+     */
+    ambient(fade = 8, level = 0.6) {
+      const ctx = this._ensure();
+      if (this.ambientOn) return;
+      this.ambientOn = true;
+      const t = ctx.currentTime;
+      this.master.gain.cancelScheduledValues(t);
+      this.master.gain.setValueAtTime(0.9, t);
+      this.music.gain.cancelScheduledValues(t);
+      this.music.gain.setValueAtTime(0.0001, t);
+      this.music.gain.exponentialRampToValueAtTime(level, t + fade);
+      this.musicLevel = level;
+      this.sfx.gain.value = Math.min(1, level * 1.2);
+      this.wet.gain.value = 0.7; // (a bigger, emptier room)
+      const go = (node) => {
+        node.start(t);
+        return node;
+      };
+      // (something that swells and sinks by itself: `param` between about base - depth and base + depth, every 1 / hz s)
+      const sway = (param, hz, depth) => go(this._osc('sine', hz)).connect(this._gain(depth)).connect(param);
+
+      // the drone: two subs a fraction of a hertz apart, beating slowly, and their octave (for small speakers)
+      for (const [f, g] of [[27.5, 0.14], [27.82, 0.14], [55, 0.085], [55.23, 0.085]]) go(this._osc('sine', f)).connect(this._gain(g)).connect(this.music);
+      // the growl: detuned saws under a filter that breathes
+      const growl = this._gain(0.14);
+      const lp = this._filter('lowpass', 105, 5);
+      growl.connect(lp).connect(this.music);
+      lp.connect(this._gain(0.3)).connect(this.reverb);
+      for (const [type, f] of [['sawtooth', 41.2], ['sawtooth', 41.2 * 1.006], ['sawtooth', 55 * 0.994], ['triangle', 82.4 * 1.004]]) go(this._osc(type, f)).connect(growl);
+      sway(lp.frequency, 0.05, 50);
+      // a tritone over the drone's root, coming and going
+      const wrong = this._gain(0.035);
+      go(this._osc('triangle', 77.78)).connect(wrong).connect(this._filter('lowpass', 320, 0.7)).connect(this.music);
+      wrong.connect(this._gain(0.6)).connect(this.reverb);
+      sway(wrong.gain, 0.021, 0.035);
+
+      // wind, breathing
+      const windG = this._gain(0.045);
+      go(this._noise()).connect(this._filter('bandpass', 420, 0.8)).connect(windG);
+      windG.connect(this.music);
+      windG.connect(this.reverb);
+      sway(windG.gain, 0.09, 0.04);
+      // ...and a thin whistle of it, wandering
+      const thin = this._filter('bandpass', 1900, 30);
+      const thinG = this._gain(0.05);
+      go(this._noise()).connect(thin).connect(thinG).connect(this.reverb);
+      thinG.connect(this._gain(0.25)).connect(this.music);
+      sway(thin.frequency, 0.031, 520);
+      sway(thinG.gain, 0.047, 0.045);
+
+      // far-off voices: semitones apart, each swelling in its own time, all of it in the room's echo
+      const voices = this._gain(1);
+      voices.connect(this._filter('lowpass', 1000, 0.5)).connect(this.reverb);
+      voices.connect(this._gain(0.2)).connect(this.music);
+      [[110, 0.016], [116.54, 0.013], [233.08, 0.008], [246.94, 0.007], [349.23, 0.0045], [369.99, 0.004]].forEach(([f, g], i) => {
+        const v = this._gain(g);
+        go(this._osc('sine', f * Math.pow(2, rand(-10, 10) / 1200))).connect(v).connect(voices);
+        sway(v.gain, 0.017 + 0.011 * i, g * 0.95);
+      });
+
+      this.haunts = {
+        phrase: t + rand(16, 30), groan: t + rand(22, 45), whisper: t + rand(28, 55), knock: t + rand(45, 90), drag: t + rand(60, 120),
+        heartFrom: t + rand(30, 60), heartTo: 0, heartLen: 0,
+      };
+      this.hauntTimer = setInterval(() => this._haunt(), 120);
+    }
+
+    /** The evil desktop's score, over: it fades away over `ms`. */
+    ambientStop(ms = 2000) {
+      clearInterval(this.hauntTimer);
+      this.ambientOn = false;
+      this.stop(ms);
+    }
+
+    /** The evil desktop's score: what happens now and then. */
+    _haunt() {
+      const t = this.now;
+      const h = this.haunts;
+      if (this.hushed) return;
+      // the music box: a phrase of its lullaby, slower, an octave down, far away
+      if (t > h.phrase) {
+        const phrase = LULLABY[Math.floor(Math.random() * LULLABY.length)];
+        const slow = rand(1.45, 1.9);
+        let at = t + 0.1;
+        for (const [note, beats] of phrase) {
+          if (note !== null) {
+            let n = note - 12;
+            if (Math.random() < 0.1) n += Math.random() < 0.5 ? -1 : 1; // (a wrong note)
+            this._bell(midi(n) * Math.pow(2, rand(-22, 22) / 1200), at);
+            if (Math.random() < 0.06) this._bell(midi(n), at + 0.14); // (it stutters)
+          }
+          at += beats * BEAT * slow * rand(0.9, 1.15);
+          if (Math.random() < 0.07) break; // (it stops, mid-phrase)
+        }
+        h.phrase = at + rand(30, 75);
+      }
+      if (t > h.groan) {
+        this._groan();
+        h.groan = t + rand(45, 110);
+      }
+      if (t > h.whisper) {
+        this.whisper();
+        h.whisper = t + rand(30, 80);
+      }
+      if (t > h.knock) {
+        this.knock();
+        h.knock = t + rand(70, 150);
+      }
+      if (t > h.drag) {
+        this._drag();
+        h.drag = t + rand(90, 180);
+      }
+      // its heart, slow: it fades in for a while, and out again
+      if (!h.heartTo && t > h.heartFrom) {
+        h.heartLen = rand(14, 24);
+        h.heartTo = t + h.heartLen;
+        this.nextBeat = t + 0.4;
+      }
+      if (h.heartTo) {
+        while (this.nextBeat < t + 0.3 && this.nextBeat < h.heartTo) {
+          const level = 0.2 * Math.sin(Math.PI * (1 - (h.heartTo - this.nextBeat) / h.heartLen));
+          this._thump(this.nextBeat, level);
+          this._thump(this.nextBeat + 0.19, level * 0.7);
+          this.nextBeat += 60 / 44;
+        }
+        if (t > h.heartTo) {
+          h.heartTo = 0;
+          h.heartFrom = t + rand(50, 120);
+        }
+      }
+    }
+
+    /** A groan from somewhere below: a low voice sinking, off to one side, in the room's echo. */
+    _groan() {
+      const ctx = this.ctx;
+      const t = ctx.currentTime + 0.05;
+      const len = rand(3.2, 5);
+      const f = rand(82, 104);
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = rand(-0.7, 0.7);
+      const out = this._gain(1);
+      out.connect(pan).connect(this.music);
+      out.connect(this._gain(1.4)).connect(this.reverb);
+      for (const k of [1, 1.009, 0.5]) {
+        const o = this._osc('sawtooth', f * k);
+        o.frequency.setValueAtTime(f * k * 1.04, t);
+        o.frequency.linearRampToValueAtTime(f * k, t + 0.9);
+        o.frequency.exponentialRampToValueAtTime(f * k * rand(0.66, 0.76), t + 1.1 + len);
+        // (a throat: the mouth of it closing as it sinks)
+        const mouth = this._filter('bandpass', 430, 2.5);
+        mouth.frequency.setValueAtTime(480, t);
+        mouth.frequency.exponentialRampToValueAtTime(230, t + 1.1 + len);
+        this._burst(o, [mouth, this._filter('lowpass', 800, 0.7)], out, t, k === 0.5 ? 0.05 : 0.075, 1.1, len);
+      }
+    }
+
+    /** Something heavy, dragged across a floor a long way off: scraping in fits and starts, and a bump. */
+    _drag() {
+      const ctx = this.ctx;
+      let t = ctx.currentTime + 0.05;
+      const pan = ctx.createStereoPanner();
+      const from = Math.random() < 0.5 ? -1 : 1;
+      pan.pan.setValueAtTime(from * 0.8, t);
+      pan.pan.linearRampToValueAtTime(from * 0.2, t + 5);
+      const out = this._gain(1);
+      out.connect(pan).connect(this._gain(0.5)).connect(this.music);
+      out.connect(this._gain(1.2)).connect(this.reverb);
+      for (let i = 0, n = Math.round(rand(3, 5)); i < n; i++) {
+        const len = rand(0.5, 1.3);
+        this._burst(this._noise(), [this._filter('bandpass', rand(150, 260), 1.2), this._filter('lowpass', 600, 0.7)], out, t, rand(0.1, 0.18), 0.25, len);
+        t += len + rand(0.25, 0.9);
+      }
+      const o = this._osc('sine', 62);
+      o.frequency.setValueAtTime(62, t);
+      o.frequency.exponentialRampToValueAtTime(34, t + 0.3);
+      this._burst(o, [], out, t, 0.22, 0.005, 0.5);
+    }
+
+    // ---- the evil desktop's game, Blind Spot (desktop/infect/hunt.js) -----------------------
+
+    /** One beat of your heart, `level` loud (0..1): it has seen you. (Heard over the music gone quiet.) */
+    heartbeat(level = 0.5) {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.02;
+      for (const [after, k] of [[0, 1], [0.17, 0.7]]) {
+        const o = this._osc('sine', 70);
+        o.frequency.setValueAtTime(70, t + after);
+        o.frequency.exponentialRampToValueAtTime(36, t + after + 0.14);
+        this._burst(o, [], this.sfx, t + after, 0.7 * level * k, 0.006, 0.22);
+      }
+    }
+
+    /** One of its seals, broken: a bell struck sour, far off, and something breathing out. */
+    sealBroken() {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.02;
+      const out = this._gain(1);
+      out.connect(this.sfx);
+      out.connect(this._gain(0.9)).connect(this.reverb);
+      for (const [n, after, peak] of [[69, 0, 0.11], [72.1, 0.09, 0.085], [77.94, 0.2, 0.06]]) {
+        for (const [k, level, len] of [[1, 1, 2.2], [2, 0.26, 1.1], [2.76, 0.17, 0.6]]) this._burst(this._osc('sine', midi(n) * k), [], out, t + after, peak * level, 0.004, len);
+      }
+      const breath = this._filter('bandpass', 900, 1.2);
+      breath.frequency.setValueAtTime(1400, t);
+      breath.frequency.exponentialRampToValueAtTime(300, t + 1.2);
+      this._burst(this._noise(), [breath], out, t + 0.05, 0.1, 0.08, 1.2);
+    }
+
+    /** It's about to look for you: everything stops, and a breath is drawn in, rising. */
+    inhale(ms = 1500) {
+      const ctx = this._ensure();
+      const t = ctx.currentTime + 0.02;
+      const len = ms / 1000;
+      const bp = this._filter('bandpass', 300, 2.2);
+      bp.frequency.setValueAtTime(260, t);
+      bp.frequency.exponentialRampToValueAtTime(1700, t + len);
+      const g = this._gain(0);
+      bp.connect(g);
+      g.connect(this.sfx);
+      g.connect(this._gain(0.7)).connect(this.reverb);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.16, t + len * 0.92);
+      g.gain.linearRampToValueAtTime(0, t + len);
+      // (the noise is a source that has to be started, and stopped)
+      const src = this._noise();
+      src.connect(bp);
+      src.start(t, rand(0, 2));
+      src.stop(t + len + 0.05);
     }
 
     /** Schedules what's coming in the next moment: heartbeats and the lullaby. */
